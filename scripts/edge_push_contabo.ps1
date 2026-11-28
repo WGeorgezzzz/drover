@@ -37,10 +37,10 @@ try {
     $logFile = Join-Path $logDir 'edge-push.log'
     $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 
-    # 1. Sync AGENTS.md mirror cleanly to Contabo workspace rules
+    # 1. Sync AGENTS.md mirror cleanly to Contabo ~/embodied/AGENTS.md
     $agentsFile = if ($env:DROVER_AGENTS_MD) { $env:DROVER_AGENTS_MD } else { Join-Path (Split-Path -Parent $root) 'AGENTS.md' }
     if (Test-Path -LiteralPath $agentsFile) {
-        & scp -q -o BatchMode=yes -o ConnectTimeout=8 $agentsFile "${remote}:/srv/drover/workspace/rules/AGENTS.md" 2>$null
+        & scp -q -o BatchMode=yes -o ConnectTimeout=8 $agentsFile "${remote}:/home/drover/embodied/AGENTS.md" 2>$null
     }
 
     # 2. Open short-lived encrypted SSH tunnel via headless conhost.exe
