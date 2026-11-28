@@ -205,6 +205,18 @@ func paseoAppDistDir() string {
 	return ""
 }
 
+func paseoLocalServerID() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".paseo", "server-id"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 // MountPaseo mounts Paseo's official app-dist assets and /ws daemon reverse proxy
 // directly on Drover's main HTTP mux so both local HTTP and remote HTTPS origins
 // work seamlessly on a single origin under reverse proxies / Cloudflare Access.
@@ -238,7 +250,8 @@ func MountPaseo(mux *http.ServeMux, token string) {
 			"listen": listen,
 			"useTls": isTLS,
 		})
-		inject := fmt.Sprintf(`<script>try{if(location.pathname.startsWith('/_paseo')){history.replaceState(null,'','/');}}catch(e){}window.__PASEO_INITIAL_DAEMON_CONNECTION__=%s;</script>`, string(bootJSON))
+		sidJSON, _ := json.Marshal(paseoLocalServerID())
+		inject := fmt.Sprintf(`<script>try{if(location.pathname.startsWith('/_paseo')){history.replaceState(null,'','/');}var _sid=%s;var _rem=location.hostname!=='127.0.0.1'&&location.hostname!=='localhost';var _raw=localStorage.getItem('@paseo:daemon-registry');if(_raw){var _arr=JSON.parse(_raw);if(Array.isArray(_arr)){var _h=location.hostname.toLowerCase();var _keep=_arr.filter(function(h){if(!h||typeof h!=='object')return false;var cs=Array.isArray(h.connections)?h.connections:[];if(_rem&&cs.length>0&&cs.every(function(c){return c&&c.endpoint&&(c.endpoint.indexOf('localhost:')===0||c.endpoint.indexOf('127.0.0.1:')===0);}))return false;if(_sid&&h.serverId&&h.serverId!==_sid&&cs.some(function(c){return c&&c.endpoint&&c.endpoint.toLowerCase().indexOf(_h)===0;}))return false;return true;});if(_keep.length!==_arr.length){localStorage.setItem('@paseo:daemon-registry',JSON.stringify(_keep));}}}}catch(e){}window.__PASEO_INITIAL_DAEMON_CONNECTION__=%s;</script>`, string(sidJSON), string(bootJSON))
 		html := strings.Replace(indexTemplate, "<head>", "<head>\n    "+inject, 1)
 		if !strings.Contains(html, "__PASEO_INITIAL_DAEMON_CONNECTION__") {
 			html = inject + html

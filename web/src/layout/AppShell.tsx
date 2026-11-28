@@ -272,18 +272,11 @@ export default function AppShell() {
             className="view agentView"
             style={{ display: page.url === "/" ? "flex" : "none" }}
           >
-            {paseo === null ? (
-              <div className="paseoOffline">
-                <div className="paseoOfflineCard">
-                  <h2>正在连接 Paseo 工作台…</h2>
-                  <p>正在探测本地 Paseo 后台服务（127.0.0.1:6767）。</p>
-                </div>
-              </div>
-            ) : paseo.running && paseo.ui_url ? (
+            {paseo === null || (paseo.running && paseo.ui_url) ? (
               <iframe
                 className="paseoFrame"
                 title="Paseo 工作台"
-                src={paseo.ui_url}
+                src={paseo?.ui_url || "/_paseo/"}
                 allow="microphone; clipboard-read; clipboard-write"
               />
             ) : (
