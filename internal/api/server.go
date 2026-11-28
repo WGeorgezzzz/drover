@@ -93,8 +93,59 @@ func isLoopbackRemote(remoteAddr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func isTrustedProxyRemote(remoteAddr string) bool {
+	if isLoopbackRemote(remoteAddr) {
+		return true
+	}
+	raw := strings.TrimSpace(os.Getenv("DROVER_TRUSTED_PROXIES"))
+	if raw == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			if _, cidr, err := net.ParseCIDR(entry); err == nil && cidr.Contains(ip) {
+				return true
+			}
+		} else if tip := net.ParseIP(entry); tip != nil && tip.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSelfBoundHostAccess(r *http.Request) bool {
+	bindIP := strings.TrimSpace(os.Getenv("DROVER_LOCAL_BIND_IP"))
+	if bindIP == "" {
+		return false
+	}
+	reqHost, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		reqHost = r.Host
+	}
+	remHost, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		remHost = r.RemoteAddr
+	}
+	rip := net.ParseIP(strings.Trim(remHost, "[]"))
+	hip := net.ParseIP(strings.Trim(reqHost, "[]"))
+	bip := net.ParseIP(bindIP)
+	return bip != nil && rip != nil && hip != nil && rip.Equal(bip) && hip.Equal(bip)
+}
+
 func isCloudflareAccessAuthorized(r *http.Request) bool {
-	if !isLoopbackRemote(r.RemoteAddr) {
+	if !isTrustedProxyRemote(r.RemoteAddr) {
 		return false
 	}
 	if strings.TrimSpace(r.Header.Get("Cf-Access-Jwt-Assertion")) == "" {
@@ -162,7 +213,7 @@ func Protect(token string, next http.Handler) http.Handler {
 				name = r.Host
 			}
 			if name != "localhost" && !net.ParseIP(strings.Trim(name, "[]")).IsLoopback() {
-				if !isCloudflareAccessAuthorized(r) {
+				if !isSelfBoundHostAccess(r) && !isCloudflareAccessAuthorized(r) {
 					reply(w, 403, nil, errors.New("token required for remote access"))
 					return
 				}

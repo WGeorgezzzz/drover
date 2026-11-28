@@ -27,8 +27,9 @@ func main() {
 	flag.Parse()
 	token := os.Getenv("DROVER_TOKEN")
 	host, _, e := net.SplitHostPort(*addr)
-	if e != nil || (!net.ParseIP(host).IsLoopback() && host != "localhost" && token == "") {
-		log.Fatal("non-loopback listener requires DROVER_TOKEN")
+	allowTrustedProxy := os.Getenv("DROVER_TRUSTED_PROXIES") != "" && os.Getenv("DROVER_ALLOWED_EMAILS") != ""
+	if e != nil || (!net.ParseIP(host).IsLoopback() && host != "localhost" && token == "" && !allowTrustedProxy) {
+		log.Fatal("non-loopback listener requires DROVER_TOKEN or DROVER_TRUSTED_PROXIES+DROVER_ALLOWED_EMAILS")
 	}
 	listener, e := net.Listen("tcp", *addr)
 	if e != nil {

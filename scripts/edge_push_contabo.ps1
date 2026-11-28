@@ -1,0 +1,89 @@
+$ErrorActionPreference = 'Continue'
+$root = Split-Path -Parent $PSScriptRoot
+$logDir = Join-Path $root 'logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+
+$created = $false
+$mutex = New-Object Threading.Mutex($true, 'Local\Drover-Contabo-Edge-Push', [ref]$created)
+if (-not $created) {
+    $mutex.Dispose()
+    exit 0
+}
+
+function Load-DotEnv([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    Get-Content -LiteralPath $path -Encoding UTF8 | ForEach-Object {
+        $line = $_.Trim()
+        if ($line -eq '' -or $line.StartsWith('#')) { return }
+        $idx = $line.IndexOf('=')
+        if ($idx -le 0) { return }
+        $k = $line.Substring(0, $idx).Trim()
+        $v = $line.Substring($idx + 1).Trim().Trim('"').Trim("'")
+        if ($k -ne '') {
+            [Environment]::SetEnvironmentVariable($k, $v, 'Process')
+        }
+    }
+}
+
+$sshProc = $null
+try {
+    Load-DotEnv (Join-Path $root '.env.production')
+    $remote = $env:DROVER_REMOTE_SSH
+    if (-not $remote) {
+        Add-Content -Path (Join-Path $logDir 'edge-push.log') -Value "[$stamp] SKIP: DROVER_REMOTE_SSH not configured"
+        exit 0
+    }
+    $localPort = 18098
+    $logFile = Join-Path $logDir 'edge-push.log'
+    $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+
+    # 1. Sync AGENTS.md mirror cleanly to Contabo workspace rules
+    $agentsFile = if ($env:DROVER_AGENTS_MD) { $env:DROVER_AGENTS_MD } else { Join-Path (Split-Path -Parent $root) 'AGENTS.md' }
+    if (Test-Path -LiteralPath $agentsFile) {
+        & scp -q -o BatchMode=yes -o ConnectTimeout=8 $agentsFile "${remote}:/srv/drover/workspace/rules/AGENTS.md" 2>$null
+    }
+
+    # 2. Open short-lived encrypted SSH tunnel via headless conhost.exe
+    $sshExe = (Get-Command ssh -ErrorAction SilentlyContinue).Source
+    if (-not $sshExe) { $sshExe = 'C:\Windows\System32\OpenSSH\ssh.exe' }
+    $sshProc = Start-Process -FilePath 'C:\Windows\System32\conhost.exe' -ArgumentList @(
+        '--headless', $sshExe,
+        '-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes',
+        '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15',
+        '-L', "127.0.0.1:${localPort}:172.29.250.1:18097",
+        $remote
+    ) -PassThru
+
+    # Wait up to 6s for tunnel port to open
+    $ready = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 200
+        try {
+            $c = New-Object Net.Sockets.TcpClient
+            $c.Connect('127.0.0.1', $localPort)
+            $c.Close()
+            $ready = $true
+            break
+        } catch {}
+    }
+    if (-not $ready) {
+        Add-Content -Path $logFile -Value "[$stamp] ERROR: SSH tunnel to $remote did not open"
+        exit 1
+    }
+
+    $addr = "http://127.0.0.1:${localPort}"
+    $py = (Get-Command python -ErrorAction SilentlyContinue).Source
+    if (-not $py) { $py = 'python' }
+
+    # 3. Push Windows-only sources (WeChat / InfoHub / Minutes) + Feishu Base & Sheet until Contabo lark-cli is authed
+    $out1 = & $py (Join-Path $root 'collectors\infohub_sync.py') --addr $addr 2>&1 | Out-String
+    $out2 = & $py (Join-Path $root 'collectors\cockpit_sync.py') --addr $addr 2>&1 | Out-String
+    $out3 = & $py (Join-Path $root 'collectors\quota_collect.py') --addr $addr 2>&1 | Out-String
+    Add-Content -Path $logFile -Value ("[$stamp] OK infohub=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' '))
+} finally {
+    if ($sshProc -and -not $sshProc.HasExited) {
+        Stop-Process -Id $sshProc.Id -Force -ErrorAction SilentlyContinue
+    }
+    $mutex.ReleaseMutex()
+    $mutex.Dispose()
+}
