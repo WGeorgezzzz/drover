@@ -30,6 +30,7 @@ const sources = {
   "": "全部来源",
   feishu: "飞书",
   wechat: "微信",
+  local_ai: "本机 AI 对话",
   github: "集群 / GitHub",
   recording: "录音妙记",
   manual: "手动",

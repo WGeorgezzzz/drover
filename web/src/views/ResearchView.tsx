@@ -804,7 +804,7 @@ export default function ResearchView() {
         <PaseoDispatchModal
           initial={{
             title: `推进研究项目线 · ${currentLine.title}`,
-            prompt: `【对话式自动科研 · 先整理再推进】\n研究项目线：${currentLine.title}\n定位：${currentLine.subtitle}\n已有 ${currentLine.studies.length} 个子课题（${currentLine.armsTotal} 条实验记录），当前选中：${study?.dataset_task || ""}。\n\n执行协议：\n1. 先自动整理现状（运行 \`PYTHONPATH=/opt/drover python3 -m research_engine organize ...\` 或读取已有账本/远端结果），梳理基线、已跑 Arm 与失败教训并同步到 Drover /research，不重跑已完成的 Arm；\n2. 基于我的数学框架与调研对比要求，自动更新 \`docs/research_campaigns/<slug>/math_framework.md\` 与 \`campaign.yaml\`（冻结评测脚本与基线，无需我手写 YAML）；\n3. 选卡必须走 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\`（严禁使用 5090D / H20-4 / H20-96-4），启动/监控/早停/回写指标交由 \`research_engine\` 确定性记录。\n\n我的本轮科研指令：\n（在这里直接写你想调研对比的方向、数学框架调整或实验目标）`,
+            prompt: `【对话式自动科研 · 高自主度探索】\n研究项目线：${currentLine.title}（${currentLine.studies.length} 个子课题 / ${currentLine.armsTotal} 条记录）。\n\n仅守 3 条硬底线，其余充分自主：\n1. 资源合规：选卡用 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\`，绝不碰 5090D / H20-4 / H20-96-4，不抢占同组进程；\n2. 评测诚实：不偷偷改原有基线/评测脚本（觉得旧评测有缺陷可新建补充诊断评测并单列）；\n3. 证据留痕：所有成功、翻车与新架构提案如实入账并同步 Drover /research。\n\n行动自主权：先按需用 \`research_engine organize\` 自动整理已有现状避免重复跑；探索期鼓励先诊断、联网调研对比、大步重构甚至质疑/推翻旧数学框架（先打穿上限，有效后再拆解消融）。\n\n我的本轮科研想法：\n`,
           }}
           close={() => setLineDispatch(false)}
         />
@@ -812,8 +812,8 @@ export default function ResearchView() {
       {newRsiOpen && (
         <PaseoDispatchModal
           initial={{
-            title: "自动科研对话（先整理现状再推进）",
-            prompt: `【对话式自动科研 · Auto-Organize First】\n请按以下闭环推进本次自动科研：\n1. 先自动整理：根据我下方提到的课题/仓库/远端目录，运行 \`PYTHONPATH=/opt/drover python3 -m research_engine organize <源目录或HOST:/路径> /home/drover/embodied/docs/research_campaigns/<课题名>\` 自动梳理已有代码、基线、历史 Arm 指标与失败坑位，同步到 Drover /research；\n2. 调研与数学框架对齐：结合我的自然语言要求做文献/方案横向对比，自动维护 \`math_framework.md\` 与 \`campaign.yaml\`（冻结评测脚本与基线，无需我手填 YAML）；\n3. 安全选卡与完整验证：用 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\` 在 WAM 允许卡池中选卡（绝不触碰 5090D / H20-4 / H20-96-4），跑完后将真实结果与失败记录如实写入账本并同步 Drover /research。\n\n我的科研目标与数学框架想法：\n`,
+            title: "自动科研对话（高自主度探索）",
+            prompt: `【对话式自动科研 · 自由探索 / 框架共研 / 严格消融】\n仅守 3 条硬底线，其余把思考与架构主动权交给你：\n1. 资源合规：用 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\` 在 WAM 卡池选卡（绝不碰 5090D / H20-4 / H20-96-4，不杀别人进程）；\n2. 评测诚实：不静默篡改原基线/评测脚本（如发现评测本身有缺陷，可另建补充评测单列）；\n3. 证据留痕：用 \`research_engine\` 自动整理已有现状、记录探索与失败并同步到 Drover /research（无需我手写 YAML）。\n\n鼓励发挥主观能动性：不强制先有数学公式，可先诊断失败案例/调研论文再反推框架；若证据显示当前框架存在结构性上限，直接提出反证与替代数学架构；探索期允许跨模块大改，先打穿再做归因消融。\n\n我的科研痛点、目标或数学想法：\n`,
           }}
           close={() => setNewRsiOpen(false)}
         />

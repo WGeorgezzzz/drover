@@ -148,7 +148,12 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
         if is_noise(f"{title} {summary or ''}", channel, skip_sub):
             continue
 
-        src = "wechat" if raw_src == "wechat" else "feishu"
+        if raw_src == "wechat":
+            src = "wechat"
+        elif raw_src == "local_ai":
+            src = "local_ai"
+        else:
+            src = "feishu"
         raw_tags = tags_map.get(uid, [])
         topic = ""
         clean_tags: list[str] = []
@@ -257,8 +262,8 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             "occurred_at": ts_to_iso(ev_ts or fallback_ev_ts),
         })
 
-    # 4. Recent unmuted Lark & filtered WeChat raw messages (covering any pending AI queue)
-    for raw_src, mapped_src, cap in (("lark", "feishu", raw_limit), ("wechat", "wechat", raw_limit)):
+    # 4. Recent unmuted Lark, WeChat & Local AI raw messages (covering any pending AI queue)
+    for raw_src, mapped_src, cap in (("lark", "feishu", raw_limit), ("wechat", "wechat", raw_limit), ("local_ai", "local_ai", min(raw_limit, 25))):
         rows = con.execute(
             """
             SELECT m.id, m.item_key, COALESCE(m.channel_name, c.channel_name, m.channel) AS ch,
@@ -293,7 +298,7 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
                 "title": compact(f"{prefix}{ch or raw_src}: {txt}", 110),
                 "body": txt[:3000],
                 "url": link or "",
-                "topic": "飞书实时消息" if mapped_src == "feishu" else "微信实时消息",
+                "topic": "飞书实时消息" if mapped_src == "feishu" else ("本机 AI 对话" if mapped_src == "local_ai" else "微信实时消息"),
                 "digest": compact(txt, 160),
                 "kind": "note",
                 "priority": norm_prio,
