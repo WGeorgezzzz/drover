@@ -145,6 +145,7 @@ export default function ResearchView() {
   const [paseoAction, setPaseoAction] = useState<string>("");
   const [lineDispatch, setLineDispatch] = useState(false);
   const [showGeneralAI, setShowGeneralAI] = useState(false);
+  const [newRsiOpen, setNewRsiOpen] = useState(false);
 
   const { lines, generalSessions } = buildDynamicResearchLines(
     allStudies,
@@ -265,6 +266,10 @@ export default function ResearchView() {
             </small>
           </div>
           <div className="actions" style={{ margin: 0 }}>
+            <Button className="primary" onClick={() => setNewRsiOpen(true)}>
+              <Sparkles size={13} />
+              对话开启自动科研
+            </Button>
             <CollectButton name="intact" label="同步消融表" />
             <CollectButton name="ark" label="同步 ARK" />
           </div>
@@ -799,10 +804,18 @@ export default function ResearchView() {
         <PaseoDispatchModal
           initial={{
             title: `推进研究项目线 · ${currentLine.title}`,
-            cwd: "D:\\embodied",
-            prompt: `研究项目线：${currentLine.title}\n定位：${currentLine.subtitle}\n包含 ${currentLine.studies.length} 个子课题（${currentLine.armsTotal} 条实验记录）。\n当前选中基准：${study?.dataset_task || ""}\n最新结论：${study?.takeaways || ""}`,
+            prompt: `【对话式自动科研 · 先整理再推进】\n研究项目线：${currentLine.title}\n定位：${currentLine.subtitle}\n已有 ${currentLine.studies.length} 个子课题（${currentLine.armsTotal} 条实验记录），当前选中：${study?.dataset_task || ""}。\n\n执行协议：\n1. 先自动整理现状（运行 \`PYTHONPATH=/opt/drover python3 -m research_engine organize ...\` 或读取已有账本/远端结果），梳理基线、已跑 Arm 与失败教训并同步到 Drover /research，不重跑已完成的 Arm；\n2. 基于我的数学框架与调研对比要求，自动更新 \`docs/research_campaigns/<slug>/math_framework.md\` 与 \`campaign.yaml\`（冻结评测脚本与基线，无需我手写 YAML）；\n3. 选卡必须走 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\`（严禁使用 5090D / H20-4 / H20-96-4），启动/监控/早停/回写指标交由 \`research_engine\` 确定性记录。\n\n我的本轮科研指令：\n（在这里直接写你想调研对比的方向、数学框架调整或实验目标）`,
           }}
           close={() => setLineDispatch(false)}
+        />
+      )}
+      {newRsiOpen && (
+        <PaseoDispatchModal
+          initial={{
+            title: "自动科研对话（先整理现状再推进）",
+            prompt: `【对话式自动科研 · Auto-Organize First】\n请按以下闭环推进本次自动科研：\n1. 先自动整理：根据我下方提到的课题/仓库/远端目录，运行 \`PYTHONPATH=/opt/drover python3 -m research_engine organize <源目录或HOST:/路径> /home/drover/embodied/docs/research_campaigns/<课题名>\` 自动梳理已有代码、基线、历史 Arm 指标与失败坑位，同步到 Drover /research；\n2. 调研与数学框架对齐：结合我的自然语言要求做文献/方案横向对比，自动维护 \`math_framework.md\` 与 \`campaign.yaml\`（冻结评测脚本与基线，无需我手填 YAML）；\n3. 安全选卡与完整验证：用 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\` 在 WAM 允许卡池中选卡（绝不触碰 5090D / H20-4 / H20-96-4），跑完后将真实结果与失败记录如实写入账本并同步 Drover /research。\n\n我的科研目标与数学框架想法：\n`,
+          }}
+          close={() => setNewRsiOpen(false)}
         />
       )}
     </div>

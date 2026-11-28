@@ -10,6 +10,7 @@ from pathlib import Path
 from .config import CampaignContract, load_campaign
 from .gpu_allocator import GPUAllocator, probe_cluster, run_remote_arm
 from .ledger import ResearchLedger
+from .organizer import organize_campaign
 from .thinker import run_thinker
 
 DEFAULT_STATE_DB = Path("/opt/drover/research_engine/state.sqlite3") if Path("/opt/drover").exists() else Path("research_engine_state.sqlite3")
@@ -275,10 +276,28 @@ def cmd_run(args: argparse.Namespace) -> None:
     _try_sync_drover(ledger, c)
 
 
+def cmd_organize(args: argparse.Namespace) -> None:
+    res = organize_campaign(
+        args.source,
+        Path(args.campaign_dir),
+        title=args.title or "",
+        db_path=Path(args.db),
+        sync_drover=not args.no_sync,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="research_engine", description="Deterministic Auto-Research (RSI) Engine")
     ap.add_argument("--db", default=str(DEFAULT_STATE_DB), help="SQLite ledger & GPU lease DB path")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_org = sub.add_parser("organize", help="Auto-scan local or HOST:/path experiment dir, build status_map + contract + Drover ledger")
+    p_org.add_argument("source", help="Local directory or SSH HOST:/remote/path")
+    p_org.add_argument("campaign_dir", help="Target campaign folder (e.g. /home/drover/embodied/docs/research_campaigns/<name>)")
+    p_org.add_argument("--title", default="")
+    p_org.add_argument("--no-sync", action="store_true")
+    p_org.set_defaults(func=cmd_organize)
 
     p_probe = sub.add_parser("gpu-probe", help="Probe free GPUs across WAM-allowed hosts")
     p_probe.add_argument("--hosts", default="H200-1,H200-2,H20-96-1,H20-96-2,H20-96-3,H20-1,H20-2,H20-3")
