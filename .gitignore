@@ -1,0 +1,31 @@
+# Build outputs
+bin/
+web/dist/
+web/node_modules/
+*.exe
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Local run & verification logs
+codex.pid
+codex-run.log
+last-message.md
+verification/
+.tmp/
+.drover-worktrees/
+__pycache__/
+*.log
+
+# Secrets / local env & runtime state
+.env
+.env.*
+!.env.production.example
+*.key
+*.pem
+*.bak
+logs/
+.stopped

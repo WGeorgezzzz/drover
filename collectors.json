@@ -1,0 +1,8 @@
+[
+  { "name": "gpu", "args": [] },
+  { "name": "quota", "args": [] },
+  { "name": "cockpit", "args": [] },
+  { "name": "infohub", "args": [] },
+  { "name": "intact", "args": [] },
+  { "name": "ark", "args": [] }
+]

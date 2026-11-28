@@ -1,0 +1,258 @@
+-- Drover v2 Authoritative SQLite Schema (Single Source of Truth)
+-- Requires: PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;
+
+CREATE TABLE IF NOT EXISTS hosts (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    ssh_alias       TEXT NOT NULL DEFAULT '',
+    os              TEXT NOT NULL DEFAULT 'linux',         -- windows | linux | darwin
+    mode            TEXT NOT NULL DEFAULT 'ssh',           -- local | ssh | hostd
+    endpoint        TEXT NOT NULL DEFAULT '',              -- optional http://host:port for hostd
+    gpu_tier        TEXT NOT NULL DEFAULT 'local',         -- local | H200 | H20 | 4090 | other
+    policy          TEXT NOT NULL DEFAULT 'allowed',       -- allowed | restricted
+    status          TEXT NOT NULL DEFAULT 'offline',       -- online | offline | degraded
+    gpus_json       TEXT NOT NULL DEFAULT '[]',            -- [{index,name,vram_used_mb,vram_total_mb,util_pct,temp_c,jobs}]
+    last_seen_at    TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    host_id TEXT REFERENCES hosts(id) ON DELETE RESTRICT,
+    is_git INTEGER NOT NULL DEFAULT 0,
+    default_branch TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('heartbeat','new_session')),
+    session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+    host_id TEXT REFERENCES hosts(id) ON DELETE RESTRICT,
+    provider TEXT NOT NULL DEFAULT 'mock',
+    model TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL,
+    interval_minutes INTEGER NOT NULL CHECK(interval_minutes BETWEEN 1 AND 525600),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+    last_run_at TEXT NOT NULL DEFAULT '',
+    next_run_at TEXT NOT NULL,
+    last_status TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled,next_run_at);
+
+CREATE TABLE IF NOT EXISTS tracks (
+    id              TEXT PRIMARY KEY,
+    domain          TEXT NOT NULL DEFAULT '',              -- e.g. '1 · INTACT / SADL 表征与策略'
+    title           TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'active',        -- active | paused | done | archived
+    priority        TEXT NOT NULL DEFAULT 'P1',            -- P0 | P1 | P2
+    owner           TEXT NOT NULL DEFAULT '王樵之',
+    summary_metric  TEXT NOT NULL DEFAULT '',
+    blocker         TEXT NOT NULL DEFAULT '',
+    ddl             TEXT NOT NULL DEFAULT '',
+    repo_path       TEXT NOT NULL DEFAULT '',
+    host_id         TEXT REFERENCES hosts(id) ON DELETE SET NULL,
+    links_json      TEXT NOT NULL DEFAULT '[]',            -- [{label,url}]
+    meta_json       TEXT NOT NULL DEFAULT '{}',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id                  TEXT PRIMARY KEY,
+    title               TEXT NOT NULL,
+    provider            TEXT NOT NULL,                     -- claude | codex | dsh | agy | mock
+    model               TEXT NOT NULL DEFAULT '',
+    host_id             TEXT REFERENCES hosts(id) ON DELETE SET NULL,
+    cwd                 TEXT NOT NULL DEFAULT '',
+    worktree_branch     TEXT NOT NULL DEFAULT '',
+    worktree_path       TEXT NOT NULL DEFAULT '',
+    parent_session_id   TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    kind                TEXT NOT NULL DEFAULT 'main',      -- main | side_chat
+    status              TEXT NOT NULL DEFAULT 'idle',      -- idle | running | needs_approval | error | archived
+    permission_mode     TEXT NOT NULL DEFAULT 'default',   -- default | auto_approve | plan
+    queue_paused        INTEGER NOT NULL DEFAULT 0,
+    track_id            TEXT REFERENCES tracks(id) ON DELETE SET NULL,
+    task_id             TEXT,                              -- linked task (no circular FK constraint)
+    arm_id              TEXT,                              -- linked ablation arm
+    provider_session_id TEXT NOT NULL DEFAULT '',
+    token_in            INTEGER NOT NULL DEFAULT 0,
+    token_out           INTEGER NOT NULL DEFAULT 0,
+    last_error          TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_messages (
+    id              TEXT PRIMARY KEY,
+    session_id      TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    role            TEXT NOT NULL,                         -- user | assistant | system | tool
+    content         TEXT NOT NULL DEFAULT '',
+    tool_calls_json TEXT NOT NULL DEFAULT '[]',            -- [{id,name,input,output,status,duration_ms}]
+    artifacts_json  TEXT NOT NULL DEFAULT '[]',            -- [{label,path,kind}]
+    created_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_messages_session ON session_messages(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS session_queue (
+    id              TEXT PRIMARY KEY,
+    session_id      TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    content         TEXT NOT NULL,
+    mode            TEXT NOT NULL DEFAULT 'queued',        -- queued | steer
+    status          TEXT NOT NULL DEFAULT 'pending',       -- pending | running | done | cancelled
+    position        INTEGER NOT NULL DEFAULT 0,
+    source_session_id TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_queue_session ON session_queue(session_id, status, position);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id              TEXT PRIMARY KEY,
+    session_id      TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    tool_name       TEXT NOT NULL,
+    summary         TEXT NOT NULL,
+    payload_json    TEXT NOT NULL DEFAULT '{}',
+    status          TEXT NOT NULL DEFAULT 'pending',       -- pending | approved | denied
+    created_at      TEXT NOT NULL,
+    resolved_at     TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, created_at);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL,
+    track_id        TEXT REFERENCES tracks(id) ON DELETE SET NULL,
+    status          TEXT NOT NULL DEFAULT 'todo',          -- inbox | todo | in_progress | waiting | done | cancelled
+    priority        TEXT NOT NULL DEFAULT 'P1',            -- P0 | P1 | P2
+    ball_owner      TEXT NOT NULL DEFAULT 'me',            -- me | agent | other
+    assignee        TEXT NOT NULL DEFAULT '王樵之',
+    category        TEXT NOT NULL DEFAULT 'internal',      -- internal | external | research
+    next_step       TEXT NOT NULL DEFAULT '',
+    due_date        TEXT NOT NULL DEFAULT '',
+    source_type     TEXT NOT NULL DEFAULT 'manual',        -- manual | feishu | wechat | github | recording | research
+    source_ref      TEXT NOT NULL DEFAULT '',
+    source_url      TEXT NOT NULL DEFAULT '',
+    meta_json       TEXT NOT NULL DEFAULT '{}',
+    session_id      TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_status_owner ON tasks(status, ball_owner, priority);
+
+CREATE TABLE IF NOT EXISTS inbox_items (
+    id                  TEXT PRIMARY KEY,
+    source              TEXT NOT NULL,                     -- feishu | wechat | github | recording | manual
+    source_key          TEXT NOT NULL UNIQUE,              -- idempotent deduplication key
+    channel             TEXT NOT NULL DEFAULT '',
+    sender              TEXT NOT NULL DEFAULT '',
+    title               TEXT NOT NULL,
+    body                TEXT NOT NULL DEFAULT '',
+    url                 TEXT NOT NULL DEFAULT '',
+    topic               TEXT NOT NULL DEFAULT '未分类',
+    digest              TEXT NOT NULL DEFAULT '',
+    triage_status       TEXT NOT NULL DEFAULT 'unread',    -- unread | triaged | converted | archived
+    converted_task_id   TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    occurred_at         TEXT NOT NULL,
+    ingested_at         TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_inbox_triage ON inbox_items(triage_status, source, occurred_at DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS inbox_fts USING fts5(
+    title,
+    body,
+    topic,
+    digest,
+    channel,
+    sender,
+    content='inbox_items',
+    content_rowid='rowid'
+);
+
+CREATE TRIGGER IF NOT EXISTS inbox_ai AFTER INSERT ON inbox_items BEGIN
+    INSERT INTO inbox_fts(rowid, title, body, topic, digest, channel, sender)
+    VALUES (new.rowid, new.title, new.body, new.topic, new.digest, new.channel, new.sender);
+END;
+
+CREATE TRIGGER IF NOT EXISTS inbox_ad AFTER DELETE ON inbox_items BEGIN
+    INSERT INTO inbox_fts(inbox_fts, rowid, title, body, topic, digest, channel, sender)
+    VALUES ('delete', old.rowid, old.title, old.body, old.topic, old.digest, old.channel, old.sender);
+END;
+
+CREATE TRIGGER IF NOT EXISTS inbox_au AFTER UPDATE ON inbox_items BEGIN
+    INSERT INTO inbox_fts(inbox_fts, rowid, title, body, topic, digest, channel, sender)
+    VALUES ('delete', old.rowid, old.title, old.body, old.topic, old.digest, old.channel, old.sender);
+    INSERT INTO inbox_fts(rowid, title, body, topic, digest, channel, sender)
+    VALUES (new.rowid, new.title, new.body, new.topic, new.digest, new.channel, new.sender);
+END;
+
+CREATE TABLE IF NOT EXISTS ablation_studies (
+    id              TEXT PRIMARY KEY,
+    track_id        TEXT REFERENCES tracks(id) ON DELETE SET NULL,
+    dataset_task    TEXT NOT NULL,
+    eval_protocol   TEXT NOT NULL DEFAULT '',
+    sota_arm        TEXT NOT NULL DEFAULT '',
+    sota_score      TEXT NOT NULL DEFAULT '',
+    baseline_arm    TEXT NOT NULL DEFAULT '',
+    baseline_score  TEXT NOT NULL DEFAULT '',
+    delta_text      TEXT NOT NULL DEFAULT '',
+    owner           TEXT NOT NULL DEFAULT '',
+    takeaways       TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'active',        -- active | done | parked
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ablation_arms (
+    id                  TEXT PRIMARY KEY,
+    study_id            TEXT NOT NULL REFERENCES ablation_studies(id) ON DELETE CASCADE,
+    parent_arm_id       TEXT REFERENCES ablation_arms(id) ON DELETE SET NULL,
+    arm_name            TEXT NOT NULL,
+    single_change       TEXT NOT NULL DEFAULT '',
+    primary_metric      TEXT NOT NULL DEFAULT '',
+    aux_metric          TEXT NOT NULL DEFAULT '',
+    delta_vs_baseline   TEXT NOT NULL DEFAULT '',
+    seeds_done          INTEGER NOT NULL DEFAULT 0,
+    seeds_total         INTEGER NOT NULL DEFAULT 0,
+    seed_details_json   TEXT NOT NULL DEFAULT '[]',        -- [{seed,status,score,host,log_path}]
+    status              TEXT NOT NULL DEFAULT 'done',      -- queued | running | done | failed | discarded
+    confound_warning    TEXT NOT NULL DEFAULT '',          -- optional warning if eval gate / seed unpaired
+    host_id             TEXT REFERENCES hosts(id) ON DELETE SET NULL,
+    session_id          TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    data_source         TEXT NOT NULL DEFAULT '',
+    artifacts_json      TEXT NOT NULL DEFAULT '[]',        -- [{label,kind,path}] kind: video|image|diff|json|markdown
+    owner               TEXT NOT NULL DEFAULT '',
+    run_date            TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ablation_arms_study ON ablation_arms(study_id, status);
+
+CREATE TABLE IF NOT EXISTS quota_snapshots (
+    id              TEXT PRIMARY KEY,
+    provider        TEXT NOT NULL,                         -- claude | codex | sub2api | gemini | deepseek
+    account_label   TEXT NOT NULL,
+    window_label    TEXT NOT NULL DEFAULT '',
+    used_pct        REAL NOT NULL DEFAULT 0,
+    remaining_text  TEXT NOT NULL DEFAULT '',
+    reset_at        TEXT NOT NULL DEFAULT '',
+    stale           INTEGER NOT NULL DEFAULT 0,
+    raw_json        TEXT NOT NULL DEFAULT '{}',
+    captured_at     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quota_provider ON quota_snapshots(provider, captured_at DESC);

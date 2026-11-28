@@ -1,0 +1,435 @@
+import { useState } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  LayoutGrid,
+  List,
+  Plus,
+  RefreshCw,
+  Shield,
+} from "lucide-react";
+import { act, api, parseRows, refresh, rows, type Row } from "../api/client";
+import {
+  formatRelativeReset,
+  formatShortTime,
+  gpuLoadTier,
+} from "../api/time.mjs";
+import {
+  CollectButton,
+  Badge,
+  Button,
+  FilterBar,
+  Form,
+  Modal,
+  PaseoDispatchModal,
+  StatusDot,
+} from "../components/ui";
+
+const TIER_ORDER = ["H200", "H20", "4090-48", "4090", "local"];
+
+function tierRank(t: string) {
+  const i = TIER_ORDER.indexOf(t);
+  return i >= 0 ? i : 99;
+}
+
+function naturalCompare(a: string, b: string) {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function isFreeGpu(g: Row) {
+  const used = Number(g.vram_used_mb) || 0;
+  const total = Number(g.vram_total_mb) || 1;
+  const util = Number(g.util_pct) || 0;
+  return (used / total) * 100 < 15 && util < 15;
+}
+
+const QUOTA_LABELS: Record<string, string> = {
+  claude: "Claude Code (本地 OAuth)",
+  codex: "Codex (GPT-6.2 Astra)",
+  agy: "Antigravity (agy)",
+  sub2api: "个人中转站 (sub2api)",
+};
+
+export default function FleetView() {
+  const hosts = rows("hosts"),
+    quota = rows("quota"),
+    [id, set] = useState(""),
+    [tierFilter, setTierFilter] = useState(""),
+    [onlyFree, setOnlyFree] = useState(false),
+    [compact, setCompact] = useState(true),
+    [expanded, setExpanded] = useState<Record<string, boolean>>({}),
+    [quotaModal, setQuotaModal] = useState(false);
+
+  const allowedHosts = hosts.filter((h) => h.policy !== "restricted");
+  const onlineHosts = allowedHosts.filter((h) => h.status === "online");
+  let totalGpus = 0,
+    freeGpus = 0;
+  const hostMeta = new Map<string, { gpus: Row[]; free: number }>();
+  for (const h of hosts) {
+    const gpus = parseRows(h.gpus_json);
+    const free = gpus.filter(isFreeGpu).length;
+    hostMeta.set(h.id, { gpus, free });
+    if (h.policy !== "restricted" && h.status === "online") {
+      totalGpus += gpus.length;
+      freeGpus += free;
+    }
+  }
+
+  const allTiers = [...new Set(hosts.map((h) => h.gpu_tier || "other"))].sort(
+    (a, b) => tierRank(a) - tierRank(b) || naturalCompare(a, b),
+  );
+  const tierItems: [string, string][] = [
+    ["", "全部"],
+    ...allTiers.map((t): [string, string] => [t, t === "local" ? "本机" : t]),
+  ];
+
+  const visibleHosts = hosts.filter((h) => {
+    if (tierFilter && (h.gpu_tier || "other") !== tierFilter) return false;
+    if (onlyFree) {
+      if (h.policy === "restricted" || h.status !== "online") return false;
+      return (hostMeta.get(h.id)?.free || 0) > 0;
+    }
+    return true;
+  });
+
+  const visibleTiers = [
+    ...new Set(visibleHosts.map((h) => h.gpu_tier || "other")),
+  ].sort((a, b) => tierRank(a) - tierRank(b) || naturalCompare(a, b));
+
+  const sortHosts = (list: Row[]) =>
+    [...list].sort((a, b) => {
+      const pa = a.policy === "restricted" ? 1 : 0;
+      const pb = b.policy === "restricted" ? 1 : 0;
+      if (pa !== pb) return pa - pb;
+      return naturalCompare(a.ssh_alias || a.name, b.ssh_alias || b.name);
+    });
+
+  const toggleExpand = (hid: string) =>
+    setExpanded((prev) => ({ ...prev, [hid]: !prev[hid] }));
+
+  return (
+    <>
+      <p className="policy">
+        <Shield size={14} /> WAM 组策略已启用。5090D-*、H20-4、H20-96-4
+        禁止派发与自动轮询。
+      </p>
+      <FilterBar>
+        <div className="tabs" role="tablist">
+          {tierItems.map(([k, l]) => (
+            <button
+              key={k || "all"}
+              type="button"
+              role="tab"
+              aria-selected={tierFilter === k}
+              className={tierFilter === k ? "selected" : ""}
+              onClick={() => setTierFilter(k)}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        <Button
+          className={onlyFree ? "primary" : ""}
+          onClick={() => setOnlyFree((v) => !v)}
+        >
+          {onlyFree ? "仅看空闲卡 · 开" : "仅看空闲卡"}
+        </Button>
+        <Button
+          title={compact ? "切换到逐卡明细列表" : "切换到紧凑双列网格"}
+          onClick={() => setCompact((v) => !v)}
+        >
+          {compact ? <List size={13} /> : <LayoutGrid size={13} />}
+          {compact ? "展开明细" : "紧凑网格"}
+        </Button>
+        <span className="fleetSummary nowrap">
+          在线 <code>{onlineHosts.length}</code> /{" "}
+          <code>{allowedHosts.length}</code> 台 · 空闲卡{" "}
+          <code>{freeGpus}</code> / <code>{totalGpus}</code>
+        </span>
+        <div className="actions" style={{ margin: 0, marginLeft: "auto" }}>
+          <CollectButton name="gpu" label="采集算力" />
+          <Button onClick={refresh}>
+            <RefreshCw size={13} />
+            刷新
+          </Button>
+        </div>
+      </FilterBar>
+      {visibleTiers.map((t) => {
+        const group = sortHosts(
+          visibleHosts.filter((h) => (h.gpu_tier || "other") === t),
+        );
+        const groupOnline = group.filter(
+          (h) => h.policy !== "restricted" && h.status === "online",
+        ).length;
+        const groupFree = group.reduce(
+          (acc, h) =>
+            acc + (h.status === "online" ? hostMeta.get(h.id)?.free || 0 : 0),
+          0,
+        );
+        return (
+          <section className="fleetGroup" key={t}>
+            <h3>
+              <Cpu size={14} />
+              <span>{t === "local" ? "本机" : t}</span>
+              <small className="nowrap">
+                {groupOnline}/{group.length} 在线 · {groupFree} 空闲卡
+              </small>
+            </h3>
+            <div className={compact ? "hostGrid" : "hostRows"}>
+              {group.map((h) => {
+                const meta = hostMeta.get(h.id) || { gpus: [], free: 0 };
+                const modelLabel = meta.gpus[0]?.name
+                  ? String(meta.gpus[0].name)
+                  : "";
+                const activeArkJobs = meta.gpus.flatMap((g) =>
+                  Array.isArray(g.jobs) ? (g.jobs as string[]) : [],
+                );
+                const showDetails = !compact || !!expanded[h.id];
+                return (
+                  <div
+                    className={
+                      "hostCard" +
+                      (showDetails ? " detailed" : "") +
+                      (h.policy === "restricted"
+                        ? " restricted"
+                        : h.status === "offline"
+                          ? " offline"
+                          : "")
+                    }
+                    key={h.id}
+                  >
+                    <div className="hostCardHead">
+                      <div className="hostCardTitle">
+                        <strong>
+                          <StatusDot status={h.status} />
+                          <span>{h.name}</span>
+                        </strong>
+                        <small className="clamp1">
+                          {modelLabel || h.ssh_alias || h.os}
+                          {h.last_seen_at &&
+                            ` · ${formatShortTime(h.last_seen_at)}`}
+                        </small>
+                      </div>
+                      <div className="hostCardActions">
+                        {activeArkJobs.length > 0 && (
+                          <Badge tone="blue" title={activeArkJobs.join(", ")}>
+                            {activeArkJobs[0].slice(0, 22)}
+                          </Badge>
+                        )}
+                        {meta.gpus.length > 0 && (
+                          <Badge tone={meta.free > 0 ? "green" : ""}>
+                            {meta.free}/{meta.gpus.length} 空闲
+                          </Badge>
+                        )}
+                        {compact && meta.gpus.length > 0 && (
+                          <Button
+                            className="ghost iconOnly"
+                            title={showDetails ? "收起明细" : "展开逐卡明细"}
+                            onClick={() => toggleExpand(h.id)}
+                          >
+                            {showDetails ? (
+                              <ChevronDown size={14} />
+                            ) : (
+                              <ChevronRight size={14} />
+                            )}
+                          </Button>
+                        )}
+                        <Button
+                          disabled={h.policy === "restricted"}
+                          onClick={() => set(h.id)}
+                        >
+                          {h.policy === "restricted" ? "策略禁用" : "启动会话"}
+                        </Button>
+                      </div>
+                    </div>
+                    {meta.gpus.length > 0 ? (
+                      showDetails ? (
+                        <div className="gpuList">
+                          {meta.gpus.map((g) => {
+                            const used = Number(g.vram_used_mb) || 0;
+                            const total = Number(g.vram_total_mb) || 1;
+                            const vramPct = Math.min(100, (used / total) * 100);
+                            const tier = gpuLoadTier(
+                              Number(g.util_pct),
+                              used,
+                              total,
+                            );
+                            return (
+                              <div className="gpu" key={String(g.index)}>
+                                <span className="gpuName" title={String(g.name)}>
+                                  GPU {String(g.index)} · {String(g.name)}
+                                </span>
+                                <div
+                                  className={"meter " + tier}
+                                  aria-label={`GPU ${g.index} 显存占用`}
+                                >
+                                  <span
+                                    style={{ width: `${vramPct.toFixed(1)}%` }}
+                                  />
+                                </div>
+                                <code className={"gpuStat " + tier}>
+                                  {(used / 1024).toFixed(1)} /{" "}
+                                  {(total / 1024).toFixed(1)} GB ·{" "}
+                                  {String(g.util_pct)}%
+                                </code>
+                                <small className="clamp1">
+                                  {Array.isArray(g.jobs) && g.jobs.length
+                                    ? (g.jobs as string[]).join(", ")
+                                    : g.temp_c
+                                      ? `${g.temp_c}°C`
+                                      : ""}
+                                </small>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="gpuStrip"
+                          title="点击展开每张 GPU 显存与利用率明细"
+                          onClick={() => toggleExpand(h.id)}
+                        >
+                          {meta.gpus.map((g) => {
+                            const used = Number(g.vram_used_mb) || 0;
+                            const total = Number(g.vram_total_mb) || 1;
+                            const vramPct = Math.min(100, (used / total) * 100);
+                            const tier = gpuLoadTier(
+                              Number(g.util_pct),
+                              used,
+                              total,
+                            );
+                            const free = isFreeGpu(g);
+                            return (
+                              <span
+                                key={String(g.index)}
+                                className={
+                                  "gpuCell " + (free ? "free" : tier)
+                                }
+                                title={`GPU ${g.index} (${g.name}): ${(used / 1024).toFixed(1)}/${(total / 1024).toFixed(1)} GB · ${g.util_pct}%${g.temp_c ? ` · ${g.temp_c}°C` : ""}`}
+                              >
+                                <i
+                                  style={{
+                                    width: `${Math.max(6, vramPct).toFixed(0)}%`,
+                                  }}
+                                />
+                                <em>
+                                  {g.index} · {Math.round(vramPct)}%
+                                </em>
+                              </span>
+                            );
+                          })}
+                        </button>
+                      )
+                    ) : (
+                      <small className="hostEmpty">
+                        {h.policy === "restricted"
+                          ? "非 WAM 组主机，策略已硬拦截"
+                          : h.status === "offline"
+                            ? "离线或 SSH 暂不可达"
+                            : "尚未采集 GPU 指标，点击上方「采集算力」同步"}
+                      </small>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+      <div className="subhead">
+        <h2>模型订阅与中转额度</h2>
+        <div className="actions" style={{ margin: 0 }}>
+          <Button onClick={() => setQuotaModal(true)}>
+            <Plus size={13} />
+            录入额度
+          </Button>
+          <CollectButton name="quota" label="采集额度" />
+          <Button onClick={refresh}>
+            <RefreshCw size={13} />
+            手动刷新
+          </Button>
+        </div>
+      </div>
+      <div className="quotas">
+        {quota.map((q) => {
+          const pct = Math.min(100, Math.max(0, +q.used_pct || 0));
+          const qTier = pct >= 90 ? "hot" : pct >= 75 ? "warn" : "brand";
+          return (
+            <section key={q.id}>
+              <div className="quotaHead">
+                <h3>{q.account_label}</h3>
+                <Badge tone={+q.stale ? "amber" : "green"}>
+                  {+q.stale ? "数据已过期" : "最近更新"}
+                </Badge>
+              </div>
+              <p>
+                <code>{q.used_pct}%</code> · {q.remaining_text}
+              </p>
+              <div className={"meter " + qTier}>
+                <span style={{ width: `${pct}%` }} />
+              </div>
+              <small title={q.captured_at}>
+                {q.window_label} · 更新于 {formatShortTime(q.captured_at)}
+              </small>
+              {q.reset_at && (
+                <small title={q.reset_at}>
+                  {formatRelativeReset(q.reset_at)}
+                </small>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      {id && (() => {
+        const h = hosts.find((x) => x.id === id);
+        return (
+          <PaseoDispatchModal
+            initial={{
+              title: h ? `${h.name} 算力任务` : "算力任务",
+              prompt: h
+                ? `目标主机：${h.name}${h.ssh_alias ? ` (SSH: ${h.ssh_alias})` : ""}\n请在该主机上检查 GPU 资源并执行：`
+                : "",
+            }}
+            close={() => set("")}
+          />
+        );
+      })()}
+      {quotaModal && (
+        <Modal title="录入 / 更新模型额度" close={() => setQuotaModal(false)}>
+          <Form
+            fields={[
+              ["provider", "Provider", QUOTA_LABELS],
+              ["used_pct", "已用百分比 (0-100)", "number"],
+              ["window_label", "窗口说明"],
+              ["remaining_text", "剩余说明"],
+            ]}
+            initial={{
+              provider: "agy",
+              used_pct: "20",
+              window_label: "Gemini / Claude 配额",
+              remaining_text: "剩余 80%",
+            }}
+            label="保存额度快照"
+            submit={async (v) => {
+              const prov = String(v.provider || "agy");
+              const pct = Math.max(0, Math.min(100, Number(v.used_pct) || 0));
+              await act(() =>
+                api("quota/snapshot", "POST", {
+                  provider: prov,
+                  account_label: QUOTA_LABELS[prov] || prov,
+                  used_pct: pct,
+                  window_label: v.window_label || "手动校准",
+                  remaining_text: v.remaining_text || `剩余 ${100 - pct}%`,
+                  captured_at: new Date().toISOString(),
+                }),
+              );
+              setQuotaModal(false);
+            }}
+          />
+        </Modal>
+      )}
+    </>
+  );
+}

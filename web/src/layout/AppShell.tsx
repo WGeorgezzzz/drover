@@ -1,0 +1,340 @@
+import { useEffect, useState } from "react";
+import {
+  ExternalLink,
+  FlaskConical,
+  Inbox,
+  KanbanSquare,
+  ListTodo,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelsTopLeft,
+  RefreshCw,
+  Search,
+  Server,
+  SunMoon,
+} from "lucide-react";
+import { act, api, refresh, rows, token, useData, type Row } from "../api/client";
+import {
+  Button,
+  CommandPalette,
+  Modal,
+  StatusDot,
+} from "../components/ui";
+import InboxView from "../views/InboxView";
+import BoardView from "../views/BoardView";
+import TasksView from "../views/TasksView";
+import ResearchView from "../views/ResearchView";
+import FleetView from "../views/FleetView";
+
+const pages = [
+  {
+    url: "/",
+    label: "工作台",
+    title: "Paseo 工作台",
+    icon: PanelsTopLeft,
+  },
+  {
+    url: "/inbox",
+    label: "信息",
+    title: "信息汇总",
+    icon: Inbox,
+  },
+  {
+    url: "/board",
+    label: "看板",
+    title: "项目看板",
+    icon: KanbanSquare,
+  },
+  {
+    url: "/tasks",
+    label: "任务",
+    title: "任务与待办",
+    icon: ListTodo,
+  },
+  {
+    url: "/research",
+    label: "研究",
+    title: "研究进展",
+    icon: FlaskConical,
+  },
+  {
+    url: "/fleet",
+    label: "算力",
+    title: "算力与额度",
+    icon: Server,
+  },
+];
+
+export default function AppShell() {
+  const page = pages.find((p) => p.url === location.pathname) || pages[0];
+  const [dark, theme] = useState(localStorage.getItem("theme") === "dark"),
+    [rail, collapse] = useState(localStorage.getItem("rail") === "1"),
+    [live, connect] = useState(false),
+    [palette, search] = useState(false),
+    [error, show] = useState(""),
+    [auth, login] = useState(false);
+
+  const inbox = rows("inbox?triage_status=unread"),
+    tasks = rows("tasks?ball_owner=me"),
+    paseo = useData<{
+      available?: boolean;
+      running?: boolean;
+      desktop_installed?: boolean;
+      ui_url?: string;
+      agents?: Row[];
+    } | null>("paseo/status", null);
+
+  useEffect(() => {
+    document.title = page.title + " · Drover";
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.setItem("theme", dark ? "dark" : "light");
+  }, [dark, page]);
+
+  useEffect(() => {
+    let closed = false,
+      ws: WebSocket,
+      retry = 0,
+      timer = 0;
+    const start = () => {
+      ws = new WebSocket(
+        (location.protocol === "https:" ? "wss://" : "ws://") +
+          location.host +
+          "/api/v1/ws" +
+          (token() ? "?token=" + encodeURIComponent(token()) : ""),
+      );
+      ws.onopen = () => {
+        connect(true);
+        refresh();
+      };
+      ws.onmessage = () => {
+        if (!timer)
+          timer = window.setTimeout(() => {
+            timer = 0;
+            refresh();
+          }, 35);
+      };
+      ws.onclose = () => {
+        connect(false);
+        if (!closed) retry = window.setTimeout(start, 1500);
+      };
+    };
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        search((v) => !v);
+      }
+    };
+    const notice = (e: Event) => show((e as CustomEvent).detail);
+    const ask = () => login(true);
+    window.addEventListener("auth", ask);
+    window.addEventListener("keydown", key);
+    window.addEventListener("notice", notice);
+    start();
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      clearTimeout(timer);
+      ws.close();
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("notice", notice);
+      window.removeEventListener("auth", ask);
+    };
+  }, []);
+
+  const openTasksCount = tasks.filter(
+    (t) => !["done", "cancelled"].includes(t.status),
+  ).length;
+
+  return (
+    <div className={"app" + (rail ? " collapsed" : "")}>
+      <nav aria-label="主导航">
+        <div className="brandRow">
+          <img className="brand" src="/favicon.svg" alt="" />
+          <strong>Drover</strong>
+          <Button
+            className="ghost iconOnly collapseBtn"
+            aria-label="折叠导航"
+            aria-expanded={!rail}
+            title={rail ? "展开侧栏" : "收起侧栏"}
+            onClick={() => {
+              collapse(!rail);
+              localStorage.setItem("rail", rail ? "0" : "1");
+            }}
+          >
+            {rail ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </Button>
+        </div>
+
+        <div className="navLinks">
+          {pages.map(({ url, label, icon: Icon }) => (
+            <a
+              key={url}
+              title={label}
+              aria-label={label}
+              aria-current={page.url === url ? "page" : undefined}
+              href={url}
+            >
+              <Icon size={16} strokeWidth={1.75} />
+              <span>{label}</span>
+              {url === "/inbox" && inbox.length > 0 && <sup>{inbox.length}</sup>}
+              {url === "/tasks" && openTasksCount > 0 && (
+                <sup>{openTasksCount}</sup>
+              )}
+            </a>
+          ))}
+        </div>
+
+        <div className="railBottom">
+          <Button aria-label="全局搜索" onClick={() => search(true)}>
+            <Search size={15} />
+            <span>搜索</span>
+          </Button>
+          <Button aria-label="切换主题" onClick={() => theme(!dark)}>
+            <SunMoon size={15} />
+            <span>主题</span>
+          </Button>
+        </div>
+      </nav>
+
+      <main>
+        <header className="appHead">
+          <div>
+            <span className="wordmark">Drover</span>
+            <span className="slash">/</span>
+            <h1>{page.title}</h1>
+          </div>
+          <div>
+            <button className="searchKey" onClick={() => search(true)}>
+              <Search size={13} />
+              搜索 <kbd>Ctrl K</kbd>
+            </button>
+            {paseo?.available && (
+              <Button
+                className="ghost paseoPill"
+                title={
+                  paseo.desktop_installed
+                    ? "打开独立 Paseo 桌面端"
+                    : "刷新 Paseo 状态"
+                }
+                onClick={() =>
+                  act(async () => {
+                    if (paseo.desktop_installed) {
+                      await api("paseo/open", "POST", {});
+                    } else {
+                      refresh();
+                    }
+                  })
+                }
+              >
+                <StatusDot status={paseo.running ? "online" : "offline"} />
+                <span>
+                  Paseo
+                  {paseo.running && Array.isArray(paseo.agents)
+                    ? ` · ${paseo.agents.length}`
+                    : ""}
+                </span>
+                {paseo.desktop_installed && <ExternalLink size={11} />}
+              </Button>
+            )}
+            <span className="connection">
+              <StatusDot status={live ? "online" : "offline"} />
+              {live ? "已连接" : "重连中"}
+            </span>
+          </div>
+        </header>
+        <div className={"view " + (page.url === "/" ? "agentView" : "")}>
+          {page.url === "/" ? (
+            paseo === null ? (
+              <div className="paseoOffline">
+                <div className="paseoOfflineCard">
+                  <h2>正在连接 Paseo 工作台…</h2>
+                  <p>正在探测本地 Paseo 后台服务（127.0.0.1:6767）。</p>
+                </div>
+              </div>
+            ) : paseo.running && paseo.ui_url ? (
+              <iframe
+                className="paseoFrame"
+                title="Paseo 工作台"
+                src={paseo.ui_url}
+                allow="microphone; clipboard-read; clipboard-write"
+              />
+            ) : (
+              <div className="paseoOffline">
+                <div className="paseoOfflineCard">
+                  <h2>Paseo 工作台未就绪</h2>
+                  <p>
+                    {!paseo.available
+                      ? "未检测到 paseo CLI，请先安装 @getpaseo/cli 与 Paseo 桌面端。"
+                      : !paseo.running
+                        ? "本机 Paseo daemon 当前未运行，点击下方按钮可在后台无窗口启动并立即接入。"
+                        : "未检测到 Paseo 桌面端静态前端资源（app-dist）。"}
+                  </p>
+                  <pre>paseo daemon run</pre>
+                  <div className="actions">
+                    {paseo.available && !paseo.running && (
+                      <Button
+                        className="primary"
+                        onClick={() => act(() => api("paseo/start", "POST", {}))}
+                      >
+                        启动 Paseo 后台服务
+                      </Button>
+                    )}
+                    {paseo.desktop_installed && (
+                      <Button
+                        onClick={() => act(() => api("paseo/open", "POST", {}))}
+                      >
+                        <ExternalLink size={13} />
+                        打开独立桌面端
+                      </Button>
+                    )}
+                    <Button onClick={refresh}>
+                      <RefreshCw size={13} />
+                      重新检测
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )
+          ) : page.url === "/inbox" ? (
+            <InboxView />
+          ) : page.url === "/board" ? (
+            <BoardView />
+          ) : page.url === "/tasks" ? (
+            <TasksView />
+          ) : page.url === "/research" ? (
+            <ResearchView />
+          ) : (
+            <FleetView />
+          )}
+        </div>
+      </main>
+
+      {error && !auth && (
+        <button className="toast" onClick={() => show("")} role="alert">
+          {error} ×
+        </button>
+      )}
+      {palette && <CommandPalette close={() => search(false)} />}
+      {auth && (
+        <Modal title="工作区访问令牌" close={() => login(false)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sessionStorage.setItem(
+                "drover-token",
+                String(new FormData(e.currentTarget).get("token")),
+              );
+              location.reload();
+            }}
+          >
+            <label>
+              Bearer Token
+              <input name="token" type="password" required autoFocus />
+            </label>
+            <Button className="primary">连接</Button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

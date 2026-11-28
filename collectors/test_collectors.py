@@ -1,0 +1,62 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from common import message
+from ablation_sync import read
+from gpu_collect import allowed, aliases, decode_gpus, host_specs, tier_for
+from quota_collect import agy_snapshot, codex
+from feishu_collect import ps_literal
+
+
+class CollectorTests(unittest.TestCase):
+    def test_wam_denies_restricted_ids_names_and_policies(self):
+        self.assertTrue(allowed(dict(policy="allowed",ssh_alias="4090-48-2")))
+        for name in ["H20-4","H20-96-4","5090D-15","unknown"]:
+            self.assertFalse(allowed(dict(policy="allowed",ssh_alias=name)))
+        self.assertFalse(allowed(dict(id="host-h20-4",policy="allowed",ssh_alias="H20-1")))
+        self.assertFalse(allowed(dict(policy="restricted",ssh_alias="H20-1")))
+
+    def test_ssh_config_and_gpu_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"config"
+            p.write_text("Host H200-1 H20-4\nHost * 5090D-2\nHost 4090-1 4090-10 4090-48-2 Pro6000D-1 H20-96-3 H20-96-4\n")
+            self.assertEqual(aliases(p), {"h200-1", "4090-1", "4090-10", "4090-48-2", "h20-96-3"})
+            specs = host_specs(p)
+            self.assertEqual([s["ssh_alias"] for s in specs], ["4090-1", "4090-10", "4090-48-2", "H20-96-3", "H200-1"])
+            self.assertEqual(tier_for("4090-48-2"), "4090-48")
+            self.assertEqual(tier_for("4090-10"), "4090")
+            self.assertEqual(tier_for("H20-96-3"), "H20")
+            self.assertEqual(tier_for("H200-1"), "H200")
+        self.assertEqual(decode_gpus("0, H200, 96, 144, 71, 62")[0]["util_pct"], 71)
+
+    def test_chat_normalization(self):
+        r = dict(sender="测试",text="会议记录",time="2026-11-01")
+        item = message("wechat","group",r)
+        self.assertEqual(item,message("wechat","group",r))
+        self.assertNotEqual(item["source_key"],message("wechat","other",r)["source_key"])
+        self.assertEqual(message("feishu","sheet",dict(content="data",message_id="om_123"))["source_key"],"feishu:sheet:om_123")
+        self.assertEqual(ps_literal("a'b"),"'a''b'")
+
+    def test_ablation_exports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"arms.csv"
+            p.write_text("id,study_id,arm_name\na,s,A\n")
+            self.assertEqual(read(p)["arms"][0]["study_id"],"s")
+            p.write_text("id,study_id,arm_name\n,s,A\n")
+            with self.assertRaises(ValueError):
+                read(p)
+
+    def test_quota_only_extracts_usage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"usage.jsonl"
+            p.write_text(json.dumps(dict(timestamp="2026-01-01T00:00:00Z", payload=dict(rate_limits=dict(primary=dict(used_percent=30)),other="private"))))
+            r = codex(p)
+            self.assertEqual(r["used_pct"],30)
+            self.assertNotIn("private",str(r))
+            q = Path(tmp)/"agy.json"
+            q.write_text(json.dumps(dict(used_percent=22, window_label="Gemini 配额")))
+            a = agy_snapshot(q, Path(tmp)/"brain")
+            self.assertEqual(a["provider"], "agy")
+            self.assertEqual(a["used_pct"], 22.0)
+

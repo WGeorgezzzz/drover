@@ -1,0 +1,570 @@
+{
+  "workspaces": [
+    {"id":"ws-drover","name":"Drover v2","path":"D:\\embodied\\drover-v2","host_id":"host-local","is_git":1,"default_branch":"main"},
+    {"id":"ws-lab","name":"Embodied Lab","path":"D:\\embodied","host_id":"host-local"}
+  ],
+  "hosts": [
+    {
+      "id": "host-local",
+      "name": "本机 Windows 工作站",
+      "ssh_alias": "",
+      "os": "windows",
+      "mode": "local",
+      "gpu_tier": "local",
+      "policy": "allowed",
+      "status": "online",
+      "gpus": [
+        { "index": 0, "name": "Local Workstation", "vram_used_mb": 4200, "vram_total_mb": 24576, "util_pct": 18, "temp_c": 46, "jobs": ["droverd"] }
+      ]
+    },
+    {
+      "id": "host-h200-1",
+      "name": "H200-1",
+      "ssh_alias": "H200-1",
+      "os": "linux",
+      "mode": "ssh",
+      "gpu_tier": "H200",
+      "policy": "allowed",
+      "status": "online",
+      "gpus": [
+        { "index": 0, "name": "NVIDIA H200 141GB", "vram_used_mb": 98400, "vram_total_mb": 143771, "util_pct": 94, "temp_c": 61, "jobs": ["vt-jepa-r1-a1"] },
+        { "index": 1, "name": "NVIDIA H200 141GB", "vram_used_mb": 12400, "vram_total_mb": 143771, "util_pct": 5, "temp_c": 38, "jobs": [] }
+      ]
+    },
+    {
+      "id": "host-h200-2",
+      "name": "H200-2",
+      "ssh_alias": "H200-2",
+      "os": "linux",
+      "mode": "ssh",
+      "gpu_tier": "H200",
+      "policy": "allowed",
+      "status": "online",
+      "gpus": [
+        { "index": 0, "name": "NVIDIA H200 141GB", "vram_used_mb": 104200, "vram_total_mb": 143771, "util_pct": 96, "temp_c": 64, "jobs": ["intact-dagger-r2"] },
+        { "index": 1, "name": "NVIDIA H200 141GB", "vram_used_mb": 81000, "vram_total_mb": 143771, "util_pct": 89, "temp_c": 58, "jobs": ["vt-jepa-r1-a0"] }
+      ]
+    },
+    {
+      "id": "host-h20-96-1",
+      "name": "H20-96-1",
+      "ssh_alias": "H20-96-1",
+      "os": "linux",
+      "mode": "ssh",
+      "gpu_tier": "H20",
+      "policy": "allowed",
+      "status": "online",
+      "gpus": [
+        { "index": 0, "name": "NVIDIA H20 96GB", "vram_used_mb": 64000, "vram_total_mb": 97871, "util_pct": 82, "temp_c": 56, "jobs": ["vlarl-dense-bc"] },
+        { "index": 1, "name": "NVIDIA H20 96GB", "vram_used_mb": 2100, "vram_total_mb": 97871, "util_pct": 0, "temp_c": 34, "jobs": [] }
+      ]
+    },
+    {
+      "id": "host-h20-96-2",
+      "name": "H20-96-2",
+      "ssh_alias": "H20-96-2",
+      "os": "linux",
+      "mode": "ssh",
+      "gpu_tier": "H20",
+      "policy": "allowed",
+      "status": "online",
+      "gpus": [
+        { "index": 0, "name": "NVIDIA H20 96GB", "vram_used_mb": 52000, "vram_total_mb": 97871, "util_pct": 78, "temp_c": 54, "jobs": ["intact-g1-jhopt"] }
+      ]
+    },
+    {
+      "id": "host-4090-6",
+      "name": "4090-6",
+      "ssh_alias": "4090-6",
+      "os": "linux",
+      "mode": "ssh",
+      "gpu_tier": "4090",
+      "policy": "allowed",
+      "status": "online",
+      "gpus": [
+        { "index": 0, "name": "NVIDIA RTX 4090 24GB", "vram_used_mb": 19200, "vram_total_mb": 24564, "util_pct": 97, "temp_c": 68, "jobs": ["superufo-v4-a"] },
+        { "index": 1, "name": "NVIDIA RTX 4090 24GB", "vram_used_mb": 18800, "vram_total_mb": 24564, "util_pct": 95, "temp_c": 67, "jobs": ["superufo-v4-b"] }
+      ]
+    },
+    {
+      "id": "host-h20-4",
+      "name": "H20-4 (非 WAM 组禁用)",
+      "ssh_alias": "H20-4",
+      "os": "linux",
+      "mode": "ssh",
+      "gpu_tier": "H20",
+      "policy": "restricted",
+      "status": "offline",
+      "gpus": []
+    }
+  ],
+  "tracks": [
+    {
+      "id": "trk-vt-jepa",
+      "domain": "触觉表征 × INTACT",
+      "title": "VT-JEPA-INTACT · 解耦双流视触觉仲裁与搜孔插装",
+      "status": "active",
+      "priority": "P0",
+      "owner": "王樵之",
+      "summary_metric": "R0 配对 83.3% (+46.7 pp vs 纯视觉 36.7%)；遮挡 96.3%，清洁视野 78.8%",
+      "blocker": "需通过 A0 (无门控 stop-grad) vs A1/A2 拆清梯度隔离与门控仲裁的独立增益",
+      "ddl": "2026-12-02",
+      "repo_path": "D:\\embodied\\20261127_T-0021-auto-research-vt-jepa-intact-解耦双流视触觉-jep",
+      "host_id": "host-h200-1",
+      "links": [
+        { "label": "飞书消融总表", "url": "https://example.com/sheets/ablation-demo" }
+      ]
+    },
+    {
+      "id": "trk-intact-dagger",
+      "domain": "INTACT / SADL 表征与策略",
+      "title": "INTACT-DAgger-RL · 冻结 BN 预失效回滚 DAgger 与后置 RL",
+      "status": "active",
+      "priority": "P0",
+      "owner": "王樵之",
+      "summary_metric": "handover_block C2R 60.0% (+14.0 pp vs 46.0% 基线, p=0.0026)",
+      "blocker": "R2 定位剩余 40/100 失败样本并推进 on-policy 扩容至 75%+",
+      "ddl": "2026-12-05",
+      "repo_path": "D:\\embodied\\20261127_T-0020-auto-research-intact-dagger-rl-表征冻结式多轮失败",
+      "host_id": "host-h200-2",
+      "links": []
+    },
+    {
+      "id": "trk-intact-ablation",
+      "domain": "INTACT / SADL 表征与策略",
+      "title": "INTACT 4-Piece 消融与真任务合体 (RP1 Sprite & xcross5)",
+      "status": "active",
+      "priority": "P0",
+      "owner": "王樵之 / 孙俊涵",
+      "summary_metric": "4-Task 均分 96.25% (+3.42 pp)；G1 home-bottle 98.9 ± 2.0%",
+      "blocker": "汇总 RP1 Sprite 与 xcross5 闭环终榜并更新每日消融表",
+      "ddl": "2026-12-01",
+      "repo_path": "D:\\embodied",
+      "host_id": "host-h20-96-2",
+      "links": [
+        { "label": "INTACT 全员消融实验汇总表", "url": "https://example.com/sheets/ablation-demo" }
+      ]
+    },
+    {
+      "id": "trk-superufo",
+      "domain": "全身运控 & Party OS",
+      "title": "SuperUFO v4 全身运控自主迭代消融",
+      "status": "active",
+      "priority": "P0",
+      "owner": "王樵之",
+      "summary_metric": "v2 尖锐球面奖励 ep_ret_norm 0.554 vs 0.283；v4 五路对齐 g1_29dof 物理训练中",
+      "blocker": "需以 1:1 强推扰动与跌倒恢复物理评测作为终判",
+      "ddl": "2026-12-04",
+      "repo_path": "D:\\embodied",
+      "host_id": "host-4090-6",
+      "links": []
+    },
+    {
+      "id": "trk-drover-v2",
+      "domain": "个人研发基础设施",
+      "title": "Drover v2 极简重构（多会话工作台 + 信息汇总 + 消融台）",
+      "status": "active",
+      "priority": "P1",
+      "owner": "王樵之",
+      "summary_metric": "Go 单二进制 + SQLite 单一真源 + 6 视图轻量前端",
+      "blocker": "完成端到端验收后接管日常工作流",
+      "ddl": "2026-11-30",
+      "repo_path": "D:\\embodied\\drover-v2",
+      "host_id": "host-local",
+      "links": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tsk-001",
+      "title": "验收 VT-JEPA R1 A0/A1/A2 配对评测结果并决定是否放行清洁场景门控",
+      "track_id": "trk-vt-jepa",
+      "status": "in_progress",
+      "priority": "P0",
+      "ball_owner": "agent",
+      "assignee": "Codex Astra",
+      "category": "research",
+      "next_step": "等待 H200-1 与 H200-2 完成 A0/A1/A2 配对汇总，核查清洁视野是否 ≥ 90%",
+      "due_date": "2026-11-29",
+      "source_type": "research",
+      "source_ref": "T-0021 / D-0008",
+      "source_url": ""
+    },
+    {
+      "id": "tsk-002",
+      "title": "审阅 INTACT 全员消融表 11-28 更新并核对 G1 无标签 14 项单变量消融",
+      "track_id": "trk-intact-ablation",
+      "status": "todo",
+      "priority": "P0",
+      "ball_owner": "me",
+      "assignee": "王樵之",
+      "category": "research",
+      "next_step": "确认孙俊涵 11-26/27 新增条目口径一致后同步周报",
+      "due_date": "2026-11-28",
+      "source_type": "feishu",
+      "source_ref": "INTACT 全员消融实验汇总表",
+      "source_url": "https://example.com/sheets/ablation-demo"
+    },
+    {
+      "id": "tsk-003",
+      "title": "跟进 H200-2 INTACT-DAgger R2 剩余 40 局失败归因脚本",
+      "track_id": "trk-intact-dagger",
+      "status": "in_progress",
+      "priority": "P0",
+      "ball_owner": "agent",
+      "assignee": "Claude Code",
+      "category": "research",
+      "next_step": "按撞倒时机与恢复窗口分类失败轨迹，生成 R2 采集配比",
+      "due_date": "2026-11-29",
+      "source_type": "research",
+      "source_ref": "T-0020",
+      "source_url": ""
+    },
+    {
+      "id": "tsk-004",
+      "title": "回复半身人形具身操作机器人需求与方案沟通文档评审意见",
+      "track_id": "trk-superufo",
+      "status": "waiting",
+      "priority": "P1",
+      "ball_owner": "other",
+      "assignee": "协作方",
+      "category": "external",
+      "next_step": "等待对方确认工位节拍与末端负载约束后锁定接口文档",
+      "due_date": "2026-12-01",
+      "source_type": "feishu",
+      "source_ref": "半身人形具身操作机器人｜需求与方案沟通",
+      "source_url": "https://example.com/docx/requirements-demo"
+    },
+    {
+      "id": "tsk-005",
+      "title": "配置 Drover v2 定时采集器接入飞书总控台与本地微信运控群摘要",
+      "track_id": "trk-drover-v2",
+      "status": "todo",
+      "priority": "P1",
+      "ball_owner": "me",
+      "assignee": "王樵之",
+      "category": "internal",
+      "next_step": "验证 collectors/feishu_collect.py 与 wechat_collect.py 增量去重",
+      "due_date": "2026-11-30",
+      "source_type": "manual",
+      "source_ref": "Drover v2 验收",
+      "source_url": ""
+    }
+  ],
+  "inbox_items": [
+    {
+      "id": "inb-001",
+      "source": "feishu",
+      "source_key": "feishu:sheet:ablation-demo:20261128",
+      "channel": "飞书云文档 · INTACT 每日汇总",
+      "sender": "孙俊涵 / 卞雨辰",
+      "title": "INTACT 全员消融实验汇总表已更新（11-28 00:15）",
+      "body": "新增 G1 扔垃圾桶 11-26 14 项单变量消融明细（去掉手相对几何标签标准 -7.6 pp / 抗干扰 -19 pp），以及 RoboTwin Five-Lines No-Goal SpatialTD V2/V4 横评结果（96.0% vs MD 28.6%）。",
+      "url": "https://example.com/sheets/ablation-demo",
+      "topic": "INTACT 消融进展",
+      "digest": "14 项 G1 单变量消融与 SpatialTD 横评已入表，需复核无标签补回方案。",
+      "triage_status": "unread",
+      "occurred_at": "2026-11-28T00:15:18+08:00"
+    },
+    {
+      "id": "inb-002",
+      "source": "wechat",
+      "source_key": "wechat:38673372022@chatroom:20261126-paseo",
+      "channel": "微信群 · 机器人强化学习与运动控制",
+      "sender": "庄子文 / Doggybot / 叶雷",
+      "title": "多 Agent 工具实践讨论（Paseo 跨会话互调、claudainer 隔离与 ARK Studio）",
+      "body": "群内集中讨论了 Paseo 并行 Agent 互调、跨 Provider 额度切换接力，以及多 GPU 服务器散装管理与远端视频预览的痛点。",
+      "url": "",
+      "topic": "研发工具与 Agent 工作流",
+      "digest": "核心需求集中在多机轻部署、跨模型接力与实验视频直看。",
+      "triage_status": "triaged",
+      "occurred_at": "2026-11-26T17:49:21+08:00"
+    },
+    {
+      "id": "inb-003",
+      "source": "feishu",
+      "source_key": "feishu:doc:requirements-demo:20261127",
+      "channel": "飞书云文档 · 外部合作",
+      "sender": "王樵之",
+      "title": "半身人形具身操作机器人｜需求与方案沟通更新",
+      "body": "文档更新了半身人形作业场景的末端负载、视觉遮挡与仿真预验证边界，待对方确认下一阶段里程碑时间点。",
+      "url": "https://example.com/docx/requirements-demo",
+      "topic": "对外推进与方案沟通",
+      "digest": "方案边界已同步，当前等待协作方确认接口与节点。",
+      "triage_status": "unread",
+      "occurred_at": "2026-11-27T09:39:47+08:00"
+    },
+    {
+      "id": "inb-004",
+      "source": "github",
+      "source_key": "github:WGeorgezzzz/drover:actions:20261118",
+      "channel": "GitHub · WGeorgezzzz/drover",
+      "sender": "GitHub Actions",
+      "title": "Multiuser regression workflow 既有 4 项基线用例失败提醒",
+      "body": "旧版 claudecodeui 分叉仓库存在既有回归债务，新架构已在 drover-v2 中独立重构。",
+      "url": "https://github.com/WGeorgezzzz/drover",
+      "topic": "研发工具与 Agent 工作流",
+      "digest": "旧版回归债务留档，不带入 v2。",
+      "triage_status": "archived",
+      "occurred_at": "2026-11-18T17:32:53+08:00"
+    }
+  ],
+  "ablation_studies": [
+    {
+      "id": "std-vt-jepa",
+      "track_id": "trk-vt-jepa",
+      "dataset_task": "VT-JEPA-INTACT · 双指 GelSight 搜孔插装 (in_hand_pivot)",
+      "eval_protocol": "Isaac Lab 6.0.1 + 官方 TacSL，1,440 配对回合 (clean / ood_occluded)",
+      "sota_arm": "V2/V3 解耦双流 VT-JEPA",
+      "sota_score": "83.3% (遮挡 96.3% / 清洁 78.8%)",
+      "baseline_arm": "V0 纯视觉基线",
+      "baseline_score": "36.7%",
+      "delta_text": "+46.7 pp (p≤6.1e-11)",
+      "owner": "王樵之",
+      "takeaways": "遮挡场景表现极强，但清洁视野存在视触冲突；R1 正通过 A0 (无门控 stop-grad) vs A1/A2 拆清梯度隔离与门控增益。",
+      "status": "active",
+      "arms": [
+        {
+          "id": "arm-vt-v0",
+          "arm_name": "V0 纯视觉基线",
+          "single_change": "无触觉输入，标准单流视觉策略",
+          "primary_metric": "36.7%",
+          "aux_metric": "遮挡严重退化",
+          "delta_vs_baseline": "基线",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "host_id": "host-h200-1",
+          "data_source": "T-0021 / r0_pair_summary.json",
+          "owner": "王樵之",
+          "run_date": "2026-11-27"
+        },
+        {
+          "id": "arm-vt-v2v3",
+          "arm_name": "V2/V3 解耦双流 VT-JEPA (R0)",
+          "single_change": "引入解耦视触双流编码器与潜空间预测",
+          "primary_metric": "83.3%",
+          "aux_metric": "遮挡 95.0–97.5% | 清洁 75.0–82.5%",
+          "delta_vs_baseline": "+46.7 pp",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "confound_warning": "未拆分 stop-grad 与门控仲裁的独立贡献，需补 A0 对照",
+          "host_id": "host-h200-1",
+          "data_source": "T-0021 / clean_parity_summary.json",
+          "owner": "王樵之",
+          "run_date": "2026-11-27"
+        },
+        {
+          "id": "arm-vt-r1-a0",
+          "arm_name": "R1-A0 无门控 Stop-Gradient 对照",
+          "single_change": "保留双流 stop-grad 阻断触觉改写视觉梯度，关闭门控仲裁",
+          "primary_metric": "运行中 (2/3 seeds)",
+          "aux_metric": "目标验证梯度隔离单独贡献",
+          "delta_vs_baseline": "待定",
+          "seeds_done": 2,
+          "seeds_total": 3,
+          "status": "running",
+          "host_id": "host-h200-2",
+          "data_source": "H200-2 / T-0021-r1-a0",
+          "owner": "王樵之",
+          "run_date": "2026-11-28"
+        },
+        {
+          "id": "arm-vt-r1-a1",
+          "arm_name": "R1-A1 不确定性/接触门控仲裁",
+          "single_change": "在 A0 基础上启用接触置信度门控，目标清洁场景 ≥ 90%",
+          "primary_metric": "运行中 (1/3 seeds)",
+          "aux_metric": "H200-1 GPU0 94% 利用率",
+          "delta_vs_baseline": "待定",
+          "seeds_done": 1,
+          "seeds_total": 3,
+          "status": "running",
+          "host_id": "host-h200-1",
+          "data_source": "H200-1 / T-0021-r1-a1",
+          "owner": "王樵之",
+          "run_date": "2026-11-28"
+        }
+      ]
+    },
+    {
+      "id": "std-g1-bottle",
+      "track_id": "trk-intact-ablation",
+      "dataset_task": "G1 人形 home-bottle (三视角 ResNet18)",
+      "eval_protocol": "60 局闭环 (orig20 + unseen40, FINAL goal)",
+      "sota_arm": "TD attn + vc (dual LN + bottle_aux + sd0.5 + VCReg)",
+      "sota_score": "98.9 ± 2.0% (6 seeds)",
+      "baseline_arm": "intern tdna (旧基线)",
+      "baseline_score": "66.7 ± 31.8% (3 seeds)",
+      "delta_text": "+32.2 pp",
+      "owner": "孙俊涵 / 卞雨辰",
+      "takeaways": "VCReg(0.05) 对防止多 seed 塌缩起决定性作用；去掉 VCReg 后 MD attn 最差 seed 跌至 25.0%。",
+      "status": "done",
+      "arms": [
+        {
+          "id": "arm-g1-td-attn-vc",
+          "arm_name": "TD attn + vc (最优配方)",
+          "single_change": "Transformer + attn_pool + dual LN + bottle_aux + sd0.5 + VCReg(0.05)",
+          "primary_metric": "98.9 ± 2.0%",
+          "aux_metric": "最差 seed 95.0%",
+          "delta_vs_baseline": "+32.2 pp",
+          "seeds_done": 6,
+          "seeds_total": 6,
+          "status": "done",
+          "host_id": "host-h20-96-2",
+          "data_source": "H20-96-2 intact-g1-jhopt",
+          "owner": "孙俊涵 / 卞雨辰",
+          "run_date": "2026-11-22"
+        },
+        {
+          "id": "arm-g1-md-mean-vc",
+          "arm_name": "MD mean + vc",
+          "single_change": "Mixer + mean fusion + dual LN + bottle_aux + sd0.5 + VCReg(0.05)",
+          "primary_metric": "98.3 ± 1.7%",
+          "aux_metric": "最差 seed 96.7%",
+          "delta_vs_baseline": "+31.6 pp",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "host_id": "host-h20-96-2",
+          "data_source": "H20-96-2 intact-g1-jhopt",
+          "owner": "孙俊涵 / 卞雨辰",
+          "run_date": "2026-11-22"
+        },
+        {
+          "id": "arm-g1-td-attn-novc",
+          "arm_name": "TD attn, no vc (去 VCReg 对照)",
+          "single_change": "移除 VCReg 正则项",
+          "primary_metric": "93.5 ± 16.7%",
+          "aux_metric": "最差 seed 41.7% (易塌缩)",
+          "delta_vs_baseline": "+26.8 pp",
+          "seeds_done": 12,
+          "seeds_total": 12,
+          "status": "discarded",
+          "host_id": "host-h20-96-2",
+          "data_source": "H20-96-2 intact-g1-jhopt",
+          "owner": "孙俊涵 / 卞雨辰",
+          "run_date": "2026-11-22"
+        },
+        {
+          "id": "arm-g1-base",
+          "arm_name": "intern tdna (旧基线)",
+          "single_change": "原版基线实现 (/data/byc/intact-g1)",
+          "primary_metric": "66.7 ± 31.8%",
+          "aux_metric": "高方差基线",
+          "delta_vs_baseline": "基线",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "host_id": "host-h20-96-2",
+          "data_source": "H20-96-2 /data/byc/intact-g1",
+          "owner": "卞雨辰",
+          "run_date": "2026-11-22"
+        }
+      ]
+    },
+    {
+      "id": "std-4task",
+      "track_id": "trk-intact-ablation",
+      "dataset_task": "4-Task (PushT / Cube / Reacher / TwoRoom)",
+      "eval_protocol": "官方 3-seed × 100 ep = 300 局 Direct 闭环",
+      "sota_arm": "N8 (冻结 S1 + 8步 CFM Action Head)",
+      "sota_score": "均分 96.25% (Reacher 99.33%)",
+      "baseline_arm": "I0 SIGReg + SADL",
+      "baseline_score": "92.83%",
+      "delta_text": "+3.42 pp",
+      "owner": "王樵之",
+      "takeaways": "纯表征零推理开销 N6 达 94.33% / S1 达 94.00%；KoLeo 最近邻推斥已在双任务证伪（5.0%），严禁再引入。",
+      "status": "done",
+      "arms": [
+        {
+          "id": "arm-4t-n8",
+          "arm_name": "N8 (冻结 S1 + 8步 CFM Head)",
+          "single_change": "冻结 S1 表征 + 8 步 Conditional Flow Matching 动作头",
+          "primary_metric": "96.25%",
+          "aux_metric": "Reacher 99.33%",
+          "delta_vs_baseline": "+3.42 pp",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "host_id": "host-h20-96-1",
+          "data_source": "飞书汇总表 / 4-Task 主表",
+          "owner": "王樵之",
+          "run_date": "2026-11-25"
+        },
+        {
+          "id": "arm-4t-n6",
+          "arm_name": "N6 (纯表征零额外开销)",
+          "single_change": "不改动作头，纯表征增强",
+          "primary_metric": "94.33%",
+          "aux_metric": "推理零开销",
+          "delta_vs_baseline": "+1.50 pp",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "host_id": "host-h20-96-1",
+          "data_source": "飞书汇总表 / 4-Task 主表",
+          "owner": "王樵之",
+          "run_date": "2026-11-25"
+        },
+        {
+          "id": "arm-4t-i0",
+          "arm_name": "I0 SIGReg + SADL (基线)",
+          "single_change": "标准 SIGReg + SADL 基线",
+          "primary_metric": "92.83%",
+          "aux_metric": "3-seed 配对基线",
+          "delta_vs_baseline": "基线",
+          "seeds_done": 3,
+          "seeds_total": 3,
+          "status": "done",
+          "host_id": "host-h20-96-1",
+          "data_source": "飞书汇总表 / 4-Task 主表",
+          "owner": "王樵之",
+          "run_date": "2026-11-25"
+        }
+      ]
+    }
+  ],
+  "quota_snapshots": [
+    {
+      "id": "qt-claude",
+      "provider": "claude",
+      "account_label": "Claude Code (本地 OAuth)",
+      "window_label": "5h 滚动窗口",
+      "used_pct": 42,
+      "remaining_text": "剩余 58%",
+      "reset_at": "2026-11-28T05:00:00+08:00",
+      "stale": false
+    },
+    {
+      "id": "qt-codex",
+      "provider": "codex",
+      "account_label": "Codex (GPT-6.2 Astra)",
+      "window_label": "周额度窗口",
+      "used_pct": 31,
+      "remaining_text": "剩余 69%",
+      "reset_at": "2026-12-01T00:00:00+08:00",
+      "stale": false
+    },
+    {
+      "id": "qt-agy",
+      "provider": "agy",
+      "account_label": "Antigravity (agy)",
+      "window_label": "Gemini / Claude 配额",
+      "used_pct": 18,
+      "remaining_text": "CLI 已就绪 · 剩余 82%",
+      "reset_at": "",
+      "stale": false
+    },
+    {
+      "id": "qt-relay",
+      "provider": "sub2api",
+      "account_label": "个人中转站 (sub2api)",
+      "window_label": "实时余额",
+      "used_pct": 24,
+      "remaining_text": "已用 24% · 状态正常",
+      "reset_at": "",
+      "stale": false
+    }
+  ]
+}
