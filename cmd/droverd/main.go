@@ -65,7 +65,7 @@ func main() {
 	}
 	a := api.New(s, h, *path, token, filepath.SplitList(*roots))
 	mux := http.NewServeMux()
-	mux.Handle("/api/", api.Protect(token, a.Mux))
+	mux.Handle("/api/", api.Protect(token, api.GzipMiddleware(a.Mux)))
 	api.MountPaseo(mux, token)
 	mux.Handle("/", web.Handler())
 	if e = process.ServeListener(listener, mux, *parentPipe); e != nil {

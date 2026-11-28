@@ -13,7 +13,7 @@ import {
   Server,
   SunMoon,
 } from "lucide-react";
-import { act, api, refresh, rows, token, useData, type Row } from "../api/client";
+import { act, api, go, refresh, token, useData, useLocation, type Row } from "../api/client";
 import {
   Button,
   CommandPalette,
@@ -66,16 +66,25 @@ const pages = [
 ];
 
 export default function AppShell() {
-  const page = pages.find((p) => p.url === location.pathname) || pages[0];
+  const loc = useLocation();
+  const page = pages.find((p) => p.url === loc.pathname) || pages[0];
   const [dark, theme] = useState(localStorage.getItem("theme") === "dark"),
     [rail, collapse] = useState(localStorage.getItem("rail") === "1"),
     [live, connect] = useState(false),
     [palette, search] = useState(false),
     [error, show] = useState(""),
-    [auth, login] = useState(false);
+    [auth, login] = useState(false),
+    [paseoMounted, setPaseoMounted] = useState(() => page.url === "/");
 
-  const inbox = rows("inbox?triage_status=unread"),
-    tasks = rows("tasks?ball_owner=me"),
+  useEffect(() => {
+    if (page.url === "/" && !paseoMounted) {
+      setPaseoMounted(true);
+    }
+  }, [page.url, paseoMounted]);
+
+  const health = useData<{
+      counts?: { unread_inbox?: number; tasks_ball_me?: number };
+    } | null>("health", null),
     paseo = useData<{
       available?: boolean;
       running?: boolean;
@@ -94,7 +103,8 @@ export default function AppShell() {
     let closed = false,
       ws: WebSocket,
       retry = 0,
-      timer = 0;
+      timer = 0,
+      openedOnce = false;
     const start = () => {
       ws = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
@@ -104,7 +114,8 @@ export default function AppShell() {
       );
       ws.onopen = () => {
         connect(true);
-        refresh();
+        if (openedOnce) refresh();
+        openedOnce = true;
       };
       ws.onmessage = () => {
         if (!timer)
@@ -141,9 +152,8 @@ export default function AppShell() {
     };
   }, []);
 
-  const openTasksCount = tasks.filter(
-    (t) => !["done", "cancelled"].includes(t.status),
-  ).length;
+  const unreadInboxCount = health?.counts?.unread_inbox ?? 0;
+  const openTasksCount = health?.counts?.tasks_ball_me ?? 0;
 
   return (
     <div className={"app" + (rail ? " collapsed" : "")}>
@@ -173,10 +183,25 @@ export default function AppShell() {
               aria-label={label}
               aria-current={page.url === url ? "page" : undefined}
               href={url}
+              onClick={(e) => {
+                if (
+                  e.button !== 0 ||
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  e.altKey
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                go(url);
+              }}
             >
               <Icon size={16} strokeWidth={1.75} />
               <span>{label}</span>
-              {url === "/inbox" && inbox.length > 0 && <sup>{inbox.length}</sup>}
+              {url === "/inbox" && unreadInboxCount > 0 && (
+                <sup>{unreadInboxCount}</sup>
+              )}
               {url === "/tasks" && openTasksCount > 0 && (
                 <sup>{openTasksCount}</sup>
               )}
@@ -242,9 +267,12 @@ export default function AppShell() {
             </span>
           </div>
         </header>
-        <div className={"view " + (page.url === "/" ? "agentView" : "")}>
-          {page.url === "/" ? (
-            paseo === null ? (
+        {paseoMounted && (
+          <div
+            className="view agentView"
+            style={{ display: page.url === "/" ? "flex" : "none" }}
+          >
+            {paseo === null ? (
               <div className="paseoOffline">
                 <div className="paseoOfflineCard">
                   <h2>正在连接 Paseo 工作台…</h2>
@@ -294,19 +322,24 @@ export default function AppShell() {
                   </div>
                 </div>
               </div>
-            )
-          ) : page.url === "/inbox" ? (
-            <InboxView />
-          ) : page.url === "/board" ? (
-            <BoardView />
-          ) : page.url === "/tasks" ? (
-            <TasksView />
-          ) : page.url === "/research" ? (
-            <ResearchView />
-          ) : (
-            <FleetView />
-          )}
-        </div>
+            )}
+          </div>
+        )}
+        {page.url !== "/" && (
+          <div className="view" key={loc.pathname + loc.search}>
+            {page.url === "/inbox" ? (
+              <InboxView />
+            ) : page.url === "/board" ? (
+              <BoardView />
+            ) : page.url === "/tasks" ? (
+              <TasksView />
+            ) : page.url === "/research" ? (
+              <ResearchView />
+            ) : (
+              <FleetView />
+            )}
+          </div>
+        )}
       </main>
 
       {error && !auth && (

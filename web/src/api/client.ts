@@ -68,8 +68,12 @@ export async function act(fn: () => Promise<unknown>) {
     report(e);
   }
 }
+const dataCache = new Map<string, unknown>();
+
 export function useData<T>(path: string, initial: T): T {
-  const [value, set] = useState<T>(initial);
+  const [value, set] = useState<T>(() =>
+    path && dataCache.has(path) ? (dataCache.get(path) as T) : initial,
+  );
   useEffect(() => {
     let alive = true,
       active = false,
@@ -84,6 +88,7 @@ export function useData<T>(path: string, initial: T): T {
         again = false;
         try {
           const v = await api<T>(path);
+          dataCache.set(path, v);
           if (alive) set(v);
         } catch (e) {
           if (alive) report(e);
@@ -91,7 +96,7 @@ export function useData<T>(path: string, initial: T): T {
       } while (again && alive);
       active = false;
     };
-    set(initial);
+    set(path && dataCache.has(path) ? (dataCache.get(path) as T) : initial);
     if (path) {
       void load();
       window.addEventListener("sync", load);
@@ -112,7 +117,31 @@ export function parseRows(json: string): Row[] {
   }
 }
 export function go(path: string, id = "") {
-  window.location.assign(path + (id ? "?id=" + encodeURIComponent(id) : ""));
+  const next = path + (id ? "?id=" + encodeURIComponent(id) : "");
+  if (window.location.pathname + window.location.search !== next) {
+    window.history.pushState(null, "", next);
+  }
+  window.dispatchEvent(new Event("drover:nav"));
+}
+export function useLocation() {
+  const [loc, setLoc] = useState(() => ({
+    pathname: window.location.pathname,
+    search: window.location.search,
+  }));
+  useEffect(() => {
+    const syncLoc = () =>
+      setLoc({
+        pathname: window.location.pathname,
+        search: window.location.search,
+      });
+    window.addEventListener("popstate", syncLoc);
+    window.addEventListener("drover:nav", syncLoc);
+    return () => {
+      window.removeEventListener("popstate", syncLoc);
+      window.removeEventListener("drover:nav", syncLoc);
+    };
+  }, []);
+  return loc;
 }
 export const selected = () =>
   new URLSearchParams(location.search).get("id") || "";

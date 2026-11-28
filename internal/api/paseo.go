@@ -248,9 +248,9 @@ func MountPaseo(mux *http.ServeMux, token string) {
 		_, _ = w.Write([]byte(html))
 	})
 
-	fs := http.FileServer(http.Dir(dir))
-	mux.Handle("/_paseo/", Protect(token, serveIndex))
-	mux.Handle("/_paseo", Protect(token, serveIndex))
+	fs := CachedStaticHandler(dir, "/_expo/static/")
+	mux.Handle("/_paseo/", Protect(token, GzipMiddleware(serveIndex)))
+	mux.Handle("/_paseo", Protect(token, GzipMiddleware(serveIndex)))
 	mux.Handle("/_expo/", fs)
 	for _, asset := range []string{"/manifest.json", "/favicon.ico", "/apple-touch-icon.png"} {
 		p := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(asset, "/")))

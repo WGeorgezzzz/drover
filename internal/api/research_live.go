@@ -8,7 +8,14 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+)
+
+var (
+	researchLiveMu    sync.Mutex
+	researchLiveCache Row
+	researchLiveAt    time.Time
 )
 
 type liveGPUJob struct {
@@ -47,6 +54,15 @@ type dynamicAnchor struct {
 
 func (s *Server) researchLiveRoutes() {
 	s.route("GET "+prefix+"/research/live", func(r *http.Request, b Row) (any, error) {
+		forceRefresh := r.URL.Query().Get("refresh") == "1"
+		researchLiveMu.Lock()
+		if !forceRefresh && researchLiveCache != nil && time.Since(researchLiveAt) < 5*time.Second {
+			cached := researchLiveCache
+			researchLiveMu.Unlock()
+			return cached, nil
+		}
+		researchLiveMu.Unlock()
+
 		jobs := readARKGPUJobs()
 		jobsBySession := map[string][]liveGPUJob{}
 		runningJobs := []liveGPUJob{}
@@ -87,12 +103,17 @@ func (s *Server) researchLiveRoutes() {
 
 		anchors := readARKDynamicAnchors()
 
-		return Row{
+		result := Row{
 			"captured_at":  time.Now().UTC().Format(time.RFC3339),
 			"sessions":     sessions,
 			"running_jobs": runningJobs,
 			"anchors":      anchors,
-		}, nil
+		}
+		researchLiveMu.Lock()
+		researchLiveCache = result
+		researchLiveAt = time.Now()
+		researchLiveMu.Unlock()
+		return result, nil
 	})
 }
 

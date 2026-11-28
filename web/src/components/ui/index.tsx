@@ -735,7 +735,8 @@ export function CommandPalette({ close }: { close: () => void }) {
               <button
                 className="item"
                 key={r.kind + r.id}
-                onClick={() =>
+                onClick={() => {
+                  close();
                   go(
                     (
                       {
@@ -746,8 +747,8 @@ export function CommandPalette({ close }: { close: () => void }) {
                       } as Record<string, string>
                     )[r.kind] || "/",
                     r.id,
-                  )
-                }
+                  );
+                }}
               >
                 {r.title}
               </button>
@@ -757,7 +758,14 @@ export function CommandPalette({ close }: { close: () => void }) {
             "/tasks?new=1": "新建待办任务",
             "/fleet": "查看算力与模型额度",
           }).map(([p, l]) => (
-            <button className="item" key={p} onClick={() => go(p)}>
+            <button
+              className="item"
+              key={p}
+              onClick={() => {
+                close();
+                go(p);
+              }}
+            >
               {l}
             </button>
           ))}
