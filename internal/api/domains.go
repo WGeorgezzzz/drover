@@ -53,6 +53,9 @@ func (s *Server) domainRoutes() {
 	s.route("POST "+prefix+"/ablation/sync", s.syncStudies)
 	s.route("POST "+prefix+"/board/sync", s.syncBoard)
 	s.listing("inbox", "inbox_items", "", "source triage_status topic kind priority ai_organized", "occurred_at DESC")
+	s.route("GET "+prefix+"/inbox/{id}", func(r *http.Request, b Row) (any, error) {
+		return store.Get(s.S.DB, "inbox_items", r.PathValue("id"))
+	})
 	s.crud("inbox", "inbox_items", "inbox.updated", "triage_status topic digest kind priority ai_organized tags_json meta_json", false, false)
 	s.route("POST "+prefix+"/ingest", s.ingest)
 	s.route("POST "+prefix+"/inbox/{id}/convert-task", s.convert)

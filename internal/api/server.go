@@ -297,7 +297,7 @@ func New(s *store.Store, h *hub.Hub, path, token string, roots []string) *Server
 func (s *Server) routes() {
 	s.route("GET "+prefix+"/providers", func(r *http.Request, b Row) (any, error) { return runner.Discover(), nil })
 	s.route("GET "+prefix+"/health", func(r *http.Request, b Row) (any, error) {
-		rows, e := store.List(s.S.DB, "SELECT (SELECT count(*) FROM sessions WHERE status IN ('running','needs_approval')) active_sessions,(SELECT count(*) FROM approvals WHERE status='pending') pending_approvals,(SELECT count(*) FROM inbox_items WHERE triage_status='unread') unread_inbox,(SELECT count(*) FROM tasks WHERE ball_owner='me' AND status NOT IN ('done','cancelled')) tasks_ball_me,(SELECT count(*) FROM ablation_arms WHERE status='running') running_arms")
+		rows, e := store.List(s.S.DB, "SELECT (SELECT count(*) FROM sessions WHERE status IN ('running','needs_approval')) active_sessions,(SELECT count(*) FROM approvals WHERE status='pending') pending_approvals,CASE WHEN (SELECT count(*) FROM inbox_items WHERE ai_organized=1)>0 THEN (SELECT count(*) FROM inbox_items WHERE triage_status='unread' AND ai_organized=1) ELSE (SELECT count(*) FROM inbox_items WHERE triage_status='unread') END unread_inbox,(SELECT count(*) FROM tasks WHERE ball_owner='me' AND status NOT IN ('done','cancelled')) tasks_ball_me,(SELECT count(*) FROM ablation_arms WHERE status='running') running_arms")
 		if e != nil {
 			return nil, e
 		}
@@ -339,7 +339,11 @@ func (s *Server) routes() {
 func phrase(s string) string { return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\"*" }
 func (s *Server) listing(path, t, extra, filters, order string) {
 	s.route("GET "+prefix+"/"+path, func(r *http.Request, b Row) (any, error) {
-		query := "SELECT " + t + ".*" + extra + " FROM " + t + " WHERE 1=1"
+		cols := t + ".*" + extra
+		if t == "inbox_items" && r.URL.Query().Get("compact") == "1" {
+			cols = "id,source,source_key,channel,sender,title,url,topic,digest,kind,priority,ai_organized,tags_json,meta_json,triage_status,converted_task_id,occurred_at,ingested_at"
+		}
+		query := "SELECT " + cols + " FROM " + t + " WHERE 1=1"
 		args := []any{}
 		for _, k := range strings.Fields(filters) {
 			v := r.URL.Query().Get(k)

@@ -34,5 +34,6 @@ func Open(path string) (*sql.DB, error) {
 			}
 		}
 	}
+	_, _ = d.Exec("CREATE INDEX IF NOT EXISTS idx_inbox_ai_prio ON inbox_items(ai_organized, triage_status, occurred_at DESC)")
 	return d, nil
 }

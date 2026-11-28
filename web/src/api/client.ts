@@ -69,6 +69,22 @@ export async function act(fn: () => Promise<unknown>) {
   }
 }
 const dataCache = new Map<string, unknown>();
+const inflight = new Map<string, Promise<unknown>>();
+
+function fetchCached<T>(path: string): Promise<T> {
+  const existing = inflight.get(path);
+  if (existing) return existing as Promise<T>;
+  const req = api<T>(path)
+    .then((v) => {
+      dataCache.set(path, v);
+      return v;
+    })
+    .finally(() => {
+      inflight.delete(path);
+    });
+  inflight.set(path, req);
+  return req;
+}
 
 export function useData<T>(path: string, initial: T): T {
   const [value, set] = useState<T>(() =>
@@ -87,8 +103,7 @@ export function useData<T>(path: string, initial: T): T {
       do {
         again = false;
         try {
-          const v = await api<T>(path);
-          dataCache.set(path, v);
+          const v = await fetchCached<T>(path);
           if (alive) set(v);
         } catch (e) {
           if (alive) report(e);

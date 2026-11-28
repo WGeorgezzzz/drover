@@ -1,25 +1,26 @@
 :root {
-  --canvas: #f7f8fa;
-  --sidebar-bg: #f3f5f8;
+  --canvas: #f6f7f9;
+  --sidebar-bg: #f1f3f6;
   --surface: #ffffff;
-  --hover: #eef1f6;
-  --selected-bg: #edf3fc;
-  --line: #e5e7eb;
-  --line-strong: #d1d5db;
-  --text: #111827;
-  --secondary: #4b5563;
-  --muted: #6b7280;
-  --rp-blue: #0a3c96;
-  --accent: #1e5bc6;
-  --wash: #eef4ff;
-  --wash-strong: #d6e4ff;
+  --hover: #eceff4;
+  --selected-bg: #eaf1fd;
+  --line: rgba(15, 23, 42, 0.09);
+  --line-strong: rgba(15, 23, 42, 0.16);
+  --text: #0f172a;
+  --secondary: #475569;
+  --muted: #64748b;
+  --rp-blue: #1849a9;
+  --accent: #2563eb;
+  --wash: rgba(37, 99, 235, 0.08);
+  --wash-strong: rgba(37, 99, 235, 0.16);
+  --head-bg: rgba(255, 255, 255, 0.82);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-card: 0 4px 18px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(15, 23, 42, 0.05);
-  --shadow-sheet: 0 18px 44px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --shadow-card: 0 6px 20px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.11), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-sheet: 0 20px 48px rgba(15, 23, 42, 0.15), 0 2px 8px rgba(15, 23, 42, 0.06);
   color-scheme: light;
   font:
-    13px/1.5 Inter,
+    13px/1.52 Inter,
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
@@ -31,25 +32,47 @@
 }
 
 :root[data-theme="dark"] {
-  --canvas: #09090b;
-  --sidebar-bg: #0f1014;
-  --surface: #14151a;
-  --hover: #1c1e26;
-  --selected-bg: #181d29;
-  --line: #27272a;
-  --line-strong: #3f3f46;
-  --text: #f4f4f5;
-  --secondary: #a1a1aa;
-  --muted: #8b8b96;
+  --canvas: #090a0d;
+  --sidebar-bg: #0d0f14;
+  --surface: #13151c;
+  --hover: #1b1e28;
+  --selected-bg: #172033;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --text: #f1f5f9;
+  --secondary: #a1a8b8;
+  --muted: #7c8599;
   --rp-blue: #60a5fa;
   --accent: #3b82f6;
   --wash: rgba(59, 130, 246, 0.14);
   --wash-strong: rgba(59, 130, 246, 0.24);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --shadow-sheet: 0 20px 48px rgba(0, 0, 0, 0.6);
+  --head-bg: rgba(13, 15, 20, 0.82);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-pop: 0 14px 34px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-sheet: 0 22px 54px rgba(0, 0, 0, 0.65);
   color-scheme: dark;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+.viewFallback {
+  padding: 28px 18px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 * {
@@ -480,6 +503,9 @@ dialog header {
   height: 46px;
   padding: 0 18px;
   flex: none;
+  background: var(--head-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .appHead > div,

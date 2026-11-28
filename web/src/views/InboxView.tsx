@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
   CheckSquare,
@@ -10,7 +10,7 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
-import { act, api, go, refresh, rows, selected } from "../api/client";
+import { act, api, go, refresh, rows, selected, useData } from "../api/client";
 import { formatShortTime } from "../api/time.mjs";
 import {
   Badge,
@@ -136,18 +136,26 @@ export default function InboxView() {
     [aiOnly, setAiOnly] = useState(true),
     [viewMode, setViewMode] = useState<"cards" | "list">("cards"),
     [q, search] = useState(""),
+    [qDebounced, setQDebounced] = useState(""),
     [triage, filter] = useState("unread"),
     [id, select] = useState(selected()),
     [add, modal] = useState(false),
     [paseoOpen, setPaseoOpen] = useState(false);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setQDebounced(q.trim()), 220);
+    return () => clearTimeout(t);
+  }, [q]);
+
   const rawItems = rows(
     "inbox?" +
       new URLSearchParams({
         source,
-        q,
+        q: qDebounced,
         triage_status: triage,
-        limit: "350",
+        ...(aiOnly ? { ai_organized: "1" } : {}),
+        compact: "1",
+        limit: aiOnly ? "220" : "250",
       }),
   );
 
@@ -177,6 +185,8 @@ export default function InboxView() {
   }, [rawItems, aiOnly, kind, priority]);
 
   const item = items.find((r: any) => r.id === id) || items[0];
+  const fullItem = useData<any>(item?.id ? "inbox/" + item.id : "", null);
+  const fullBody = (fullItem && fullItem.id === item?.id ? fullItem.body : item?.body) || "";
   const topics = [...new Set(items.map((r: any) => r.topic))];
 
   useListKeyboard({
@@ -401,7 +411,7 @@ export default function InboxView() {
               </div>
             )}
             {item.digest && <blockquote>{item.digest}</blockquote>}
-            <p className="infoBodyPre">{item.body}</p>
+            <p className="infoBodyPre">{fullBody || "加载正文中…"}</p>
             {/^https?:\/\//.test(item.url) && (
               <a
                 className="extLink"
@@ -428,7 +438,7 @@ export default function InboxView() {
         <PaseoDispatchModal
           initial={{
             title: item.title,
-            prompt: `${item.title}\n\n${item.digest || ""}\n\n${item.body || ""}`.trim(),
+            prompt: `${item.title}\n\n${item.digest || ""}\n\n${fullBody || ""}`.trim(),
             inbox_id: item.id,
           }}
           close={() => setPaseoOpen(false)}

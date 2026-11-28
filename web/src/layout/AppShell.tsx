@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ExternalLink,
   FlaskConical,
@@ -20,11 +20,12 @@ import {
   Modal,
   StatusDot,
 } from "../components/ui";
-import InboxView from "../views/InboxView";
-import BoardView from "../views/BoardView";
-import TasksView from "../views/TasksView";
-import ResearchView from "../views/ResearchView";
-import FleetView from "../views/FleetView";
+
+const InboxView = lazy(() => import("../views/InboxView"));
+const BoardView = lazy(() => import("../views/BoardView"));
+const TasksView = lazy(() => import("../views/TasksView"));
+const ResearchView = lazy(() => import("../views/ResearchView"));
+const FleetView = lazy(() => import("../views/FleetView"));
 
 const pages = [
   {
@@ -122,7 +123,7 @@ export default function AppShell() {
           timer = window.setTimeout(() => {
             timer = 0;
             refresh();
-          }, 35);
+          }, 250);
       };
       ws.onclose = () => {
         connect(false);
@@ -320,17 +321,19 @@ export default function AppShell() {
         )}
         {page.url !== "/" && (
           <div className="view" key={loc.pathname + loc.search}>
-            {page.url === "/inbox" ? (
-              <InboxView />
-            ) : page.url === "/board" ? (
-              <BoardView />
-            ) : page.url === "/tasks" ? (
-              <TasksView />
-            ) : page.url === "/research" ? (
-              <ResearchView />
-            ) : (
-              <FleetView />
-            )}
+            <Suspense fallback={<div className="viewFallback">加载视图中…</div>}>
+              {page.url === "/inbox" ? (
+                <InboxView />
+              ) : page.url === "/board" ? (
+                <BoardView />
+              ) : page.url === "/tasks" ? (
+                <TasksView />
+              ) : page.url === "/research" ? (
+                <ResearchView />
+              ) : (
+                <FleetView />
+              )}
+            </Suspense>
           </div>
         )}
       </main>
