@@ -88,22 +88,27 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
     con = sqlite3.connect(f"file:{hub_db}?mode=ro", uri=True)
     items: list[dict] = []
 
-    # 1. InfoHub AI-organized high-signal units (origin='ai')
+    # 1. InfoHub AI & Rule high-signal units (prefer origin='ai'/'agent', then P0/P1 rule units)
     ai_rows = con.execute(
         """
-        SELECT u.id, u.key, u.kind, u.title, u.summary, u.status, u.priority, u.updated_at, u.last_activity_at
+        SELECT u.id, u.key, u.kind, u.title, u.summary, u.status, u.priority,
+               u.updated_at, u.last_activity_at, u.origin, u.for_me, u.due_at
         FROM units u
-        WHERE u.origin = 'ai' AND COALESCE(u.title, '') != ''
-        ORDER BY COALESCE(u.last_activity_at, u.updated_at, u.created_at) DESC
+        WHERE COALESCE(u.title, '') != ''
+          AND (u.origin IN ('ai', 'agent') OR (u.origin = 'rule' AND COALESCE(u.priority, 'P2') IN ('P0', 'P1')))
+        ORDER BY CASE WHEN u.origin IN ('ai', 'agent') THEN 0 ELSE 1 END,
+                 COALESCE(u.last_activity_at, u.updated_at, u.created_at) DESC
         LIMIT ?
         """,
         (ai_limit * 2,),
     ).fetchall()
 
-    # Prefetch tags & representative message for these units
+    # Prefetch tags & representative messages for these units
     uids = [r[0] for r in ai_rows]
     tags_map: dict[int, list[str]] = {}
     msg_map: dict[int, tuple] = {}
+    ev_counts: dict[int, int] = {}
+    ev_snippets: dict[int, list[str]] = {}
     if uids:
         placeholders = ",".join("?" for _ in uids)
         for uid, tag in con.execute(f"SELECT unit_id, tag FROM unit_tags WHERE unit_id IN ({placeholders})", uids):
@@ -120,17 +125,22 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             """,
             uids,
         ):
-            if row[0] not in msg_map:
-                msg_map[row[0]] = row[1:]
+            uid = row[0]
+            ev_counts[uid] = ev_counts.get(uid, 0) + 1
+            if uid not in msg_map:
+                msg_map[uid] = row[1:]
+            snips = ev_snippets.setdefault(uid, [])
+            if len(snips) < 4 and row[6]:
+                snips.append(f"[{row[3] or '未知'} @ {row[2] or row[1]}] {compact(row[6], 240)}")
 
     ai_kept = 0
-    for uid, ukey, kind, title, summary, status, prio, upd, last_act in ai_rows:
+    for uid, ukey, kind, title, summary, status, prio, upd, last_act, origin, for_me, due_at in ai_rows:
         if ai_kept >= ai_limit:
             break
         m = msg_map.get(uid)
         raw_src = m[0] if m else "lark"
         channel = (m[1] if m else "") or "InfoHub 整理"
-        sender = (m[2] if m else "") or "InfoHub AI"
+        sender = (m[2] if m else "") or ("InfoHub AI" if origin in ("ai", "agent") else "InfoHub 规则")
         url = (m[3] if m else "") or ""
         msg_ts = m[4] if m else (last_act or upd)
         msg_text = m[5] if m else ""
@@ -139,20 +149,36 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             continue
 
         src = "wechat" if raw_src == "wechat" else "feishu"
+        raw_tags = tags_map.get(uid, [])
         topic = ""
-        for t in tags_map.get(uid, []):
-            if t.startswith("topic:"):
+        clean_tags: list[str] = []
+        for t in raw_tags:
+            if t.startswith("topic:") and not topic:
                 topic = t.split(":", 1)[1].strip()
-                break
+            if not t.startswith(("channel:", "source:")):
+                clean_tags.append(t.split(":", 1)[1] if ":" in t else t)
         if not topic:
             topic = KIND_TOPIC_FALLBACK.get(kind, "InfoHub 整理")
 
         body_parts = []
         if summary:
             body_parts.append(summary.strip())
-        if msg_text and compact(msg_text, 80) not in (summary or ""):
+        if ev_snippets.get(uid):
+            body_parts.append("\n— 关联原始消息 —\n" + "\n".join(f"• {s}" for s in ev_snippets[uid]))
+        elif msg_text and compact(msg_text, 80) not in (summary or ""):
             body_parts.append(f"\n— 原始消息摘录 ({sender} @ {channel}) —\n{msg_text[:1500]}")
         body = "\n".join(body_parts).strip() or title
+
+        norm_prio = prio if prio in ("P0", "P1", "P2", "P3") else ("P1" if for_me else "P2")
+        norm_kind = kind if kind in KIND_TOPIC_FALLBACK else "topic"
+        meta = {
+            "origin": origin or "ai",
+            "unit_status": status or "open",
+            "for_me": bool(for_me),
+            "evidence_count": ev_counts.get(uid, 0),
+        }
+        if due_at:
+            meta["due_at"] = ts_to_iso(due_at)
 
         items.append({
             "source": src,
@@ -163,7 +189,12 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             "body": body[:3500],
             "url": url,
             "topic": topic[:40],
-            "digest": compact(summary or title, 160),
+            "digest": compact(summary or title, 180),
+            "kind": norm_kind,
+            "priority": norm_prio,
+            "ai_organized": 1,
+            "tags_json": json.dumps(clean_tags[:6], ensure_ascii=False),
+            "meta_json": json.dumps(meta, ensure_ascii=False),
             "occurred_at": ts_to_iso(msg_ts or last_act or upd),
         })
         ai_kept += 1
@@ -187,7 +218,12 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             "body": (summary or title)[:3500],
             "url": "",
             "topic": "集群实验动态",
-            "digest": compact(summary or title, 160),
+            "digest": compact(summary or title, 180),
+            "kind": "digest",
+            "priority": "P1",
+            "ai_organized": 1,
+            "tags_json": json.dumps(["INTACT", "集群实验"], ensure_ascii=False),
+            "meta_json": json.dumps({"origin": "intact-ai"}, ensure_ascii=False),
             "occurred_at": ts_to_iso(upd),
         })
 
@@ -211,8 +247,13 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             "title": compact(title, 120),
             "body": f"日程：{title}" + (f"\n地点：{location}" if location else ""),
             "url": link or "",
-            "topic": "日程与面试",
-            "digest": compact(f"飞书日程 · {title}", 160),
+            "topic": "日程与会议",
+            "digest": compact(f"飞书日程 · {title}" + (f" · {location}" if location else ""), 180),
+            "kind": "event",
+            "priority": "P1",
+            "ai_organized": 1,
+            "tags_json": json.dumps(["日历日程"], ensure_ascii=False),
+            "meta_json": json.dumps({"origin": "calendar"}, ensure_ascii=False),
             "occurred_at": ts_to_iso(ev_ts or fallback_ev_ts),
         })
 
@@ -243,6 +284,7 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             if is_noise(txt, ch or "", skip_sub):
                 continue
             prefix = "[@我] " if ment else ""
+            norm_prio = prio if prio in ("P0", "P1", "P2", "P3") else ("P1" if ment else "P3")
             items.append({
                 "source": mapped_src,
                 "source_key": f"infohub:msg:{raw_src}:{mid}",
@@ -253,6 +295,11 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
                 "url": link or "",
                 "topic": "飞书实时消息" if mapped_src == "feishu" else "微信实时消息",
                 "digest": compact(txt, 160),
+                "kind": "note",
+                "priority": norm_prio,
+                "ai_organized": 0,
+                "tags_json": json.dumps(["@我"] if ment else [], ensure_ascii=False),
+                "meta_json": json.dumps({"origin": "raw", "mentions_me": bool(ment)}, ensure_ascii=False),
                 "occurred_at": ts_to_iso(sent_at),
             })
             kept += 1

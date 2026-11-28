@@ -1,28 +1,61 @@
-import { useState } from "react";
-import { Plus, Search, ExternalLink } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  Archive,
+  CheckSquare,
+  ExternalLink,
+  LayoutGrid,
+  List,
+  Plus,
+  Search,
+  Send,
+  Sparkles,
+} from "lucide-react";
 import { act, api, go, refresh, rows, selected } from "../api/client";
 import { formatShortTime } from "../api/time.mjs";
 import {
   Badge,
   Button,
-  FilterBar,
   CollectButton,
-  PaseoDispatchModal,
-  SelectMenu,
-  useListKeyboard,
+  EmptyState,
+  FilterBar,
   Form,
   Modal,
+  PaseoDispatchModal,
+  SelectMenu,
   Tabs,
-  EmptyState,
+  useListKeyboard,
 } from "../components/ui";
 
 const sources = {
-  "": "全部",
+  "": "全部来源",
   feishu: "飞书",
   wechat: "微信",
   github: "集群 / GitHub",
   recording: "录音妙记",
   manual: "手动",
+};
+
+const kindMeta: Record<string, { label: string; cls: string }> = {
+  decision: { label: "关键决策", cls: "k-decision" },
+  todo: { label: "待办推进", cls: "k-todo" },
+  question: { label: "待确认问题", cls: "k-question" },
+  event: { label: "日程会议", cls: "k-event" },
+  digest: { label: "进展简报", cls: "k-digest" },
+  announcement: { label: "团队公告", cls: "k-announcement" },
+  resource: { label: "资料文档", cls: "k-resource" },
+  topic: { label: "研发讨论", cls: "k-topic" },
+  note: { label: "原始消息", cls: "k-note" },
+};
+
+const kindTabs: Record<string, string> = {
+  "": "全部卡片",
+  todo: "待办",
+  decision: "决策",
+  question: "问题",
+  event: "日程",
+  digest: "进展/简报",
+  topic: "讨论",
+  resource: "资料",
 };
 
 const triageOpts = {
@@ -32,24 +65,118 @@ const triageOpts = {
   archived: "已归档",
 };
 
+const prioOpts = {
+  "": "全部优先级",
+  P0: "P0 紧急",
+  P1: "P1 重点",
+  P2: "P2 常规",
+  P3: "P3 背景",
+};
+
+function parseTags(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === "string" && raw.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function parseMeta(raw: unknown): Record<string, any> {
+  if (raw && typeof raw === "object") return raw as Record<string, any>;
+  if (typeof raw === "string" && raw.trim().startsWith("{")) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function inferKind(r: any): string {
+  if (r.kind && kindMeta[r.kind] && (r.kind !== "note" || !r.ai_organized)) {
+    return r.kind;
+  }
+  const sk = String(r.source_key || "");
+  if (sk.startsWith("contabo-auto:") || sk.startsWith("infohub:intact:")) return "digest";
+  if (sk.startsWith("infohub:event:")) return "event";
+  const t = String(r.topic || "");
+  if (t.includes("决策")) return "decision";
+  if (t.includes("待办")) return "todo";
+  if (t.includes("问题")) return "question";
+  if (t.includes("日程") || t.includes("会议")) return "event";
+  if (t.includes("简报") || t.includes("集群") || t.includes("巡检")) return "digest";
+  if (t.includes("资料") || t.includes("文档")) return "resource";
+  if (sk.startsWith("infohub:unit:")) return "topic";
+  return "note";
+}
+
+function isAiCard(r: any): boolean {
+  if (Number(r.ai_organized) === 1) return true;
+  const sk = String(r.source_key || "");
+  return (
+    sk.startsWith("infohub:unit:") ||
+    sk.startsWith("infohub:intact:") ||
+    sk.startsWith("infohub:event:") ||
+    sk.startsWith("contabo-auto:") ||
+    r.source === "recording"
+  );
+}
+
 export default function InboxView() {
-  const [source, set] = useState(""),
+  const [source, setSource] = useState(""),
+    [kind, setKind] = useState(""),
+    [priority, setPriority] = useState(""),
+    [aiOnly, setAiOnly] = useState(true),
+    [viewMode, setViewMode] = useState<"cards" | "list">("cards"),
     [q, search] = useState(""),
-    [triage, filter] = useState(""),
+    [triage, filter] = useState("unread"),
     [id, select] = useState(selected()),
     [add, modal] = useState(false),
     [paseoOpen, setPaseoOpen] = useState(false);
-  const items = rows(
-      "inbox?" +
-        new URLSearchParams({
-          source,
-          q,
-          triage_status: triage,
-          limit: "350",
-        }),
-    ),
-    item = items.find((r) => r.id === id) || items[0],
-    topics = [...new Set(items.map((r) => r.topic))];
+
+  const rawItems = rows(
+    "inbox?" +
+      new URLSearchParams({
+        source,
+        q,
+        triage_status: triage,
+        limit: "350",
+      }),
+  );
+
+  const items = useMemo(() => {
+    const prioRank: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+    return rawItems
+      .map((r: any) => ({
+        ...r,
+        _kind: inferKind(r),
+        _ai: isAiCard(r),
+        _prio: r.priority || "P2",
+        _tags: parseTags(r.tags_json),
+        _meta: parseMeta(r.meta_json),
+      }))
+      .filter((r: any) => {
+        if (aiOnly && !r._ai) return false;
+        if (kind && r._kind !== kind) return false;
+        if (priority && r._prio !== priority) return false;
+        return true;
+      })
+      .sort((a: any, b: any) => {
+        const pa = prioRank[a._prio] ?? 2;
+        const pb = prioRank[b._prio] ?? 2;
+        if (pa !== pb && (pa <= 1 || pb <= 1)) return pa - pb;
+        return String(b.occurred_at || "").localeCompare(String(a.occurred_at || ""));
+      });
+  }, [rawItems, aiOnly, kind, priority]);
+
+  const item = items.find((r: any) => r.id === id) || items[0];
+  const topics = [...new Set(items.map((r: any) => r.topic))];
 
   useListKeyboard({
     items,
@@ -58,76 +185,222 @@ export default function InboxView() {
     disabled: add || paseoOpen,
   });
 
+  const convertToTask = (target: any) =>
+    act(async () => {
+      const t = await api("inbox/" + target.id + "/convert-task", "POST", {
+        priority: target._prio === "P3" ? "P2" : target._prio,
+      });
+      go("/tasks", t.id);
+    });
+
+  const archiveItem = (target: any) =>
+    act(() =>
+      api("inbox/" + target.id, "PATCH", {
+        triage_status: "archived",
+      }),
+    );
+
   return (
     <>
       <FilterBar>
         <CollectButton name="infohub" label="同步 InfoHub" />
-        <Tabs values={sources} value={source} onChange={set} />
+        <Tabs values={kindTabs} value={kind} onChange={setKind} />
         <SelectMenu
-          label="处理状态"
+          label="来源"
+          value={source}
+          onChange={setSource}
+          options={sources}
+        />
+        <SelectMenu
+          label="优先级"
+          value={priority}
+          onChange={setPriority}
+          options={prioOpts}
+        />
+        <SelectMenu
+          label="状态"
           value={triage}
           onChange={filter}
           options={triageOpts}
         />
+        <Button
+          className={aiOnly ? "primary" : ""}
+          onClick={() => setAiOnly((v) => !v)}
+          title="仅显示 InfoHub / 云端 Agent 整理出的结构化信息卡片"
+        >
+          <Sparkles size={13} />
+          {aiOnly ? "仅看信息卡片" : "含原始消息"}
+        </Button>
+        <div className="viewToggle" role="group" aria-label="视图切换">
+          <button
+            className={viewMode === "cards" ? "active" : ""}
+            onClick={() => setViewMode("cards")}
+            title="InfoHub 信息卡片墙"
+          >
+            <LayoutGrid size={13} />
+          </button>
+          <button
+            className={viewMode === "list" ? "active" : ""}
+            onClick={() => setViewMode("list")}
+            title="按主题分组列表"
+          >
+            <List size={13} />
+          </button>
+        </div>
         <label className="search">
           <Search size={13} />
           <input
-            placeholder="搜索信息"
+            placeholder="搜索信息卡片"
             value={q}
             onChange={(e) => search(e.target.value)}
           />
         </label>
-        <span className="kbdHint">
-          <kbd>j</kbd>/<kbd>k</kbd> 切换
-        </span>
         <Button onClick={() => modal(true)}>
           <Plus size={14} />
           手动录入
         </Button>
       </FilterBar>
-      <div className="masterDetail">
-        <div className="feed">
-          {topics.map((t, idx) => {
-            const topicItems = items.filter((r) => r.topic === t);
-            return (
-              <details key={t} open={idx < 5 || Boolean(q)}>
-                <summary>
-                  {t} ({topicItems.length})
-                </summary>
-                {topicItems.map((r) => (
-                  <button
-                    className={"item " + (item?.id === r.id ? "selected" : "")}
-                    key={r.id}
-                    data-row-id={r.id}
-                    onClick={() => select(r.id)}
+
+      <div className={viewMode === "cards" ? "inboxDeckLayout" : "masterDetail"}>
+        {viewMode === "cards" ? (
+          <div className="infoCardGrid">
+            {items.map((r: any) => {
+              const km = kindMeta[r._kind] || kindMeta.note;
+              const active = item?.id === r.id;
+              const evCount = Number(r._meta?.evidence_count || 0);
+              return (
+                <article
+                  key={r.id}
+                  data-row-id={r.id}
+                  className={`infoCard ${active ? "selected" : ""} prio-${r._prio}`}
+                  onClick={() => select(r.id)}
+                >
+                  <div className="infoCardHead">
+                    <span className={`kindPill ${km.cls}`}>{km.label}</span>
+                    {(r._prio === "P0" || r._prio === "P1") && (
+                      <span className={`prioPill prio-${r._prio}`}>{r._prio}</span>
+                    )}
+                    {r._ai && (
+                      <span className="aiChip" title="InfoHub / Agent 结构化整理">
+                        <Sparkles size={10} /> AI
+                      </span>
+                    )}
+                    <time className="cardTime" title={r.occurred_at}>
+                      {formatShortTime(r.occurred_at)}
+                    </time>
+                  </div>
+                  <h3 className="infoCardTitle">{r.title}</h3>
+                  {r.digest && <p className="infoCardDigest">{r.digest}</p>}
+                  <div className="infoCardMeta">
+                    <span className="srcChip">
+                      {sources[r.source as keyof typeof sources] || r.source} · {r.channel || r.topic}
+                    </span>
+                    {evCount > 1 && <span className="evChip">{evCount} 条原文</span>}
+                    {r._tags.slice(0, 3).map((t: string) => (
+                      <span className="tagChip" key={t}>
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                  <div
+                    className="infoCardActions"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <small>
-                      {sources[r.source as keyof typeof sources]} · {r.sender} ·{" "}
-                      <time title={r.occurred_at}>
-                        {formatShortTime(r.occurred_at)}
-                      </time>
-                    </small>
-                    <strong>{r.title}</strong>
-                    <small>{r.digest}</small>
-                  </button>
-                ))}
-              </details>
-            );
-          })}
-          {!items.length && <EmptyState>没有匹配的信息</EmptyState>}
-        </div>
+                    <button
+                      className="cardActBtn"
+                      onClick={() => convertToTask(r)}
+                      title="转为待办任务"
+                    >
+                      <CheckSquare size={12} /> 转任务
+                    </button>
+                    <button
+                      className="cardActBtn"
+                      onClick={() => {
+                        select(r.id);
+                        setPaseoOpen(true);
+                      }}
+                      title="派发给 Paseo Agent 处理"
+                    >
+                      <Send size={12} /> Paseo
+                    </button>
+                    <button
+                      className="cardActBtn muted"
+                      onClick={() => archiveItem(r)}
+                      title="归档卡片"
+                    >
+                      <Archive size={12} /> 归档
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+            {!items.length && (
+              <EmptyState>
+                当前筛选下没有匹配的信息卡片（可切换「含原始消息」或调整类型）
+              </EmptyState>
+            )}
+          </div>
+        ) : (
+          <div className="feed">
+            {topics.map((t, idx) => {
+              const topicItems = items.filter((r: any) => r.topic === t);
+              return (
+                <details key={t} open={idx < 5 || Boolean(q)}>
+                  <summary>
+                    {t} ({topicItems.length})
+                  </summary>
+                  {topicItems.map((r: any) => (
+                    <button
+                      className={"item " + (item?.id === r.id ? "selected" : "")}
+                      key={r.id}
+                      data-row-id={r.id}
+                      onClick={() => select(r.id)}
+                    >
+                      <small>
+                        {sources[r.source as keyof typeof sources]} · {r.sender} ·{" "}
+                        <time title={r.occurred_at}>
+                          {formatShortTime(r.occurred_at)}
+                        </time>
+                      </small>
+                      <strong>{r.title}</strong>
+                      <small>{r.digest}</small>
+                    </button>
+                  ))}
+                </details>
+              );
+            })}
+            {!items.length && <EmptyState>没有匹配的信息</EmptyState>}
+          </div>
+        )}
+
         {item && (
-          <article className="inspector">
-            <Badge>{item.channel}</Badge>
+          <article className="inspector infoInspector">
+            <div className="infoCardHead">
+              <span className={`kindPill ${(kindMeta[item._kind] || kindMeta.note).cls}`}>
+                {(kindMeta[item._kind] || kindMeta.note).label}
+              </span>
+              <span className={`prioPill prio-${item._prio}`}>{item._prio}</span>
+              <Badge>{item.channel || item.topic}</Badge>
+            </div>
             <h2>{item.title}</h2>
             <small>
-              {item.sender} ·{" "}
+              {sources[item.source as keyof typeof sources] || item.source} · {item.sender} ·{" "}
               <time title={item.occurred_at}>
                 {formatShortTime(item.occurred_at)}
               </time>
+              {item._meta?.evidence_count > 0 && ` · 聚合 ${item._meta.evidence_count} 条原文`}
             </small>
-            <blockquote>{item.digest}</blockquote>
-            <p>{item.body}</p>
+            {item._tags.length > 0 && (
+              <div className="infoCardMeta" style={{ marginTop: 8 }}>
+                {item._tags.map((t: string) => (
+                  <span className="tagChip" key={t}>
+                    #{t}
+                  </span>
+                ))}
+              </div>
+            )}
+            {item.digest && <blockquote>{item.digest}</blockquote>}
+            <p className="infoBodyPre">{item.body}</p>
             {/^https?:\/\//.test(item.url) && (
               <a
                 className="extLink"
@@ -135,7 +408,7 @@ export default function InboxView() {
                 target="_blank"
                 rel="noreferrer"
               >
-                <span>原始消息</span>
+                <span>打开原始消息</span>
                 <ExternalLink size={12} />
               </a>
             )}
@@ -143,35 +416,13 @@ export default function InboxView() {
               <Button className="primary" onClick={() => setPaseoOpen(true)}>
                 派发到 Paseo
               </Button>
-              <Button
-                onClick={() =>
-                  act(async () => {
-                    const t = await api(
-                      "inbox/" + item.id + "/convert-task",
-                      "POST",
-                      {},
-                    );
-                    go("/tasks", t.id);
-                  })
-                }
-              >
-                转为待办任务
-              </Button>
-              <Button
-                onClick={() =>
-                  act(() =>
-                    api("inbox/" + item.id, "PATCH", {
-                      triage_status: "archived",
-                    }),
-                  )
-                }
-              >
-                归档
-              </Button>
+              <Button onClick={() => convertToTask(item)}>转为待办任务</Button>
+              <Button onClick={() => archiveItem(item)}>归档</Button>
             </div>
           </article>
         )}
       </div>
+
       {paseoOpen && item && (
         <PaseoDispatchModal
           initial={{
@@ -194,7 +445,14 @@ export default function InboxView() {
             submit={async (v) => {
               await api("ingest", "POST", {
                 items: [
-                  { ...v, source: "manual", source_key: crypto.randomUUID() },
+                  {
+                    ...v,
+                    source: "manual",
+                    kind: "note",
+                    priority: "P1",
+                    ai_organized: 1,
+                    source_key: crypto.randomUUID(),
+                  },
                 ],
               });
               modal(false);

@@ -52,8 +52,8 @@ func (s *Server) domainRoutes() {
 	})
 	s.route("POST "+prefix+"/ablation/sync", s.syncStudies)
 	s.route("POST "+prefix+"/board/sync", s.syncBoard)
-	s.listing("inbox", "inbox_items", "", "source triage_status topic", "occurred_at DESC")
-	s.crud("inbox", "inbox_items", "inbox.updated", "triage_status topic digest", false, false)
+	s.listing("inbox", "inbox_items", "", "source triage_status topic kind priority ai_organized", "occurred_at DESC")
+	s.crud("inbox", "inbox_items", "inbox.updated", "triage_status topic digest kind priority ai_organized tags_json meta_json", false, false)
 	s.route("POST "+prefix+"/ingest", s.ingest)
 	s.route("POST "+prefix+"/inbox/{id}/convert-task", s.convert)
 	for _, kind := range []string{"tasks", "ablation/arms"} {
@@ -117,7 +117,7 @@ func (s *Server) ingest(r *http.Request, b Row) (any, error) {
 			if !ok {
 				return errors.New("invalid item")
 			}
-			v := Row(m).Pick("source", "source_key", "channel", "sender", "title", "body", "url", "topic", "digest", "occurred_at")
+			v := Row(m).Pick("source", "source_key", "channel", "sender", "title", "body", "url", "topic", "digest", "kind", "priority", "ai_organized", "tags_json", "meta_json", "occurred_at")
 			if err := required(v, "source", "source_key", "title"); err != nil {
 				return err
 			}

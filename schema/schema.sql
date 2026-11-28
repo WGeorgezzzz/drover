@@ -163,6 +163,11 @@ CREATE TABLE IF NOT EXISTS inbox_items (
     url                 TEXT NOT NULL DEFAULT '',
     topic               TEXT NOT NULL DEFAULT '未分类',
     digest              TEXT NOT NULL DEFAULT '',
+    kind                TEXT NOT NULL DEFAULT 'note',      -- decision | todo | question | event | digest | resource | announcement | topic | note
+    priority            TEXT NOT NULL DEFAULT 'P2',        -- P0 | P1 | P2 | P3
+    ai_organized        INTEGER NOT NULL DEFAULT 0,        -- 1 = InfoHub/Agent card, 0 = raw message
+    tags_json           TEXT NOT NULL DEFAULT '[]',
+    meta_json           TEXT NOT NULL DEFAULT '{}',
     triage_status       TEXT NOT NULL DEFAULT 'unread',    -- unread | triaged | converted | archived
     converted_task_id   TEXT REFERENCES tasks(id) ON DELETE SET NULL,
     occurred_at         TEXT NOT NULL,
