@@ -490,12 +490,11 @@ export default function TasksView() {
             "": "全部类别",
             internal: "内部研发",
             external: "对外合作",
-            research: "科研 / ARK",
+            research: "科研实验",
           }}
         />
         <div className="actions" style={{ margin: 0, marginLeft: "auto" }}>
-          <CollectButton name="cockpit" label="同步飞书" />
-          <CollectButton name="ark" label="同步 ARK" />
+          <CollectButton name="cockpit" label="刷新增量飞书待办" />
         </div>
       </FilterBar>
 

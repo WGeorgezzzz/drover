@@ -204,7 +204,7 @@ export default function InboxView() {
   return (
     <>
       <FilterBar>
-        <CollectButton name="infohub" label="同步 InfoHub" />
+        <CollectButton name="infohub" label="刷新增量并 AI 整理" />
         <Tabs values={kindTabs} value={kind} onChange={setKind} />
         <SelectMenu
           label="来源"

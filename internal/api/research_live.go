@@ -63,7 +63,7 @@ func (s *Server) researchLiveRoutes() {
 		}
 		researchLiveMu.Unlock()
 
-		jobs := readARKGPUJobs()
+		jobs := readRSIGPUJobs()
 		jobsBySession := map[string][]liveGPUJob{}
 		runningJobs := []liveGPUJob{}
 		for _, j := range jobs {
@@ -76,7 +76,6 @@ func (s *Server) researchLiveRoutes() {
 		}
 
 		sessions := []liveAISession{}
-		sessions = append(sessions, readARKInternalSessions(jobsBySession)...)
 		sessions = append(sessions, readPaseoLiveSessions()...)
 		sessions = append(sessions, readLocalCodexSessions(24*time.Hour)...)
 		sessions = append(sessions, readLocalClaudeSessions(24*time.Hour)...)
@@ -101,7 +100,7 @@ func (s *Server) researchLiveRoutes() {
 			return sessions[i].UpdatedAt > sessions[j].UpdatedAt
 		})
 
-		anchors := readARKDynamicAnchors()
+		anchors := readRSICampaignAnchors()
 
 		result := Row{
 			"captured_at":  time.Now().UTC().Format(time.RFC3339),
@@ -117,9 +116,15 @@ func (s *Server) researchLiveRoutes() {
 	})
 }
 
-func readARKGPUJobs() []liveGPUJob {
-	home, _ := os.UserHomeDir()
-	dbPath := filepath.Join(home, ".ark", "gpu_servers.yaml.queue.sqlite3")
+func rsiStateDBPath() string {
+	if p := os.Getenv("DROVER_RSI_STATE_DB"); p != "" {
+		return p
+	}
+	return "/opt/drover/research_engine/state.sqlite3"
+}
+
+func readRSIGPUJobs() []liveGPUJob {
+	dbPath := rsiStateDBPath()
 	if _, err := os.Stat(dbPath); err != nil {
 		return nil
 	}
@@ -129,12 +134,11 @@ func readARKGPUJobs() []liveGPUJob {
 	}
 	defer conn.Close()
 	rows, err := conn.Query(`
-		SELECT id, status, COALESCE(server,''), COALESCE(gpu_indices,'[]'), COALESCE(job,''),
-		       COALESCE(session,''), COALESCE(started_at,''), COALESCE(updated_at,'')
-		FROM gpu_jobs
-		WHERE status IN ('running', 'queued')
-		   OR updated_at >= datetime('now', '-12 hours')
-		ORDER BY CASE WHEN status='running' THEN 0 WHEN status='queued' THEN 1 ELSE 2 END, updated_at DESC
+		SELECT lease_id, status, COALESCE(host,''), CAST(gpu_index AS TEXT), COALESCE(arm_id,''),
+		       COALESCE(campaign_id,''), datetime(acquired_at, 'unixepoch'), datetime(acquired_at, 'unixepoch')
+		FROM gpu_leases
+		WHERE status='active'
+		ORDER BY acquired_at DESC
 		LIMIT 40
 	`)
 	if err != nil {
@@ -145,71 +149,9 @@ func readARKGPUJobs() []liveGPUJob {
 	for rows.Next() {
 		var j liveGPUJob
 		if rows.Scan(&j.ID, &j.Status, &j.Server, &j.GPUIndices, &j.Job, &j.Session, &j.StartedAt, &j.UpdatedAt) == nil {
+			j.Status = "running"
 			out = append(out, j)
 		}
-	}
-	return out
-}
-
-func readARKInternalSessions(jobsBySession map[string][]liveGPUJob) []liveAISession {
-	root := `D:\Program Files\ARK Studio\projects\wam.ark\sessions\internal`
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil
-	}
-	out := []liveAISession{}
-	now := time.Now()
-	for _, ent := range entries {
-		if !ent.IsDir() {
-			continue
-		}
-		dir := filepath.Join(root, ent.Name())
-		metaPath := filepath.Join(dir, "meta.json")
-		raw, err := os.ReadFile(metaPath)
-		if err != nil {
-			continue
-		}
-		var meta map[string]any
-		if json.Unmarshal(raw, &meta) != nil {
-			continue
-		}
-		id := strVal(meta["id"])
-		if id == "" {
-			id = ent.Name()
-		}
-		modTime := fileMtime(filepath.Join(dir, "stdout.jsonl"))
-		if modTime.IsZero() {
-			modTime = fileMtime(metaPath)
-		}
-		linked := jobsBySession[id]
-		hasRunningJob := false
-		for _, j := range linked {
-			if j.Status == "running" || j.Status == "queued" {
-				hasRunningJob = true
-				break
-			}
-		}
-		status := "idle"
-		if hasRunningJob || now.Sub(modTime) < 12*time.Minute {
-			status = "running"
-		} else if now.Sub(modTime) < 6*time.Hour {
-			status = "active"
-		}
-		prov := strVal(meta["platform_label"])
-		if prov == "" {
-			prov = strVal(meta["platform"])
-		}
-		out = append(out, liveAISession{
-			ID:        "ark:" + id,
-			Source:    "ark",
-			Title:     strVal(meta["title"]),
-			Provider:  prov,
-			Model:     strVal(meta["model"]),
-			Status:    status,
-			Cwd:       strVal(meta["cwd"]),
-			UpdatedAt: modTime.UTC().Format(time.RFC3339),
-			GPUJobs:   linked,
-		})
 	}
 	return out
 }
@@ -473,8 +415,8 @@ func readAgyBrainTitle(dir string) string {
 	return ""
 }
 
-func readARKDynamicAnchors() []dynamicAnchor {
-	dbPath := `D:\Program Files\ARK Studio\projects\wam.ark\ark.sqlite3`
+func readRSICampaignAnchors() []dynamicAnchor {
+	dbPath := rsiStateDBPath()
 	if _, err := os.Stat(dbPath); err != nil {
 		return nil
 	}
@@ -484,14 +426,10 @@ func readARKDynamicAnchors() []dynamicAnchor {
 	}
 	defer conn.Close()
 	rows, err := conn.Query(`
-		SELECT uid, type, title, status, importance, updated_at, COALESCE(meta_json, '{}')
-		FROM units
-		WHERE archived=0 AND status!='archived'
-		  AND (
-		    (type='topic' AND uid NOT IN ('TP-0001','TP-0002','TP-0003','TP-0004','TP-0012'))
-		    OR (type='task' AND title LIKE '%Auto-Research%')
-		  )
-		ORDER BY type DESC, updated_at DESC
+		SELECT campaign_id, title, status, updated_at
+		FROM campaigns
+		ORDER BY updated_at DESC
+		LIMIT 30
 	`)
 	if err != nil {
 		return nil
@@ -499,37 +437,18 @@ func readARKDynamicAnchors() []dynamicAnchor {
 	defer rows.Close()
 	out := []dynamicAnchor{}
 	for rows.Next() {
-		var uid, typ, title, status, imp, upd, metaStr string
-		if rows.Scan(&uid, &typ, &title, &status, &imp, &upd, &metaStr) != nil {
+		var cid, title, status, upd string
+		if rows.Scan(&cid, &title, &status, &upd) != nil {
 			continue
 		}
-		kind := "topic"
-		if typ == "task" {
-			kind = "auto_research"
-		}
-		tags := []string{}
-		var meta map[string]any
-		if json.Unmarshal([]byte(metaStr), &meta) == nil {
-			if sg, ok := meta["subgraph"].(map[string]any); ok {
-				if rule, ok := sg["rule"].(map[string]any); ok {
-					if arr, ok := rule["tags"].([]any); ok {
-						for _, t := range arr {
-							if ts := strVal(t); ts != "" {
-								tags = append(tags, ts)
-							}
-						}
-					}
-				}
-			}
-		}
 		out = append(out, dynamicAnchor{
-			Kind:      kind,
-			UID:       uid,
+			Kind:      "auto_research",
+			UID:       "rsi-" + cid,
 			Title:     title,
 			Status:    status,
-			Priority:  strings.ToUpper(imp),
+			Priority:  "P1",
 			UpdatedAt: upd,
-			Tags:      tags,
+			Tags:      []string{"rsi"},
 		})
 	}
 	return out

@@ -79,13 +79,16 @@ try {
     if (-not (Test-Path -LiteralPath $ihPy)) { $ihPy = $py }
 
     # 3. Thin Windows transport: push ONLY incremental WeChat messages + local AI conversation digests
-    #    directly into Contabo InfoHub primary, plus Windows-only local Minutes, Cockpit mirror, and Quotas.
+    #    + newly run local ablation results directly into Contabo primary, plus local Minutes/Cockpit/Quotas.
+    $wsRoot = Split-Path -Parent $root
+    $campDir = Join-Path $wsRoot 'docs\research_campaigns'
     $outW = & $ihPy (Join-Path $root 'collectors\wechat_edge_push.py') --remote $remote --infohub-root $ihRoot 2>&1 | Out-String
     $outAI = & $py (Join-Path $root 'collectors\local_ai_edge_push.py') --remote $remote 2>&1 | Out-String
+    $outRes = & $py (Join-Path $root 'collectors\research_sync.py') --addr $addr --scan-root $wsRoot --campaigns-dir $campDir 2>&1 | Out-String
     $out1 = & $py (Join-Path $root 'collectors\infohub_sync.py') --addr $addr --hub-db (Join-Path $root 'logs\_skip_local_hub.db') 2>&1 | Out-String
     $out2 = & $py (Join-Path $root 'collectors\cockpit_sync.py') --addr $addr 2>&1 | Out-String
     $out3 = & $py (Join-Path $root 'collectors\quota_collect.py') --addr $addr 2>&1 | Out-String
-    Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' '))
+    Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | research=" + ($outRes.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' '))
 } finally {
     if ($sshProc -and -not $sshProc.HasExited) {
         Stop-Process -Id $sshProc.Id -Force -ErrorAction SilentlyContinue

@@ -195,8 +195,8 @@ export default function ResearchView() {
   const scopedStudies: Row[] = currentLine ? currentLine.studies : [];
   const filteredStudies = scopedStudies.filter((st) => {
     const sid = String(st.id || "");
-    if (srcFilter === "intact" && sid.startsWith("ark-")) return false;
-    if (srcFilter === "ark" && !sid.startsWith("ark-")) return false;
+    if (srcFilter === "intact" && sid.startsWith("rsi-")) return false;
+    if (srcFilter === "rsi" && !sid.startsWith("rsi-")) return false;
     if (q.trim()) {
       const needle = q.trim().toLowerCase();
       const hay =
@@ -261,7 +261,7 @@ export default function ResearchView() {
               运行中
             </Badge>
             <small>
-              共聚合 {allLiveSessions.length} 个近 24h 活跃会话（ARK / Paseo /
+              共聚合 {allLiveSessions.length} 个近 24h 活跃会话（Paseo /
               Codex / Claude / AGY）
             </small>
           </div>
@@ -270,8 +270,8 @@ export default function ResearchView() {
               <Sparkles size={13} />
               对话开启自动科研
             </Button>
-            <CollectButton name="intact" label="同步消融表" />
-            <CollectButton name="ark" label="同步 ARK" />
+            <CollectButton name="research" label="刷新增量并整理消融" />
+            <CollectButton name="intact" label="同步飞书消融表" />
           </div>
         </div>
 
@@ -550,7 +550,7 @@ export default function ResearchView() {
               values={{
                 "": `全部 (${scopedStudies.length})`,
                 intact: "INTACT 消融表",
-                ark: "ARK 研究节点",
+                rsi: "本地消融与自动科研",
               }}
               value={srcFilter}
               onChange={(v) => {

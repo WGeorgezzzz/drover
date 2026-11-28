@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 from common import parser, post, request, run
 
-ARK_QUEUE_DB = Path.home() / ".ark/gpu_servers.yaml.queue.sqlite3"
+RSI_STATE_DB = Path("/opt/drover/research_engine/state.sqlite3")
 
 ALLOW = re.compile(r"(?:H200-[12]|H20-(?:96-)?[123]|4090-(?:48-)?[0-9]+)", re.I)
 DENY = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H20-(?:96-)?4)(?:$|[^a-z0-9])", re.I)
@@ -136,25 +136,19 @@ def poll_local_host(args, host):
     return None
 
 
-def load_ark_running_jobs():
-    """Read-only lookup of active ARK GPU jobs keyed by (server_lower, gpu_index)."""
+def load_rsi_running_jobs():
+    """Read-only lookup of active RSI engine GPU leases keyed by (server_lower, gpu_index)."""
     jobs = {}
-    if not ARK_QUEUE_DB.exists():
+    if not RSI_STATE_DB.exists():
         return jobs
     try:
-        con = sqlite3.connect(f"file:{ARK_QUEUE_DB}?mode=ro", uri=True)
-        for status, server, idxs, job in con.execute(
-            "SELECT status, server, gpu_indices, job FROM gpu_jobs WHERE status IN ('running', 'queued')"
+        con = sqlite3.connect(f"file:{RSI_STATE_DB}?mode=ro", uri=True)
+        for host, gpu_idx, arm_id in con.execute(
+            "SELECT host, gpu_index, arm_id FROM gpu_leases WHERE status='active'"
         ).fetchall():
-            if not server or not job:
+            if not host or not arm_id:
                 continue
-            try:
-                parsed = json.loads(idxs) if isinstance(idxs, str) else list(idxs or [])
-            except Exception:
-                parsed = []
-            label = f"ARK:{job}" if status == "running" else f"ARK(排队):{job}"
-            for idx in parsed:
-                jobs.setdefault((server.lower(), int(idx)), []).append(label)
+            jobs.setdefault((host.lower(), int(gpu_idx)), []).append(f"RSI:{arm_id}")
         con.close()
     except Exception:
         pass
@@ -183,7 +177,7 @@ def main():
         print(f"configured WAM candidates ({len(specs)}, no SSH):", ", ".join(h["ssh_alias"] for h in specs))
         return
     hosts, created = sync_hosts(args, specs)
-    active_jobs = load_ark_running_jobs()
+    active_jobs = load_rsi_running_jobs()
     for host in hosts:
         if host.get("mode") == "local" and host.get("policy") == "allowed":
             poll_local_host(args, host)

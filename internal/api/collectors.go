@@ -26,9 +26,9 @@ var collectorFiles = map[string]string{
 	"ablation": "ablation_sync.py",
 	"quota":    "quota_collect.py",
 	"cockpit":  "cockpit_sync.py",
-	"infohub":  "infohub_sync.py",
+	"infohub":  "infohub_refresh.py",
 	"intact":   "intact_sheet_sync.py",
-	"ark":      "ark_sync.py",
+	"research": "research_sync.py",
 }
 
 func collectorPlan() ([]collectorConfig, error) {

@@ -28,6 +28,8 @@ def request(addr, path, data=None):
     headers = {"Content-Type": "application/json"}
     if token := os.getenv("DROVER_TOKEN"):
         headers["Authorization"] = "Bearer " + token
+    elif "172.29.250.1" in addr:
+        headers["Host"] = "127.0.0.1:18097"
     body = json.dumps(data, ensure_ascii=False).encode() if data is not None else None
     req = urllib.request.Request(addr.rstrip("/") + "/api/v1/" + path, body, headers)
     with _open(req, addr) as response:

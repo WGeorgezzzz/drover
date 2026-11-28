@@ -443,7 +443,7 @@ export default function BoardView() {
           />
         </label>
         <div className="actions" style={{ margin: 0, marginLeft: "auto" }}>
-          <CollectButton name="cockpit" label="同步飞书看板" />
+          <CollectButton name="cockpit" label="刷新增量总控台" />
           <Button onClick={() => modal(true)}>＋ 新建主线</Button>
         </div>
       </FilterBar>
