@@ -143,14 +143,13 @@ def collect_wechat_delta(infohub_root: Path, since: int, max_per_chat: int = 200
 
 def push_to_remote(remote: str, payload: dict) -> str:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    remote_cmd = "if [ \"$(id -u)\" = \"0\" ]; then su - drover -c 'python3 /opt/infohub/edge_ingest.py'; else python3 /opt/infohub/edge_ingest.py; fi"
     p = subprocess.run(
         [
             "ssh",
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=10",
             remote,
-            remote_cmd,
+            "python3 /opt/infohub/edge_ingest.py",
         ],
         input=data,
         capture_output=True,

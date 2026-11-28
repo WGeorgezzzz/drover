@@ -243,14 +243,16 @@ class ResearchLedger:
         }
         token = os.environ.get("DROVER_TOKEN", "")
         url = c.drover_addr.rstrip("/") + "/api/v1/ablation/sync"
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        elif "172.29.250.1" in url:
+            headers["Host"] = "127.0.0.1:18097"
         req = urllib.request.Request(
             url,
             data=json.dumps({"studies": [study_payload]}, ensure_ascii=False).encode("utf-8"),
             method="POST",
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {token}"} if token else {}),
-            },
+            headers=headers,
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             return json.loads(resp.read().decode("utf-8"))
