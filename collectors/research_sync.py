@@ -384,21 +384,49 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
     return studies
 
 
-def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[dict], list[dict]]:
-    """Fast bounded read-only SSH scan of one WAM remote root (single SSH call, <4s), returning (studies, live_gpu_jobs)."""
-    if not remote_spec or ":" not in remote_spec:
-        return [], []
-    host, base_path = remote_spec.split(":", 1)
+def _discover_wam_ssh_hosts(ssh_config: Path) -> list[str]:
+    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (never 5090D-* / H20-4 / H20-96-4)."""
+    import shlex
+    from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
+
+    allow_re = re.compile(r"^(?:H200-[12]|H20-(?:96-)?[123]|4090-(?:48-)?[0-9]+)$", re.I)
+    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H20-(?:96-)?4)(?:$|[^a-z0-9])", re.I)
+    if not ssh_config.exists():
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for line in ssh_config.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
+        try:
+            words = shlex.split(line, comments=True, posix=False)
+        except Exception:
+            continue
+        if words and words[0].lower() == "host":
+            for v in words[1:]:
+                if allow_re.fullmatch(v) and not deny_re.search(v):
+                    key = v.lower()
+                    if key in seen:
+                        continue
+                    try:
+                        assert_host_allowed(v)
+                    except Exception:
+                        continue
+                    seen.add(key)
+                    found.append(v)
+    return found
+
+
+def _scan_one_remote_host(host: str, base_paths: list[str], max_dirs: int = 12, ssh_config: Path | None = None) -> tuple[list[dict], list[dict]]:
+    """Fast bounded read-only SSH scan of one WAM host across one or more roots (single SSH call, <4s)."""
     host = host.strip()
-    base_path = base_path.strip()
-    if not host or not base_path:
+    roots = [p.strip() for p in base_paths if p and p.strip()]
+    if not host or not roots:
         return [], []
     from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
 
     assert_host_allowed(host)
     remote_py = (
         "import json, os, pathlib, re, subprocess, time\n"
-        f"base = pathlib.Path({base_path!r})\n"
+        f"roots = {roots!r}\n"
         "SKIP_SUB = {'data','checkpoints','ckpt','wandb','.git','__pycache__','videos','frames','logs','cache'}\n"
         "MKEYS = ('success_rate','mean_success','avg_success','sr','primary_metric','accuracy','score','return_mean','r2','heldout_success','mean_return')\n"
         "def ext(o):\n"
@@ -413,6 +441,18 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
         "        mk, mv = ext(vv)\n"
         "        if mv is not None: return mk, mv\n"
         "  return '', None\n"
+        "pid_gpu = {}\n"
+        "try:\n"
+        "  gmap = {}\n"
+        "  gr = subprocess.run(['nvidia-smi','--query-gpu=index,uuid','--format=csv,noheader'], capture_output=True, text=True, timeout=3)\n"
+        "  for ln in gr.stdout.splitlines():\n"
+        "    cs = [c.strip() for c in ln.split(',')]\n"
+        "    if len(cs) >= 2: gmap[cs[1]] = cs[0]\n"
+        "  ar = subprocess.run(['nvidia-smi','--query-compute-apps=pid,gpu_uuid','--format=csv,noheader'], capture_output=True, text=True, timeout=3)\n"
+        "  for ln in ar.stdout.splitlines():\n"
+        "    cs = [c.strip() for c in ln.split(',')]\n"
+        "    if len(cs) >= 2 and cs[1] in gmap: pid_gpu[cs[0]] = gmap[cs[1]]\n"
+        "except Exception: pass\n"
         "ps_lines = []\n"
         "try:\n"
         "  pr = subprocess.run(['ps','-u',os.environ.get('USER','wqz'),'-o','pid=,etimes=,args='], capture_output=True, text=True, timeout=3)\n"
@@ -427,7 +467,7 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
         "  lowc = cmd.lower()\n"
         "  if not any(k in lowc for k in ('python','train_','eval_','dexsolve','rgbd','tride','run_arm')):\n"
         "    continue\n"
-        "  if any(b in lowc for b in ('grep','telemetry','observer154x','openagents','labweft','http.server','archive_receiver','webui.py','compile_worker','sshd')):\n"
+        "  if any(b in lowc for b in ('grep','telemetry','observer154x','openagents','labweft','http.server','archive_receiver','webui.py','compile_worker','sshd','apport')):\n"
         "    continue\n"
         "  m_dir = re.search(r'/(?:mnt/nas-h/wqz|data/(?:rhg-)?wqz)/([A-Za-z0-9_.-]+)', cmd)\n"
         "  dname = m_dir.group(1) if m_dir else ''\n"
@@ -440,14 +480,27 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
         "    live_by_dir.setdefault(dname, []).append(arm_lbl)\n"
         "  if not (dname or arm_lbl): continue\n"
         "  if 'bash ' in lowc[:8]: continue\n"
-        "  m_gpu = re.search(r'--device\\s+cuda:(\\d+)', cmd)\n"
-        "  gpu_i = m_gpu.group(1) if m_gpu else ''\n"
+        "  gpu_i = pid_gpu.get(pid, '')\n"
+        "  if not gpu_i:\n"
+        "    try:\n"
+        "      envb = pathlib.Path(f'/proc/{pid}/environ').read_bytes().decode('utf-8', 'ignore')\n"
+        "      m_cvd = re.search(r'(?:^|\\x00)CUDA_VISIBLE_DEVICES=([0-9,]+)', envb)\n"
+        "      if m_cvd: gpu_i = m_cvd.group(1)\n"
+        "    except Exception: pass\n"
+        "  if not gpu_i:\n"
+        "    m_gpu = re.search(r'--device\\s+cuda:(\\d+)', cmd)\n"
+        "    if m_gpu: gpu_i = m_gpu.group(1)\n"
         "  job_title = f'{dname} · {arm_lbl}' if (dname and arm_lbl) else (dname or arm_lbl or cmd[:80])\n"
         "  live_jobs.append({'pid': pid, 'etimes': int(et) if et.isdigit() else 0, 'gpu': gpu_i, 'dir': dname, 'arm': arm_lbl, 'job': job_title[:120]})\n"
         "out = []\n"
-        "if base.exists():\n"
+        "seen_d = set()\n"
+        "for bp in roots:\n"
+        "  base = pathlib.Path(bp)\n"
+        "  if not base.is_dir(): continue\n"
         "  dirs = sorted([d for d in base.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:%d]\n" % max_dirs
         + "  for d in dirs:\n"
+        "    if d.name in seen_d: continue\n"
+        "    seen_d.add(d.name)\n"
         "    arms, evals, trains, launches = {}, [], [], []\n"
         "    latest_mt = d.stat().st_mtime\n"
         "    planned = []\n"
@@ -504,13 +557,12 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
         "print(json.dumps({'dirs': out, 'live_jobs': live_jobs[:20]}, ensure_ascii=False))\n"
     )
     import shlex
+    ssh_cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "StrictHostKeyChecking=accept-new"]
+    if ssh_config and ssh_config.exists():
+        ssh_cmd.extend(["-F", str(ssh_config)])
+    ssh_cmd.extend([host, f"python3 -c {shlex.quote(remote_py)}"])
     try:
-        p = subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", host, f"python3 -c {shlex.quote(remote_py)}"],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
+        p = subprocess.run(ssh_cmd, capture_output=True, text=True, timeout=14)
     except Exception:
         return [], []
     if p.returncode != 0 or not p.stdout.strip():
@@ -547,7 +599,7 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
             "id": f"live-{host.lower()}-{j.get('pid','0')}",
             "status": "running",
             "server": host,
-            "gpu_indices": str(j.get("gpu") or "?"),
+            "gpu_indices": str(j.get("gpu") or ""),
             "job": str(j.get("job") or ""),
             "session": str(j.get("dir") or ""),
             "started_at": datetime.fromtimestamp(started_ts, tz=TZ_CN).isoformat(),
@@ -556,15 +608,32 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
     return studies, live_jobs_out
 
 
-def collect_from_remote_nas(remote_specs: str, max_dirs: int = 12) -> tuple[list[dict], list[dict]]:
-    """Scan one or more comma-separated HOST:/path specs in parallel."""
-    specs = [s.strip() for s in str(remote_specs or "").split(",") if s.strip() and ":" in s]
-    if not specs:
+def collect_from_remote_nas(remote_specs: str, max_dirs: int = 12, all_wam_hosts: bool = False, ssh_config: Path | None = None) -> tuple[list[dict], list[dict]]:
+    """Scan all WAM-allowed SSH hosts and/or explicit comma-separated HOST:/path specs in parallel."""
+    by_host: dict[str, list[str]] = {}
+    for s in str(remote_specs or "").split(","):
+        s = s.strip()
+        if s and ":" in s:
+            h, bp = s.split(":", 1)
+            by_host.setdefault(h.strip(), []).append(bp.strip())
+
+    if all_wam_hosts:
+        cfg = ssh_config or (Path.home() / ".ssh" / "config")
+        for h in _discover_wam_ssh_hosts(cfg):
+            paths = by_host.setdefault(h, [])
+            for pth in ("/data/wqz", "/data/rhg-wqz"):
+                if pth not in paths:
+                    paths.append(pth)
+            if h.upper() == "H200-1" and "/mnt/nas-h/wqz" not in paths:
+                paths.insert(0, "/mnt/nas-h/wqz")
+
+    if not by_host:
         return [], []
     all_studies: list[dict] = []
     all_jobs: list[dict] = []
-    with ThreadPoolExecutor(max_workers=min(6, len(specs))) as ex:
-        for sts, jobs in ex.map(lambda sp: _scan_one_remote_root(sp, max_dirs=max_dirs), specs):
+    items = list(by_host.items())
+    with ThreadPoolExecutor(max_workers=min(16, len(items))) as ex:
+        for sts, jobs in ex.map(lambda kv: _scan_one_remote_host(kv[0], kv[1], max_dirs=max_dirs, ssh_config=ssh_config), items):
             all_studies.extend(sts)
             all_jobs.extend(jobs)
     return all_studies, all_jobs
@@ -618,6 +687,8 @@ def main() -> None:
     p = parser(__doc__)
     p.add_argument("--scan-root", type=Path, default=None, help="Scan local workspace ablation directories")
     p.add_argument("--remote-nas", default=os.environ.get("DROVER_REMOTE_NAS", ""), help="Comma-separated HOST:/path roots to scan in parallel")
+    p.add_argument("--all-wam-hosts", action="store_true", help="Scan all WAM-allowed SSH hosts in --ssh-config in parallel")
+    p.add_argument("--ssh-config", type=Path, default=Path.home() / ".ssh" / "config", help="SSH config path for --all-wam-hosts")
     p.add_argument("--campaigns-dir", type=Path, default=Path(os.environ.get("DROVER_CAMPAIGNS_DIR", "/home/drover/embodied/docs/research_campaigns")))
     p.add_argument("--rsi-db", type=Path, default=Path(os.environ.get("DROVER_RSI_STATE_DB", "/opt/drover/research_engine/state.sqlite3")))
     p.add_argument("--live-jobs-out", type=Path, default=Path(os.environ.get("DROVER_LIVE_GPU_JOBS_FILE", "/opt/drover/live_gpu_jobs.json")))
@@ -631,8 +702,12 @@ def main() -> None:
     else:
         for st in collect_from_campaigns_dir(args.campaigns_dir):
             by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
-        if args.remote_nas:
-            rem_studies, rem_jobs = collect_from_remote_nas(args.remote_nas)
+        if args.remote_nas or args.all_wam_hosts:
+            rem_studies, rem_jobs = collect_from_remote_nas(
+                args.remote_nas,
+                all_wam_hosts=args.all_wam_hosts,
+                ssh_config=args.ssh_config,
+            )
             live_jobs.extend(rem_jobs)
             for st in rem_studies:
                 by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)

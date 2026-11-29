@@ -15,6 +15,9 @@
   --muted: #767d8f;
   --rp-blue: #4f63d2;
   --accent: #5e6ad2;
+  --brand: #5e6ad2;
+  --bg: #f8f8f9;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --wash: rgba(94, 106, 210, 0.09);
   --wash-strong: rgba(94, 106, 210, 0.17);
   --head-bg: rgba(248, 248, 249, 0.84);
@@ -51,6 +54,8 @@
   --muted: #6e7588;
   --rp-blue: #7c86f5;
   --accent: #6c7df5;
+  --brand: #7c86f5;
+  --bg: #08090a;
   --wash: rgba(108, 125, 245, 0.14);
   --wash-strong: rgba(108, 125, 245, 0.24);
   --head-bg: rgba(14, 15, 18, 0.84);
@@ -2201,17 +2206,18 @@ blockquote {
 .researchRoot {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.liveStrip {
-  border: 1px solid var(--line);
-  border-radius: 10px;
+.researchRoot .liveStrip {
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
   background: var(--surface);
-  padding: 10px 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .liveStripHead {
@@ -2225,63 +2231,163 @@ blockquote {
 .liveStripHead strong {
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .liveStripHead small {
   font-size: 11.5px;
-  color: var(--secondary);
+  color: var(--muted);
 }
 
 .brandIcon {
-  color: var(--brand);
+  color: var(--accent);
   flex-shrink: 0;
 }
 
-.liveChips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
+.liveGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  gap: 8px;
 }
 
 .liveChip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 420px;
-  padding: 5px 9px;
-  border: 1px solid var(--line);
+  gap: 8px;
+  width: 100%;
+  height: 38px;
+  min-width: 0;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: var(--surface-subtle, var(--bg));
+  background: var(--surface);
   color: var(--text);
   font-size: 12px;
+  text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  transition:
+    border-color 140ms var(--spring),
+    background 140ms var(--spring),
+    box-shadow 140ms var(--spring),
+    transform 120ms var(--spring);
 }
 
 .liveChip:hover {
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent) 2.5%, var(--surface));
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  transform: translateY(-0.5px);
 }
 
 .liveChip.gpuRunning {
-  border-color: color-mix(in srgb, #15803d 40%, var(--line));
-  background: color-mix(in srgb, #15803d 6%, var(--surface));
+  border-color: var(--line-strong);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, #10b981 5%, var(--surface)) 0%,
+    var(--surface) 42%
+  );
 }
 
-.liveChip code {
-  font-size: 11px;
-  color: var(--brand);
+.liveChip.gpuRunning:hover {
+  border-color: color-mix(in srgb, #10b981 42%, var(--line-strong));
 }
 
-.liveChip small {
-  color: var(--secondary);
+.livePulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  flex-shrink: 0;
+}
+
+.liveHostPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 4.5%, var(--surface));
+  border: 1px solid var(--line);
+  font-family: var(--mono);
   font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.liveHostPill em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.liveJobText {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.liveJobText strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.liveJobText small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.liveTitleText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.liveModelTag {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.liveTimeTag {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.liveChip .badge {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .generalAiFold {
-  border-top: 1px dashed var(--line);
-  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
 }
 
 .foldToggle {
@@ -2290,78 +2396,124 @@ blockquote {
   gap: 6px;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  padding: 2px 0;
+  padding: 2px 4px;
+  border-radius: 6px;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.foldToggle:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .foldToggle small {
-  color: var(--secondary);
+  color: var(--muted);
   font-weight: 400;
 }
 
 .generalAiList {
-  margin-top: 6px;
+  margin-top: 8px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
   gap: 6px;
 }
 
 .generalAiRow {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--bg);
+  background: var(--canvas);
   font-size: 11.5px;
+  min-width: 0;
 }
 
 .generalAiRow code {
+  font-family: var(--mono);
   font-size: 11px;
   color: var(--secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .generalAiRow small {
   margin-left: auto;
-  color: var(--secondary);
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.researchStudiesWrap {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.researchStudiesWrap table {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.researchStudiesWrap th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+  background: color-mix(in srgb, var(--canvas) 65%, var(--surface));
+}
+
+.researchStudiesWrap td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  vertical-align: middle;
 }
 
 .researchOverviewGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
   gap: 12px;
 }
 
 .researchCard {
   text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
   background: var(--surface);
-  padding: 13px 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   cursor: pointer;
   color: var(--text);
-  transition: border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+  transition:
+    border-color 140ms var(--spring),
+    box-shadow 140ms var(--spring),
+    transform 120ms var(--spring);
 }
 
 .researchCard:hover {
-  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
-  box-shadow: 0 4px 14px rgba(10, 60, 150, 0.07);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line-strong));
+  box-shadow: var(--shadow-card);
   transform: translateY(-1px);
 }
 
 .researchCard.live {
-  border-color: color-mix(in srgb, var(--brand) 42%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line-strong));
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--brand) 4%, var(--surface)) 0%,
-    var(--surface) 45%
+    color-mix(in srgb, var(--accent) 3.5%, var(--surface)) 0%,
+    var(--surface) 42%
   );
 }
 

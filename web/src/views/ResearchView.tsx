@@ -149,10 +149,30 @@ function SplitBars({ raw }: { raw: string }) {
 }
 
 function modelLabel(s: LiveAISession): string {
-  if (s.model && s.provider) {
-    return `${s.provider} · ${s.model}`;
+  const prov = (s.provider || "").trim();
+  const model = (s.model || "").trim();
+  if (model && prov && model.toLowerCase() !== prov.toLowerCase()) {
+    return model;
   }
-  return s.model || s.provider || sourceLabel(s.source);
+  if (model && model.toLowerCase() !== sourceLabel(s.source).toLowerCase() && model.toLowerCase() !== "antigravity") {
+    return model;
+  }
+  return "";
+}
+
+function cleanSessionTitle(raw: string): string {
+  return String(raw || "")
+    .replace(/^本机对话\s*·\s*(?:Antigravity|Codex|Claude)\s*·\s*/i, "")
+    .replace(/\s*The current local time is:.*$/i, "")
+    .trim();
+}
+
+function splitJobLabel(raw: string): [string, string] {
+  const parts = String(raw || "").split(/\s*·\s*/);
+  if (parts.length >= 2) {
+    return [parts[0].trim(), parts.slice(1).join(" · ").trim()];
+  }
+  return [String(raw || "").trim(), ""];
 }
 
 function Evidence({ a }: { a: Row }) {
@@ -345,71 +365,90 @@ export default function ResearchView() {
           </div>
         </div>
 
-        <div className="liveChips">
-          {runningJobs.map((j) => (
-            <button
-              key={j.id}
-              type="button"
-              className="liveChip gpuRunning"
-              onClick={() => {
-                const targetStudy = allStudies.find(
-                  (st) =>
-                    j.session &&
-                    (String(st.dataset_task || "").toLowerCase() ===
-                      j.session.toLowerCase() ||
-                      String(st.id || "").includes(j.session.toLowerCase())),
-                );
-                if (targetStudy) {
-                  const lid = classifyResearchLine(
-                    targetStudy,
-                    liveData?.anchors || [],
+        <div className="liveGrid">
+          {runningJobs.map((j) => {
+            const [expName, armTag] = splitJobLabel(j.job);
+            const gpuTag =
+              j.gpu_indices && j.gpu_indices !== "?"
+                ? `GPU${j.gpu_indices}`
+                : "GPU";
+            return (
+              <button
+                key={j.id}
+                type="button"
+                className="liveChip gpuRunning"
+                title={`${j.server} ${gpuTag} · ${j.job}`}
+                onClick={() => {
+                  const targetStudy = allStudies.find(
+                    (st) =>
+                      j.session &&
+                      (String(st.dataset_task || "").toLowerCase() ===
+                        j.session.toLowerCase() ||
+                        String(st.id || "").includes(j.session.toLowerCase())),
                   );
-                  setActiveLineId(lid);
-                  select(targetStudy.id);
-                  arm("");
-                  return;
-                }
-                const hit = lines.find((l) =>
-                  l.gpuJobs.some((g: LiveGPUJob) => g.id === j.id),
-                );
-                if (hit) {
-                  setActiveLineId(hit.id);
+                  if (targetStudy) {
+                    const lid = classifyResearchLine(
+                      targetStudy,
+                      liveData?.anchors || [],
+                    );
+                    setActiveLineId(lid);
+                    select(targetStudy.id);
+                    arm("");
+                    return;
+                  }
+                  const hit = lines.find((l) =>
+                    l.gpuJobs.some((g: LiveGPUJob) => g.id === j.id),
+                  );
+                  if (hit) {
+                    setActiveLineId(hit.id);
+                    select("");
+                    arm("");
+                  }
+                }}
+              >
+                <span className="livePulse" />
+                <span className="liveHostPill">
+                  <Cpu size={11} />
+                  {j.server}
+                  <em>{gpuTag}</em>
+                </span>
+                <span className="liveJobText">
+                  <strong>{armTag || expName}</strong>
+                  {armTag && <small>{expName}</small>}
+                </span>
+                <Badge tone="green">
+                  {j.status === "running" ? "运行中" : "排队"}
+                </Badge>
+              </button>
+            );
+          })}
+          {runningResearchSessions.slice(0, 6).map((sess) => {
+            const ml = modelLabel(sess);
+            const title = cleanSessionTitle(sess.title);
+            return (
+              <button
+                key={sess.id}
+                type="button"
+                className={"liveChip aiSession " + sess.status}
+                title={title}
+                onClick={() => {
+                  setActiveLineId(sess.lineId);
                   select("");
                   arm("");
-                }
-              }}
-            >
-              <Cpu size={13} />
-              <strong>{j.server}</strong>
-              <code>GPU{j.gpu_indices}</code>
-              <span className="clamp1">{j.job}</span>
-              <Badge tone="green">
-                {j.status === "running" ? "运行中" : "排队"}
-              </Badge>
-            </button>
-          ))}
-          {runningResearchSessions.slice(0, 6).map((sess) => (
-            <button
-              key={sess.id}
-              type="button"
-              className={"liveChip " + sess.status}
-              onClick={() => {
-                setActiveLineId(sess.lineId);
-                select("");
-                arm("");
-              }}
-            >
-              <StatusDot
-                status={sess.status === "running" ? "online" : "idle"}
-              />
-              <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
-              <code>{modelLabel(sess)}</code>
-              <span className="clamp1" title={sess.title}>
-                {sess.title}
-              </span>
-              <small>{formatShortTime(sess.updated_at)}</small>
-            </button>
-          ))}
+                }}
+              >
+                <StatusDot
+                  status={sess.status === "running" ? "online" : "idle"}
+                />
+                <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
+                {ml && <code className="liveModelTag">{ml}</code>}
+                <span className="liveTitleText">{title}</span>
+                <small className="liveTimeTag">
+                  {formatShortTime(sess.updated_at)}
+                </small>
+              </button>
+            );
+          })}
           {runningJobs.length === 0 && runningResearchSessions.length === 0 && (
             <small className="mutedText">
               当前无正在运行的 GPU 作业或活跃科研 AI 会话
@@ -435,21 +474,25 @@ export default function ResearchView() {
             </button>
             {showGeneralAI && (
               <div className="generalAiList">
-                {generalSessions.slice(0, 12).map((sess: LiveAISession) => (
-                  <div className="generalAiRow" key={sess.id}>
-                    <StatusDot
-                      status={sess.status === "running" ? "online" : "idle"}
-                    />
-                    <Badge>{sourceLabel(sess.source)}</Badge>
-                    <code className="nowrap">{modelLabel(sess)}</code>
-                    <span className="clamp1" title={sess.title}>
-                      {sess.title}
-                    </span>
-                    <small className="nowrap">
-                      {sess.detail || formatShortTime(sess.updated_at)}
-                    </small>
-                  </div>
-                ))}
+                {generalSessions.slice(0, 12).map((sess: LiveAISession) => {
+                  const ml = modelLabel(sess);
+                  const title = cleanSessionTitle(sess.title);
+                  return (
+                    <div className="generalAiRow" key={sess.id}>
+                      <StatusDot
+                        status={sess.status === "running" ? "online" : "idle"}
+                      />
+                      <Badge>{sourceLabel(sess.source)}</Badge>
+                      {ml && <code className="nowrap">{ml}</code>}
+                      <span className="clamp1" title={title}>
+                        {title}
+                      </span>
+                      <small className="nowrap">
+                        {sess.detail || formatShortTime(sess.updated_at)}
+                      </small>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
