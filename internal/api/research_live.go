@@ -64,9 +64,15 @@ func (s *Server) researchLiveRoutes() {
 		researchLiveMu.Unlock()
 
 		jobs := readRSIGPUJobs()
+		jobs = append(jobs, readLiveGPUJobsFile()...)
 		jobsBySession := map[string][]liveGPUJob{}
 		runningJobs := []liveGPUJob{}
+		seenJobs := map[string]bool{}
 		for _, j := range jobs {
+			if seenJobs[j.ID] {
+				continue
+			}
+			seenJobs[j.ID] = true
 			if j.Session != "" {
 				jobsBySession[j.Session] = append(jobsBySession[j.Session], j)
 			}
@@ -80,6 +86,7 @@ func (s *Server) researchLiveRoutes() {
 		sessions = append(sessions, readLocalCodexSessions(24*time.Hour)...)
 		sessions = append(sessions, readLocalClaudeSessions(24*time.Hour)...)
 		sessions = append(sessions, readLocalAgySessions(24*time.Hour)...)
+		sessions = append(sessions, s.readEdgeLocalAISessions(24*time.Hour)...)
 
 		// Sort: running first, then active, then newest updated_at
 		rank := func(st string) int {
@@ -151,6 +158,93 @@ func readRSIGPUJobs() []liveGPUJob {
 		if rows.Scan(&j.ID, &j.Status, &j.Server, &j.GPUIndices, &j.Job, &j.Session, &j.StartedAt, &j.UpdatedAt) == nil {
 			j.Status = "running"
 			out = append(out, j)
+		}
+	}
+	return out
+}
+
+func readLiveGPUJobsFile() []liveGPUJob {
+	p := os.Getenv("DROVER_LIVE_GPU_JOBS_FILE")
+	if p == "" {
+		p = "/opt/drover/live_gpu_jobs.json"
+	}
+	info, err := os.Stat(p)
+	if err != nil || time.Since(info.ModTime()) > 2*time.Hour {
+		return nil
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	var payload struct {
+		Jobs []liveGPUJob `json:"jobs"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return nil
+	}
+	return payload.Jobs
+}
+
+func (s *Server) readEdgeLocalAISessions(window time.Duration) []liveAISession {
+	if s == nil || s.S == nil || s.S.DB == nil {
+		return nil
+	}
+	cutoff := time.Now().UTC().Add(-window).Format(time.RFC3339)
+	rows, err := s.S.DB.Query(`
+		SELECT id, COALESCE(channel,''), COALESCE(sender,''), COALESCE(title,''), COALESCE(occurred_at,'')
+		FROM inbox_items
+		WHERE source='local_ai' AND occurred_at >= ?
+		ORDER BY occurred_at DESC
+		LIMIT 24
+	`, cutoff)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := []liveAISession{}
+	seenTitle := map[string]bool{}
+	now := time.Now().UTC()
+	for rows.Next() {
+		var id, ch, sender, title, occ string
+		if rows.Scan(&id, &ch, &sender, &title, &occ) != nil {
+			continue
+		}
+		cleanTitle := compactRunes(title, 64)
+		if cleanTitle == "" || seenTitle[cleanTitle] {
+			continue
+		}
+		seenTitle[cleanTitle] = true
+		src := "agy"
+		prov := "Antigravity"
+		low := strings.ToLower(ch + " " + sender)
+		if strings.Contains(low, "codex") {
+			src = "codex"
+			prov = "Codex CLI"
+		} else if strings.Contains(low, "claude") {
+			src = "claude"
+			prov = "Claude Code"
+		}
+		st := "idle"
+		if t, e := time.Parse(time.RFC3339, occ); e == nil {
+			age := now.Sub(t)
+			if age < 20*time.Minute {
+				st = "running"
+			} else if age < 3*time.Hour {
+				st = "active"
+			}
+		}
+		out = append(out, liveAISession{
+			ID:        "edge:" + id,
+			Source:    src,
+			Title:     cleanTitle,
+			Provider:  prov,
+			Model:     sender,
+			Status:    st,
+			Cwd:       ch,
+			UpdatedAt: occ,
+		})
+		if len(out) >= 12 {
+			break
 		}
 	}
 	return out

@@ -13,6 +13,20 @@ const CORE_LINE_DEFS = [
     order: 10,
   },
   {
+    id: "rgbd-intact",
+    title: "RGB-D 深度表征与 INTACT",
+    subtitle: "rgbd-intact-ablation · rgbd-robotwin · 非对称深度融合与抗空洞",
+    domain: "RGB-D 多模态主线",
+    order: 12,
+  },
+  {
+    id: "vla-posttrain",
+    title: "VLA 后训练与 Flow-RL",
+    subtitle: "vla-posttrain · vla-flow-rl · ReinFlow / DSRL / RECAP",
+    domain: "VLA 后训练主线",
+    order: 14,
+  },
+  {
     id: "intact-goalfree",
     title: "GoalFree 与跨任务泛化",
     subtitle: "GoalFree v1 六物体 / 双瓶 · Five-Lines No-Goal · NieWorkcell",
@@ -63,9 +77,9 @@ const CORE_LINE_DEFS = [
   },
   {
     id: "wholebody-agent",
-    title: "全身运控（PartyMimic）& Multi-Agent（GaP）",
-    subtitle: "SuperUFO / PartyMimic / Party OS · T-0010 技能计算图",
-    domain: "运控与多 Agent",
+    title: "灵巧手 WBC & 全身运控（Dex / PartyMimic / GaP）",
+    subtitle: "dex-paradigm-bench · SuperUFO / PartyMimic · T-0010 技能计算图",
+    domain: "灵巧手与运控",
     order: 60,
   },
   {
@@ -177,11 +191,31 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     id.includes("tp-0011") ||
     low.includes("partymimic") ||
     low.includes("superufo") ||
+    low.includes("dex-paradigm") ||
+    low.includes("dex-superufo") ||
+    low.includes("dexsolve") ||
     low.includes("gap:") ||
+    title.includes("灵巧手") ||
     title.includes("全身运控") ||
     title.includes("技能计算图")
   ) {
     return "wholebody-agent";
+  }
+  if (
+    low.includes("rgbd") ||
+    low.includes("depth_pick") ||
+    title.includes("深度图")
+  ) {
+    return "rgbd-intact";
+  }
+  if (
+    low.includes("vla-posttrain") ||
+    low.includes("vla-flow") ||
+    low.includes("flow-rl") ||
+    low.includes("reinflow") ||
+    low.includes("dsrl")
+  ) {
+    return "vla-posttrain";
   }
   if (
     low.includes("goalfree") ||
@@ -247,8 +281,14 @@ export function matchSessionToLine(session, lines) {
   ) {
     return "tactile";
   }
-  if (hay.includes("t-0010") || hay.includes("graph-as-policy") || hay.includes("gap ") || hay.includes("partymimic") || hay.includes("superufo")) {
+  if (hay.includes("t-0010") || hay.includes("graph-as-policy") || hay.includes("gap ") || hay.includes("partymimic") || hay.includes("superufo") || hay.includes("dex-paradigm") || hay.includes("dex-superufo") || hay.includes("灵巧手")) {
     return "wholebody-agent";
+  }
+  if (hay.includes("rgbd") || hay.includes("深度图")) {
+    return "rgbd-intact";
+  }
+  if (hay.includes("vla-posttrain") || hay.includes("vla-flow") || hay.includes("flow-rl")) {
+    return "vla-posttrain";
   }
   if (
     hay.includes("roboras") ||
@@ -286,8 +326,19 @@ export function matchSessionToLine(session, lines) {
   return null;
 }
 
+export function studyRecencyKey(st) {
+  const rd = String(st?.latest_run_date || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(rd)) return rd;
+  const hay = `${st?.dataset_task || ""} ${st?.id || ""}`;
+  const m8 = hay.match(/(202\d)(\d{2})(\d{2})/);
+  if (m8) return `${m8[1]}-${m8[2]}-${m8[3]} 00:00`;
+  const m10 = hay.match(/(202\d-\d{2}-\d{2})/);
+  if (m10) return `${m10[1]} 00:00`;
+  return String(st?.updated_at || st?.created_at || "").slice(0, 16);
+}
+
 /**
- * Dynamically build the active project-line catalog from live studies, ARK anchors, and live AI sessions.
+ * Dynamically build the active project-line catalog from live studies, anchors, and live AI sessions.
  * @param {any[]} [studies]
  * @param {any} [liveData]
  */
@@ -360,17 +411,6 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     }
   }
 
-function studyRecencyKey(st) {
-  const rd = String(st?.latest_run_date || "").trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(rd)) return rd;
-  const hay = `${st?.dataset_task || ""} ${st?.id || ""}`;
-  const m8 = hay.match(/(202\d)(\d{2})(\d{2})/);
-  if (m8) return `${m8[1]}-${m8[2]}-${m8[3]} 00:00`;
-  const m10 = hay.match(/(202\d-\d{2}-\d{2})/);
-  if (m10) return `${m10[1]} 00:00`;
-  return String(st?.updated_at || st?.created_at || "").slice(0, 16);
-}
-
   // Filter out empty lines when studies exist, compute aggregate metrics, sort newest-first (reverse chronological)
   const activeLines = allLines
     .filter((l) => studies.length === 0 || l.studies.length > 0 || l.sessions.length > 0)
@@ -393,6 +433,7 @@ function studyRecencyKey(st) {
         runningArms,
         runningSessions,
         latestActivity,
+        latestStudy: l.studies[0] || null,
         hasLiveActivity: runningSessions > 0 || runningArms > 0 || l.gpuJobs.length > 0,
         headlineStudy: sotaStudy || null,
       };

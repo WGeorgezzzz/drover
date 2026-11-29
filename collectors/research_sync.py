@@ -17,6 +17,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,7 +31,7 @@ from common import parser, post  # noqa: E402
 from research_engine.organizer import _scan_local_dir, _slugify  # noqa: E402
 
 DIR_MATCH_RE = re.compile(
-    r"(ablation|vt-jepa|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain)",
+    r"(ablation|vt-jepa|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain|vla-flow|flow-rl|rgbd|robotwin|tride)",
     re.I,
 )
 SKIP_DIRS = {
@@ -73,53 +74,69 @@ def discover_planned_arms(src_dir: Path) -> list[str]:
                 found.append(q)
                 if len(found) >= 12:
                     return found
+        # Shell launch_arm <gpu> <name> / launch_r4 <gpu> <name> helpers
+        for q in re.findall(r'^\s*launch_[a-zA-Z0-9_]+\s+\d+\s+([A-Za-z0-9][A-Za-z0-9_.-]{2,48})', txt, re.M):
+            if q not in found:
+                found.append(q)
+                if len(found) >= 12:
+                    return found
     return found
 
 
-def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None = None, is_recent: bool = True) -> dict | None:
+def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None = None, is_recent: bool = True, host_id: str | None = None) -> dict | None:
     arms_raw = scan.get("arms") or []
+    running_names = list(scan.get("running_arms") or [])
+    planned_names = list(scan.get("planned_arms") or [])
     slug = _slugify(name)[:40]
     study_id = f"rsi-{slug}"
 
     if not arms_raw:
-        # Only register zero-JSON active studies if recently modified (within 48h), avoiding stale code-only folders
-        if not is_recent:
+        # Only register zero-JSON active studies if recently modified (within 48h) or actively running
+        if not is_recent and not running_names:
             return None
         code_files = (scan.get("train_files") or []) + (scan.get("eval_files") or []) + (scan.get("launch_files") or [])
-        if not code_files:
-            return None
-        planned = discover_planned_arms(src_dir) if src_dir else []
+        planned = []
+        for x in running_names + planned_names + (discover_planned_arms(src_dir) if src_dir else []):
+            if x and x not in planned:
+                planned.append(x)
         if not planned:
+            if not code_files:
+                return None
             planned = [f"{slug[:24]}_running"]
-        arms_payload = [
-            {
+        running_set = set(running_names)
+        arms_payload = []
+        for an in planned[:12]:
+            is_live = an in running_set or not running_set
+            arm_obj = {
                 "id": f"{study_id}-{_slugify(an)[:32]}",
                 "study_id": study_id,
                 "arm_name": an,
-                "single_change": f"已启动/待出评测 JSON · {', '.join(code_files[:3])}"[:240],
+                "single_change": f"{'GPU 实跑中' if an in running_set else '已启动/待出评测 JSON'} · {', '.join(code_files[:3]) or name}"[:240],
                 "primary_metric": "",
-                "aux_metric": "运行中 / 待评估",
+                "aux_metric": "GPU 运行中" if an in running_set else "运行中 / 待评估",
                 "delta_vs_baseline": "",
                 "seeds_done": 0,
                 "seeds_total": 1,
-                "status": "running",
-                "data_source": f"local-active:{name}",
+                "status": "running" if is_live else "queued",
+                "data_source": f"remote-active:{name}" if host_id else f"local-active:{name}",
                 "owner": "自动科研整理",
                 "run_date": run_date,
             }
-            for an in planned[:10]
-        ]
+            if host_id:
+                arm_obj["host_id"] = host_id
+            arms_payload.append(arm_obj)
+        live_cnt = sum(1 for a in arms_payload if a["status"] == "running")
         return {
             "id": study_id,
             "dataset_task": name,
-            "eval_protocol": f"进行中 · {', '.join((scan.get('eval_files') or code_files)[:3])}",
+            "eval_protocol": f"进行中 · {', '.join((scan.get('eval_files') or code_files)[:3]) or 'live runs'}",
             "sota_arm": planned[0],
             "sota_score": "运行中",
             "baseline_arm": "",
             "baseline_score": "",
             "delta_text": "",
             "owner": "自动科研整理",
-            "takeaways": f"新启动实验（{run_date}）· 识别到 {len(arms_payload)} 个待测/运行中 Arm，出 JSON 后自动填入指标"[:240],
+            "takeaways": f"新启动实验（{run_date}）· {live_cnt}/{len(arms_payload)} 个 Arm 运行中，出 JSON 后自动填入指标"[:240],
             "status": "active",
             "arms": arms_payload,
         }
@@ -139,11 +156,14 @@ def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None =
     best_score = best["avg"]
     delta_top = f"{best_score - base_score:+.2f}" if (best_score is not None and base_score is not None) else ""
 
+    seen_arm_ids: set[str] = set()
     arms_payload = []
     for a in enriched:
         dlt = f"{a['avg'] - base_score:+.2f}" if (a["avg"] is not None and base_score is not None) else ""
-        arms_payload.append({
-            "id": f"{study_id}-{_slugify(a['arm_name'])[:32]}",
+        aid = f"{study_id}-{_slugify(a['arm_name'])[:32]}"
+        seen_arm_ids.add(aid)
+        arm_obj = {
+            "id": aid,
             "study_id": study_id,
             "arm_name": a["arm_name"],
             "single_change": f"自动扫描整理 · {a['split_txt']}"[:240],
@@ -153,10 +173,37 @@ def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None =
             "seeds_done": max(1, len(a.get("splits") or {})),
             "seeds_total": max(1, len(a.get("splits") or {})),
             "status": "done",
-            "data_source": f"local-ablation:{name}",
+            "data_source": f"remote-ablation:{name}" if host_id else f"local-ablation:{name}",
             "owner": "自动整理",
             "run_date": run_date,
-        })
+        }
+        if host_id:
+            arm_obj["host_id"] = host_id
+        arms_payload.append(arm_obj)
+
+    for rn in running_names[:8]:
+        aid = f"{study_id}-{_slugify(rn)[:32]}"
+        if aid in seen_arm_ids:
+            continue
+        seen_arm_ids.add(aid)
+        arm_obj = {
+            "id": aid,
+            "study_id": study_id,
+            "arm_name": rn,
+            "single_change": f"GPU 实跑中 · {name}"[:240],
+            "primary_metric": "",
+            "aux_metric": "GPU 运行中",
+            "delta_vs_baseline": "",
+            "seeds_done": 0,
+            "seeds_total": 1,
+            "status": "running",
+            "data_source": f"remote-active:{name}" if host_id else f"local-active:{name}",
+            "owner": "自动科研整理",
+            "run_date": run_date,
+        }
+        if host_id:
+            arm_obj["host_id"] = host_id
+        arms_payload.insert(0, arm_obj)
 
     evals = ", ".join(scan.get("eval_files") or []) or "JSON metrics"
     return {
@@ -337,118 +384,278 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
     return studies
 
 
-def collect_from_remote_nas(remote_spec: str, max_dirs: int = 8) -> list[dict]:
-    """Fast bounded read-only SSH scan of recent experiment dirs on shared WAM NAS (single SSH call, <4s)."""
+def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[dict], list[dict]]:
+    """Fast bounded read-only SSH scan of one WAM remote root (single SSH call, <4s), returning (studies, live_gpu_jobs)."""
     if not remote_spec or ":" not in remote_spec:
-        return []
+        return [], []
     host, base_path = remote_spec.split(":", 1)
+    host = host.strip()
+    base_path = base_path.strip()
+    if not host or not base_path:
+        return [], []
     from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
 
     assert_host_allowed(host)
     remote_py = (
-        "import json, os, pathlib, re, time\n"
+        "import json, os, pathlib, re, subprocess, time\n"
         f"base = pathlib.Path({base_path!r})\n"
-        "SKIP_SUB = {'data','checkpoints','ckpt','wandb','.git','__pycache__','videos','frames','logs'}\n"
-        "MKEYS = ('success_rate','mean_success','avg_success','sr','primary_metric','accuracy','score','return_mean','r2')\n"
+        "SKIP_SUB = {'data','checkpoints','ckpt','wandb','.git','__pycache__','videos','frames','logs','cache'}\n"
+        "MKEYS = ('success_rate','mean_success','avg_success','sr','primary_metric','accuracy','score','return_mean','r2','heldout_success','mean_return')\n"
         "def ext(o):\n"
         "  if isinstance(o, dict):\n"
         "    for k in MKEYS:\n"
         "      if k in o and isinstance(o[k], (int, float)):\n"
         "        v = float(o[k])\n"
-        "        if k in ('success_rate','mean_success','avg_success','sr','accuracy') and 0 <= v <= 1: v *= 100.0\n"
+        "        if k in ('success_rate','mean_success','avg_success','sr','accuracy','heldout_success') and 0 <= v <= 1: v *= 100.0\n"
         "        return k, round(v, 3)\n"
         "    for vv in o.values():\n"
         "      if isinstance(vv, dict):\n"
         "        mk, mv = ext(vv)\n"
         "        if mv is not None: return mk, mv\n"
         "  return '', None\n"
-        "dirs = sorted([d for d in base.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:%d]\n" % max_dirs
-        + "out = []\n"
-        "for d in dirs:\n"
-        "  arms, evals, trains = {}, [], []\n"
-        "  for root, subdirs, files in os.walk(d):\n"
-        "    depth = len(pathlib.Path(root).relative_to(d).parts)\n"
-        "    subdirs[:] = [s for s in subdirs if s not in SKIP_SUB and not s.startswith('.')] if depth < 2 else []\n"
-        "    for fn in files:\n"
-        "      p = pathlib.Path(root) / fn\n"
-        "      low = fn.lower()\n"
-        "      if fn.endswith('.py'):\n"
-        "        if 'eval' in low: evals.append(fn)\n"
-        "        elif any(w in low for w in ('train','model','jepa','policy')): trains.append(fn)\n"
-        "      elif fn.endswith('.json') and p.stat().st_size < 1000000:\n"
-        "        try: data = json.loads(p.read_text(encoding='utf-8', errors='ignore'))\n"
-        "        except Exception: continue\n"
-        "        mk, mv = ext(data)\n"
-        "        if mv is None: continue\n"
-        "        stem = p.stem\n"
-        "        m = re.search(r'_(ood_[a-z0-9_]+|clean|val|test|heldout)$', stem.lower())\n"
-        "        sp, base_arm = (m.group(1), stem[:-(len(m.group(1))+1)]) if m else ('default', stem)\n"
-        "        e = arms.setdefault(base_arm, {'arm_name': base_arm, 'splits': {}, 'files': [], 'metric_key': mk})\n"
-        "        e['splits'][sp] = mv; e['files'].append(fn)\n"
-        "  out.append({'name': d.name, 'mtime': d.stat().st_mtime, 'eval_files': evals[:5], 'train_files': trains[:5], 'arms': list(arms.values())})\n"
-        "print(json.dumps(out, ensure_ascii=False))\n"
+        "ps_lines = []\n"
+        "try:\n"
+        "  pr = subprocess.run(['ps','-u',os.environ.get('USER','wqz'),'-o','pid=,etimes=,args='], capture_output=True, text=True, timeout=3)\n"
+        "  ps_lines = [ln.strip() for ln in pr.stdout.splitlines() if ln.strip()]\n"
+        "except Exception: pass\n"
+        "live_jobs = []\n"
+        "live_by_dir = {}\n"
+        "for ln in ps_lines:\n"
+        "  parts = ln.split(None, 2)\n"
+        "  if len(parts) < 3: continue\n"
+        "  pid, et, cmd = parts\n"
+        "  lowc = cmd.lower()\n"
+        "  if not any(k in lowc for k in ('python','train_','eval_','dexsolve','rgbd','tride','run_arm')):\n"
+        "    continue\n"
+        "  if any(b in lowc for b in ('grep','telemetry','observer154x','openagents','labweft','http.server','archive_receiver','webui.py','compile_worker','sshd')):\n"
+        "    continue\n"
+        "  m_dir = re.search(r'/(?:mnt/nas-h/wqz|data/(?:rhg-)?wqz)/([A-Za-z0-9_.-]+)', cmd)\n"
+        "  dname = m_dir.group(1) if m_dir else ''\n"
+        "  m_out = re.search(r'(?:--output|--out)\\s+[^\\s]*/runs/([A-Za-z0-9_.-]+)', cmd)\n"
+        "  m_arm = re.search(r'--arm\\s+([A-Za-z0-9_.-]+)', cmd)\n"
+        "  m_task = re.search(r'--task\\s+([A-Za-z0-9_.-]+)', cmd)\n"
+        "  m_sh = re.search(r'/runs/([A-Za-z0-9_.-]+)/run_arm\\.sh', cmd)\n"
+        "  arm_lbl = (m_out and m_out.group(1)) or (m_arm and m_arm.group(1)) or (m_sh and m_sh.group(1)) or (m_task and ('eval_' + m_task.group(1))) or ''\n"
+        "  if dname and arm_lbl:\n"
+        "    live_by_dir.setdefault(dname, []).append(arm_lbl)\n"
+        "  if 'bash ' in lowc[:8]: continue\n"
+        "  m_gpu = re.search(r'--device\\s+cuda:(\\d+)', cmd)\n"
+        "  gpu_i = m_gpu.group(1) if m_gpu else ''\n"
+        "  job_title = f'{dname} · {arm_lbl}' if (dname and arm_lbl) else (dname or arm_lbl or cmd[:80])\n"
+        "  live_jobs.append({'pid': pid, 'etimes': int(et) if et.isdigit() else 0, 'gpu': gpu_i, 'dir': dname, 'arm': arm_lbl, 'job': job_title[:120]})\n"
+        "out = []\n"
+        "if base.exists():\n"
+        "  dirs = sorted([d for d in base.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:%d]\n" % max_dirs
+        + "  for d in dirs:\n"
+        "    arms, evals, trains, launches = {}, [], [], []\n"
+        "    latest_mt = d.stat().st_mtime\n"
+        "    planned = []\n"
+        "    runs_dir = d / 'runs'\n"
+        "    if runs_dir.is_dir():\n"
+        "      for rd in sorted(runs_dir.iterdir()):\n"
+        "        if rd.is_dir() and not rd.name.startswith('.'):\n"
+        "          planned.append(rd.name)\n"
+        "          try: latest_mt = max(latest_mt, rd.stat().st_mtime)\n"
+        "          except Exception: pass\n"
+        "    for root, subdirs, files in os.walk(d):\n"
+        "      depth = len(pathlib.Path(root).relative_to(d).parts)\n"
+        "      subdirs[:] = [s for s in subdirs if s not in SKIP_SUB and not s.startswith('.') and not s.startswith('cache_')] if depth < 2 else []\n"
+        "      for fn in files:\n"
+        "        p = pathlib.Path(root) / fn\n"
+        "        low = fn.lower()\n"
+        "        if fn.endswith('.sh'):\n"
+        "          launches.append(fn)\n"
+        "          try:\n"
+        "            if p.stat().st_size < 120000:\n"
+        "              stxt = p.read_text(encoding='utf-8', errors='ignore')\n"
+        "              for q in re.findall(r'^\\s*launch_[a-zA-Z0-9_]+\\s+\\d+\\s+([A-Za-z0-9][A-Za-z0-9_.-]{2,48})', stxt, re.M):\n"
+        "                if q not in planned: planned.append(q)\n"
+        "          except Exception: pass\n"
+        "        elif fn.endswith('.py'):\n"
+        "          if 'eval' in low: evals.append(fn)\n"
+        "          elif any(w in low for w in ('train','model','jepa','policy','superufo','td3')):\n"
+        "            trains.append(fn)\n"
+        "        elif fn.endswith('.json') and p.stat().st_size < 1200000:\n"
+        "          try:\n"
+        "            latest_mt = max(latest_mt, p.stat().st_mtime)\n"
+        "            data = json.loads(p.read_text(encoding='utf-8', errors='ignore'))\n"
+        "          except Exception: continue\n"
+        "          if isinstance(data, dict) and isinstance(data.get('arms'), dict) and data['arms']:\n"
+        "            for an, av in data['arms'].items():\n"
+        "              mk, mv = ext(av)\n"
+        "              if mv is None: continue\n"
+        "              e = arms.setdefault(str(an), {'arm_name': str(an), 'splits': {}, 'files': [], 'metric_key': mk})\n"
+        "              e['splits'][p.stem] = mv; e['files'].append(fn)\n"
+        "            continue\n"
+        "          mk, mv = ext(data)\n"
+        "          if mv is None: continue\n"
+        "          stem = p.stem\n"
+        "          if stem in ('config','provenance','supports','grasp_frames','retarget','grasp_seeds','object_grasp_base','constant_grasp'): continue\n"
+        "          m = re.search(r'_(ood_[a-z0-9_]+|clean|val|test|heldout|summary)$', stem.lower())\n"
+        "          sp, base_arm = (m.group(1), stem[:-(len(m.group(1))+1)]) if m else ('default', stem)\n"
+        "          if sp == 'summary': sp = 'overall'\n"
+        "          e = arms.setdefault(base_arm, {'arm_name': base_arm, 'splits': {}, 'files': [], 'metric_key': mk})\n"
+        "          e['splits'][sp] = mv; e['files'].append(fn)\n"
+        "    running_arms = list(dict.fromkeys(live_by_dir.get(d.name, [])))\n"
+        "    if running_arms:\n"
+        "      latest_mt = max(latest_mt, time.time())\n"
+        "    out.append({'name': d.name, 'mtime': latest_mt, 'eval_files': evals[:5], 'train_files': trains[:5], 'launch_files': launches[:5], 'planned_arms': planned[:12], 'running_arms': running_arms[:12], 'arms': list(arms.values())})\n"
+        "print(json.dumps({'dirs': out, 'live_jobs': live_jobs[:20]}, ensure_ascii=False))\n"
     )
     import shlex
     try:
         p = subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, f"python3 -c {shlex.quote(remote_py)}"],
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", host, f"python3 -c {shlex.quote(remote_py)}"],
             capture_output=True,
             text=True,
-            timeout=25,
+            timeout=20,
         )
     except Exception:
-        return []
+        return [], []
     if p.returncode != 0 or not p.stdout.strip():
-        return []
+        return [], []
+    try:
+        payload = json.loads(p.stdout)
+    except Exception:
+        return [], []
+
     studies: list[dict] = []
-    now_ts = datetime.now(tz=TZ_CN).timestamp()
-    for item in json.loads(p.stdout):
+    now_dt = datetime.now(tz=TZ_CN)
+    now_ts = now_dt.timestamp()
+    host_id = f"host-{host.lower()}"
+    for item in payload.get("dirs") or []:
         name = item["name"]
         if name in SKIP_DIRS or not DIR_MATCH_RE.search(name):
             continue
         mtime = float(item.get("mtime") or now_ts)
         run_date = datetime.fromtimestamp(mtime, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
         is_recent = (now_ts - mtime) < 48 * 3600
-        st = study_from_scan(name, item, run_date, is_recent=is_recent)
+        st = study_from_scan(name, item, run_date, is_recent=is_recent, host_id=host_id)
         if st:
-            for a in st.get("arms") or []:
-                a["host_id"] = f"host-{host.lower()}"
             studies.append(st)
-    return studies
+
+    live_jobs_out: list[dict] = []
+    seen_jobs: set[str] = set()
+    for j in payload.get("live_jobs") or []:
+        key = f"{host}:{j.get('job','')}:{j.get('gpu','')}"
+        if key in seen_jobs:
+            continue
+        seen_jobs.add(key)
+        started_ts = now_ts - float(j.get("etimes") or 0)
+        live_jobs_out.append({
+            "id": f"live-{host.lower()}-{j.get('pid','0')}",
+            "status": "running",
+            "server": host,
+            "gpu_indices": str(j.get("gpu") or "?"),
+            "job": str(j.get("job") or ""),
+            "session": str(j.get("dir") or ""),
+            "started_at": datetime.fromtimestamp(started_ts, tz=TZ_CN).isoformat(),
+            "updated_at": now_dt.isoformat(),
+        })
+    return studies, live_jobs_out
+
+
+def collect_from_remote_nas(remote_specs: str, max_dirs: int = 12) -> tuple[list[dict], list[dict]]:
+    """Scan one or more comma-separated HOST:/path specs in parallel."""
+    specs = [s.strip() for s in str(remote_specs or "").split(",") if s.strip() and ":" in s]
+    if not specs:
+        return [], []
+    all_studies: list[dict] = []
+    all_jobs: list[dict] = []
+    with ThreadPoolExecutor(max_workers=min(6, len(specs))) as ex:
+        for sts, jobs in ex.map(lambda sp: _scan_one_remote_root(sp, max_dirs=max_dirs), specs):
+            all_studies.extend(sts)
+            all_jobs.extend(jobs)
+    return all_studies, all_jobs
+
+
+def _study_max_date(st: dict) -> str:
+    return max((str(a.get("run_date") or "") for a in (st.get("arms") or [])), default="")
+
+
+def _study_running_count(st: dict) -> int:
+    return sum(1 for a in (st.get("arms") or []) if a.get("status") == "running")
+
+
+def _merge_study(prev: dict | None, cand: dict) -> dict:
+    if prev is None:
+        return cand
+    p_arms = prev.get("arms") or []
+    c_arms = cand.get("arms") or []
+    p_done = sum(1 for a in p_arms if a.get("primary_metric"))
+    c_done = sum(1 for a in c_arms if a.get("primary_metric"))
+    p_run = _study_running_count(prev)
+    c_run = _study_running_count(cand)
+    p_dt = _study_max_date(prev)
+    c_dt = _study_max_date(cand)
+
+    # Prefer the richer completed set, or if both have 0 completed arms, prefer more planned/running arms or fresher timestamp
+    if c_done > p_done:
+        winner, other = cand, prev
+    elif p_done > c_done:
+        winner, other = prev, cand
+    elif c_run > p_run or len(c_arms) > len(p_arms) or c_dt > p_dt:
+        winner, other = cand, prev
+    else:
+        winner, other = prev, cand
+
+    # Overlay any live running arms & fresher timestamp from the other source onto winner
+    w_ids = {a.get("id") for a in (winner.get("arms") or [])}
+    merged_arms = list(winner.get("arms") or [])
+    for a in other.get("arms") or []:
+        if a.get("status") == "running" and a.get("id") not in w_ids:
+            merged_arms.insert(0, a)
+            w_ids.add(a.get("id"))
+    if _study_max_date(other) > _study_max_date(winner) and merged_arms:
+        freshest = _study_max_date(other)
+        if not merged_arms[0].get("run_date") or freshest > str(merged_arms[0].get("run_date")):
+            merged_arms[0] = {**merged_arms[0], "run_date": freshest}
+    return {**winner, "arms": merged_arms}
 
 
 def main() -> None:
     p = parser(__doc__)
     p.add_argument("--scan-root", type=Path, default=None, help="Scan local workspace ablation directories")
-    p.add_argument("--remote-nas", default=os.environ.get("DROVER_REMOTE_NAS", ""), help="Optional HOST:/mnt/nas-h/wqz scan")
+    p.add_argument("--remote-nas", default=os.environ.get("DROVER_REMOTE_NAS", ""), help="Comma-separated HOST:/path roots to scan in parallel")
     p.add_argument("--campaigns-dir", type=Path, default=Path(os.environ.get("DROVER_CAMPAIGNS_DIR", "/home/drover/embodied/docs/research_campaigns")))
     p.add_argument("--rsi-db", type=Path, default=Path(os.environ.get("DROVER_RSI_STATE_DB", "/opt/drover/research_engine/state.sqlite3")))
+    p.add_argument("--live-jobs-out", type=Path, default=Path(os.environ.get("DROVER_LIVE_GPU_JOBS_FILE", "/opt/drover/live_gpu_jobs.json")))
     args = p.parse_args()
 
     by_id: dict[str, dict] = {}
+    live_jobs: list[dict] = []
     if args.scan_root:
         for st in collect_from_workspace(args.scan_root, args.campaigns_dir):
-            by_id[st["id"]] = st
+            by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
     else:
         for st in collect_from_campaigns_dir(args.campaigns_dir):
-            by_id[st["id"]] = st
+            by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
         if args.remote_nas:
-            for st in collect_from_remote_nas(args.remote_nas):
-                # Prefer remote NAS scan if it found more arms or fresher data
-                prev = by_id.get(st["id"])
-                if not prev or len(st.get("arms") or []) >= len(prev.get("arms") or []):
-                    by_id[st["id"]] = st
+            rem_studies, rem_jobs = collect_from_remote_nas(args.remote_nas)
+            live_jobs.extend(rem_jobs)
+            for st in rem_studies:
+                by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
         for st in collect_from_rsi_db(args.rsi_db):
-            prev = by_id.get(st["id"])
-            if not prev or len(st.get("arms") or []) > len(prev.get("arms") or []):
-                by_id[st["id"]] = st
+            by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
+
+    if not args.dry_run and not args.scan_root and args.live_jobs_out:
+        try:
+            args.live_jobs_out.parent.mkdir(parents=True, exist_ok=True)
+            args.live_jobs_out.write_text(
+                json.dumps({"captured_at": datetime.now(tz=TZ_CN).isoformat(), "jobs": live_jobs}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
     studies = list(by_id.values())
     total_arms = sum(len(s.get("arms") or []) for s in studies)
     if args.dry_run:
-        print(f"research_sync dry-run: studies={len(studies)}, arms={total_arms}")
-        for s in studies:
-            print(f"  - {s['dataset_task']} ({len(s['arms'])} arms, best={s['sota_arm']} {s['sota_score']})")
+        print(f"research_sync dry-run: studies={len(studies)}, arms={total_arms}, live_jobs={len(live_jobs)}")
+        for s in sorted(studies, key=_study_max_date, reverse=True)[:15]:
+            print(f"  - {_study_max_date(s):16} {s['dataset_task']} ({len(s['arms'])} arms, best={s['sota_arm']} {s['sota_score']})")
+        for j in live_jobs[:10]:
+            print(f"  * LIVE {j['server']} GPU{j['gpu_indices']} {j['job']}")
         return
 
     if not studies:
@@ -456,7 +663,7 @@ def main() -> None:
         return
     for i in range(0, len(studies), 5):
         post(args, "ablation/sync", {"studies": studies[i : i + 5]})
-    print(f"research_sync: synced studies={len(studies)}, arms={total_arms}")
+    print(f"research_sync: synced studies={len(studies)}, arms={total_arms}, live_jobs={len(live_jobs)}")
 
 
 if __name__ == "__main__":
