@@ -636,7 +636,7 @@ export default function ResearchView() {
                 </span>
               </FilterBar>
 
-              <div className="researchStudiesWrap">
+              <div className="researchStudiesWrap studiesTable">
                 <DataTable
                   heads={[
                     "子课题 / 评测协议",
@@ -728,7 +728,7 @@ export default function ResearchView() {
                     </div>
                     <Button onClick={() => modal(true)}>＋ 记录消融变体</Button>
                   </div>
-                  <div className="researchStudiesWrap">
+                  <div className="researchStudiesWrap armsTable">
                     <DataTable
                       heads={[
                         "方案 / 节点",
@@ -754,7 +754,9 @@ export default function ResearchView() {
                       active={id}
                       choose={(row) => arm(row.id)}
                       render={(row) => [
-                        <strong>{row.arm_name}</strong>,
+                        <strong className="clamp2" title={row.arm_name}>
+                          {row.arm_name}
+                        </strong>,
                         <>
                           <span className="clamp2" title={row.single_change}>
                             {row.single_change}

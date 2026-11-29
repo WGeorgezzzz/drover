@@ -5,6 +5,7 @@ import (
 	"drover-v2/internal/process"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -17,6 +18,69 @@ import (
 type collectorConfig struct {
 	Name string   `json:"name"`
 	Args []string `json:"args"`
+	// IntervalMinutes > 0 makes droverd run this collector periodically in the
+	// background (the server has no cron/user-systemd, and the Windows-side
+	// scheduler that used to trigger collection no longer applies).
+	IntervalMinutes int `json:"interval_minutes,omitempty"`
+}
+
+// collectorLocks serialises runs per collector name so a periodic run and a
+// manual "刷新采集" click never execute the same script concurrently, while
+// different collectors stay independent.
+var collectorLocks sync.Map // name -> *sync.Mutex
+
+func collectorLock(name string) *sync.Mutex {
+	m, _ := collectorLocks.LoadOrStore(name, &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
+
+func runCollector(ctx context.Context, job collectorConfig, addr string) error {
+	dir := os.Getenv("DROVER_COLLECTORS_DIR")
+	if dir == "" {
+		dir = "collectors"
+	}
+	python := value(os.Getenv("DROVER_PYTHON"), "python")
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	args := append([]string{filepath.Join(dir, collectorFiles[job.Name])}, job.Args...)
+	if addr != "" {
+		args = append(args, "--addr", addr)
+	}
+	return process.Command(ctx, python, args...).Run()
+}
+
+// startCollectorSchedules launches one ticker per collector that declares
+// interval_minutes. The first run is staggered so startup is not a burst.
+func startCollectorSchedules() {
+	jobs, err := collectorPlan()
+	if err != nil {
+		log.Printf("collectors: schedule disabled: %v", err)
+		return
+	}
+	addr := strings.TrimSpace(os.Getenv("DROVER_ADDR"))
+	for i, job := range jobs {
+		if job.IntervalMinutes <= 0 {
+			continue
+		}
+		job, delay := job, time.Duration(20+15*i)*time.Second
+		go func() {
+			time.Sleep(delay)
+			every := time.Duration(job.IntervalMinutes) * time.Minute
+			for {
+				mu := collectorLock(job.Name)
+				if mu.TryLock() {
+					start := time.Now()
+					err := runCollector(context.Background(), job, addr)
+					mu.Unlock()
+					if err != nil {
+						log.Printf("collectors: scheduled %s failed after %s: %v", job.Name, time.Since(start).Round(time.Second), err)
+					}
+				}
+				time.Sleep(every)
+			}
+		}()
+		log.Printf("collectors: %s every %dm", job.Name, job.IntervalMinutes)
+	}
 }
 
 var collectorFiles = map[string]string{
@@ -52,7 +116,9 @@ func collectorPlan() ([]collectorConfig, error) {
 	return plan, nil
 }
 func (s *Server) collectorRoutes() {
-	var lock sync.Mutex
+	if os.Getenv("DROVER_COLLECTORS_NO_SCHEDULE") != "1" {
+		startCollectorSchedules()
+	}
 	s.route("GET "+prefix+"/collectors", func(r *http.Request, b Row) (any, error) {
 		p, e := collectorPlan()
 		if e != nil {
@@ -65,33 +131,27 @@ func (s *Server) collectorRoutes() {
 		return names, nil
 	})
 	s.route("POST "+prefix+"/collectors/refresh", func(r *http.Request, b Row) (any, error) {
-		if !lock.TryLock() {
-			return nil, fmt.Errorf("采集正在运行")
-		}
-		defer lock.Unlock()
 		jobs, e := collectorPlan()
 		if e != nil {
 			return nil, e
 		}
-		dir := os.Getenv("DROVER_COLLECTORS_DIR")
-		if dir == "" {
-			dir = "collectors"
+		addr := ""
+		if listener, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+			addr = "http://" + listener.String()
 		}
-		python := value(os.Getenv("DROVER_PYTHON"), "python")
 		done := []string{}
 		var failed []string
 		for _, job := range jobs {
 			if filter := b.S("name"); filter != "" && filter != job.Name {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-			args := append([]string{filepath.Join(dir, collectorFiles[job.Name])}, job.Args...)
-			if listener, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-				args = append(args, "--addr", "http://"+listener.String())
+			mu := collectorLock(job.Name)
+			if !mu.TryLock() {
+				failed = append(failed, job.Name+": 正在后台采集中，请稍后刷新")
+				continue
 			}
-			cmd := process.Command(ctx, python, args...)
-			e := cmd.Run()
-			cancel()
+			e := runCollector(r.Context(), job, addr)
+			mu.Unlock()
 			if e != nil {
 				failed = append(failed, job.Name+": "+e.Error())
 			} else {

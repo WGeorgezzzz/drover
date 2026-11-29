@@ -81,7 +81,7 @@ export default function FleetView() {
   );
   const tierItems: [string, string][] = [
     ["", "全部"],
-    ...allTiers.map((t): [string, string] => [t, t === "local" ? "本机" : t]),
+    ...allTiers.map((t): [string, string] => [t, t === "local" ? "服务器" : t]),
   ];
 
   const visibleHosts = hosts.filter((h) => {
@@ -171,7 +171,7 @@ export default function FleetView() {
           <section className="fleetGroup" key={t}>
             <h3>
               <Cpu size={14} />
-              <span>{t === "local" ? "本机" : t}</span>
+              <span>{t === "local" ? "服务器" : t}</span>
               <small className="nowrap">
                 {groupOnline}/{group.length} 在线 · {groupFree} 空闲卡
               </small>

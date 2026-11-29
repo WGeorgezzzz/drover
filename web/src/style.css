@@ -3525,8 +3525,23 @@ dialog header {
     padding: 10px 10px 20px;
     overscroll-behavior-y: contain;
   }
-  .view:not(.agentView) * {
-    min-width: 0;
+  .view:not(.agentView) .btn {
+    flex-shrink: 0;
+  }
+  /* kanban: one swipeable column per screen */
+  .view:not(.agentView) .kanban {
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+  .view:not(.agentView) .kanban section {
+    min-width: 78vw;
+    scroll-snap-align: start;
+  }
+  /* header rows with a trailing action wrap instead of squeezing the button */
+  .view:not(.agentView) .subhead,
+  .view:not(.agentView) .researchLineBanner,
+  .view:not(.agentView) .paneTitle {
+    flex-wrap: wrap;
   }
   .view:not(.agentView) :where(p, li, td, h2, h3, h4, pre, code, a, small, span) {
     overflow-wrap: anywhere;
@@ -3676,5 +3691,105 @@ dialog header {
 }
 .phoneAgents li strong {
   font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+/* Research detail tables: fixed column plan so every column stays visible
+   next to the GPU rail; long text clamps inside its column. */
+.studiesTable table,
+.armsTable table {
+  table-layout: fixed;
+  min-width: 760px;
+}
+.studiesTable td,
+.armsTable td {
+  overflow: hidden;
+}
+.studiesTable .clamp1,
+.studiesTable .clamp2,
+.armsTable .clamp1,
+.armsTable .clamp2 {
+  max-width: 100%;
+}
+.studiesTable td code.nowrap,
+.armsTable td code.nowrap {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studiesTable th:nth-child(1) { width: 26%; }
+.studiesTable th:nth-child(2) { width: 64px; }
+.studiesTable th:nth-child(3) { width: 18%; }
+.studiesTable th:nth-child(4) { width: 13%; }
+.studiesTable th:nth-child(5) { width: 12%; }
+.studiesTable th:nth-child(6) { width: 84px; }
+.armsTable th:nth-child(1) { width: 17%; }
+.armsTable th:nth-child(2) { width: 22%; }
+.armsTable th:nth-child(3) { width: 10%; }
+.armsTable th:nth-child(4) { width: 12%; }
+.armsTable th:nth-child(5) { width: 9%; }
+.armsTable th:nth-child(6) { width: 78px; }
+.armsTable th:nth-child(7) { width: 78px; }
+
+/* Grouped board/task tables share one column plan so groups line up */
+.tblTracks table,
+.tblPartners table,
+.tblTasks table {
+  table-layout: fixed;
+  min-width: 860px;
+}
+.tblTracks td,
+.tblPartners td,
+.tblTasks td {
+  overflow: hidden;
+}
+.tblTracks .clamp1, .tblTracks .clamp2,
+.tblPartners .clamp1, .tblPartners .clamp2,
+.tblTasks .clamp1, .tblTasks .clamp2 {
+  max-width: 100%;
+}
+.tblTracks th:nth-child(1) { width: 64px; }
+.tblTracks th:nth-child(2) { width: 25%; }
+.tblTracks th:nth-child(3) { width: 96px; }
+.tblTracks th:nth-child(5) { width: 23%; }
+.tblTracks th:nth-child(6) { width: 132px; }
+.tblTracks th:nth-child(7) { width: 56px; }
+.tblPartners th:nth-child(1) { width: 64px; }
+.tblPartners th:nth-child(2) { width: 22%; }
+.tblPartners th:nth-child(3) { width: 96px; }
+.tblPartners th:nth-child(4) { width: 84px; }
+.tblPartners th:nth-child(6) { width: 22%; }
+.tblPartners th:nth-child(7) { width: 136px; }
+.tblTasks th:nth-child(1) { width: 52px; }
+.tblTasks th:nth-child(2) { width: 64px; }
+.tblTasks th:nth-child(4) { width: 20%; }
+.tblTasks th:nth-child(5) { width: 64px; }
+.tblTasks th:nth-child(6) { width: 128px; }
+.tblTasks th:nth-child(7) { width: 76px; }
+.briefEmpty {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+/* identifiers without spaces (arm names, run ids) break anywhere instead of clipping */
+.studiesTable td:nth-child(3) .clamp2,
+.armsTable td:nth-child(1) .clamp2 {
+  word-break: break-all;
+}
+
+/* Grid/flex items default to min-width:auto, so one unbreakable URL or run id
+   widens the whole column; let cards shrink and wrap long tokens instead. */
+.infoCardGrid > *,
+.researchOverviewGrid > *,
+.hostGrid > *,
+.inboxDeckLayout > *,
+.researchSplit > *,
+.cockpitBriefGrid > *,
+.kpiRow > * {
+  min-width: 0;
+}
+.infoCardDigest,
+.infoCardTitle,
+.briefCol li {
   overflow-wrap: anywhere;
 }

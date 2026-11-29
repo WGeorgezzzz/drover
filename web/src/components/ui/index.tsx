@@ -68,6 +68,9 @@ const statusLabels: Record<string, string> = {
   cancelled: "已取消",
   online: "在线",
   offline: "离线",
+  internal: "内部",
+  external: "外部",
+  research: "研究",
 };
 
 const statusTones: Record<string, string> = {
@@ -119,7 +122,7 @@ export function toSelectOptions(
   if (Array.isArray(opts)) {
     if (!opts.length) return [];
     if (typeof opts[0] === "string")
-      return (opts as string[]).map((v) => ({ value: v, label: v }));
+      return (opts as string[]).map((v) => ({ value: v, label: statusLabels[v] || v }));
     return opts as SelectOption[];
   }
   return Object.entries(opts).map(([value, label]) => ({ value, label }));
@@ -371,16 +374,18 @@ export function DataTable({
   choose,
   active,
   colClasses = [],
+  className = "",
 }: {
   heads: string[];
   data: Row[];
+  className?: string;
   render: (r: Row) => ReactNode[];
   choose?: (r: Row) => void;
   active?: string;
   colClasses?: string[];
 }) {
   return (
-    <div className="scroll">
+    <div className={"scroll" + (className ? " " + className : "")}>
       <table>
         <thead>
           <tr>

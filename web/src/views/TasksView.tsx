@@ -177,6 +177,7 @@ export default function TasksView() {
         "到期 / 停滞",
         "来源",
       ]}
+      className="tblTasks"
       colClasses={[
         "nowrap",
         "nowrap",
@@ -438,11 +439,17 @@ export default function TasksView() {
                 <h4>
                   <Flame size={13} /> 紧迫 DDL
                 </h4>
-                <ul>
-                  {(overview.urgent_ddls || []).map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ul>
+                {(overview.urgent_ddls || []).length > 0 ? (
+                  <ul>
+                    {(overview.urgent_ddls || []).map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mutedText briefEmpty">
+                    本次巡检未单列紧迫 DDL，逾期与今日到期事项见下方分组。
+                  </p>
+                )}
               </div>
               <div className="briefCol">
                 <h4>

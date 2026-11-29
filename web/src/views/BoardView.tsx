@@ -278,6 +278,7 @@ export default function BoardView() {
         "待办",
       ]}
       colClasses={["nowrap", "", "nowrap", "", "", "numCol", "numCol"]}
+      className="tblTracks"
       data={items}
       active={cursor || id}
       choose={(r) => {
@@ -321,6 +322,7 @@ export default function BoardView() {
         "跟进 / 活跃",
       ]}
       colClasses={["nowrap", "", "nowrap", "nowrap", "", "", "numCol"]}
+      className="tblPartners"
       data={items}
       active={cursor || id}
       choose={(r) => {
