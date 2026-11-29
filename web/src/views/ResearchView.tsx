@@ -211,9 +211,8 @@ export default function ResearchView() {
     liveData = useData<LiveResearchPayload>("research/live", {}),
     initialId = selected();
 
-  // null = Overview (最新实验时间轴 / 项目线总览); string = Drill-down into that Project Line (分线详情)
+  // null = Overview (项目线总览); string = Drill-down into that Project Line (分线详情)
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
-  const [overviewMode, setOverviewMode] = useState<"recent" | "lines">("recent");
   const [srcFilter, setSrcFilter] = useState("");
   const [q, setQ] = useState("");
   const [s, select] = useState(initialId);
@@ -372,19 +371,6 @@ export default function ResearchView() {
     }
   };
 
-  const lineById = new Map(lines.map((l) => [l.id, l]));
-  const recentStudies = [...allStudies]
-    .sort((a, b) => studyRecencyKey(b).localeCompare(studyRecencyKey(a)))
-    .filter((st) => {
-      if (!q.trim()) return true;
-      const needle = q.trim().toLowerCase();
-      const lid = classifyResearchLine(st, liveData?.anchors || []);
-      const lineTitle = lineById.get(lid)?.title || "";
-      const hay =
-        `${st.dataset_task || ""} ${st.sota_arm || ""} ${st.owner || ""} ${st.takeaways || ""} ${lineTitle}`.toLowerCase();
-      return hay.includes(needle);
-    });
-
   const filteredOverviewLines = q.trim()
     ? lines.filter((l) => {
         const needle = q.trim().toLowerCase();
@@ -403,32 +389,35 @@ export default function ResearchView() {
       <div className="researchCommandBar">
         <div className="inline">
           {!currentLine ? (
-            <Tabs
-              values={{
-                recent: `最新实验 · 倒序 (${allStudies.length})`,
-                lines: `项目线总览 (${lines.length})`,
-              }}
-              value={overviewMode}
-              onChange={(v) => setOverviewMode(v as "recent" | "lines")}
-            />
+            <>
+              <strong style={{ fontSize: "13.5px" }}>
+                研究项目线（{lines.length}）
+              </strong>
+              <span className="researchMetaText">
+                {allStudies.length} 子课题 · {totalArmsAll} 条记录 ·{" "}
+                {runningJobs.length} GPU 进程（{liveHostCount} 台机）
+              </span>
+            </>
           ) : (
-            <Button
-              className="ghost"
-              onClick={() => {
-                setActiveLineId(null);
-                setSrcFilter("");
-                setQ("");
-                select("");
-                arm("");
-              }}
-            >
-              <ArrowLeft size={14} />
-              返回总览
-            </Button>
+            <>
+              <Button
+                className="ghost"
+                onClick={() => {
+                  setActiveLineId(null);
+                  setSrcFilter("");
+                  setQ("");
+                  select("");
+                  arm("");
+                }}
+              >
+                <ArrowLeft size={14} />
+                返回总览
+              </Button>
+              <span className="researchMetaText">
+                {runningJobs.length} GPU 进程（{liveHostCount} 台机）
+              </span>
+            </>
           )}
-          <span className="researchMetaText">
-            {totalArmsAll} 条记录 · {runningJobs.length} GPU 进程（{liveHostCount} 台机）
-          </span>
         </div>
 
         <div className="actions" style={{ margin: 0 }}>
@@ -436,7 +425,7 @@ export default function ResearchView() {
             <label className="search">
               <Search size={13} />
               <input
-                placeholder="搜索实验名 / 项目线 / 方案"
+                placeholder="搜索项目线 / 实验名 / 方案"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
@@ -454,228 +443,126 @@ export default function ResearchView() {
       {/* 2-Column Split: Left = Important Research Content | Right = Dedicated Live GPU Rail */}
       <div className="researchSplit">
         <div className="researchMain">
-          {/* LEVEL 1: OVERVIEW (最新实验时间轴 / 项目线总览) */}
+          {/* LEVEL 1: OVERVIEW (项目线总览 · 按最新活动倒序) */}
           {!currentLine ? (
-            overviewMode === "recent" ? (
-              <div className="researchStudiesWrap">
-                <DataTable
-                  heads={[
-                    "最新时间",
-                    "子课题 / 实验名",
-                    "所属主线",
-                    "GPU 进程",
-                    "最优 / 运行方案",
-                    "核心指标",
-                    "记录数",
-                    "最新关键结论",
-                  ]}
-                  colClasses={[
-                    "nowrap",
-                    "",
-                    "nowrap",
-                    "nowrap",
-                    "",
-                    "numCol",
-                    "numCol",
-                    "",
-                  ]}
-                  data={recentStudies}
-                  choose={(row) => {
-                    const lid = classifyResearchLine(
-                      row,
-                      liveData?.anchors || [],
-                    );
-                    setActiveLineId(lid);
-                    setSrcFilter("");
-                    setQ("");
-                    select(row.id);
-                    arm("");
-                  }}
-                  render={(row) => {
-                    const rec = studyRecencyKey(row);
-                    const lid = classifyResearchLine(
-                      row,
-                      liveData?.anchors || [],
-                    );
-                    const ln = lineById.get(lid);
-                    const gpus = studyGpuCount(row);
-                    const isRunning =
-                      gpus > 0 ||
-                      Number(row.running_arms_count) > 0 ||
-                      row.sota_score === "运行中";
-                    const [sotaMain, sotaSub] = splitParen(row.sota_score || "");
-                    const [deltaMain] = splitParen(row.delta_text || "");
-                    return [
+            <div className="researchOverviewGrid">
+              {filteredOverviewLines.map((line) => {
+                const hs = line.headlineStudy;
+                const ls = line.latestStudy;
+                const showLatestSeparately = ls && hs && ls.id !== hs.id;
+                const [sotaMain] = splitParen(hs?.sota_score || "");
+                return (
+                  <button
+                    key={line.id}
+                    type="button"
+                    className="researchCard"
+                    onClick={() => {
+                      setActiveLineId(line.id);
+                      setSrcFilter("");
+                      setQ("");
+                      select("");
+                      arm("");
+                    }}
+                  >
+                    <div className="researchCardHead">
+                      <Badge>{line.domain}</Badge>
                       <div className="inline">
-                        {gpus > 0 && <span className="livePulse" />}
-                        <code className="nowrap">{rec || "—"}</code>
-                      </div>,
-                      <>
-                        <strong className="clamp1" title={row.dataset_task}>
-                          {row.dataset_task}
-                        </strong>
-                        <small className="clamp1" title={row.eval_protocol}>
-                          {row.eval_protocol}
-                        </small>
-                      </>,
-                      <Badge>{ln?.domain || lid}</Badge>,
-                      gpus > 0 ? (
-                        <Badge tone="green">{gpus} GPU</Badge>
-                      ) : isRunning ? (
-                        <Badge tone="amber">进行中</Badge>
-                      ) : (
-                        <span className="mutedText">—</span>
-                      ),
-                      <span className="clamp2" title={row.sota_arm}>
-                        {row.sota_arm || "—"}
-                      </span>,
-                      <div className="metricStack">
-                        {sotaMain === "运行中" ? (
-                          <Badge tone="green">运行中</Badge>
-                        ) : (
-                          <code className="nowrap" title={row.sota_score}>
-                            {sotaMain || "—"}
-                          </code>
+                        {line.gpuJobs.length > 0 && (
+                          <Badge tone="green" title={line.gpuHostSummary}>
+                            {line.gpuJobs.length} GPU 在跑
+                          </Badge>
                         )}
-                        {deltaMain ? (
-                          <Badge tone="green">{deltaMain}</Badge>
-                        ) : sotaSub ? (
-                          <small className="clamp1">{sotaSub}</small>
-                        ) : null}
-                      </div>,
-                      <code className="nowrap">
-                        {row.arms_count}
-                        {Number(row.running_arms_count) > 0
-                          ? ` / ${row.running_arms_count}↑`
-                          : ""}
-                      </code>,
-                      <span className="clamp2" title={row.takeaways}>
-                        {row.takeaways}
-                      </span>,
-                    ];
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="researchOverviewGrid">
-                {filteredOverviewLines.map((line) => {
-                  const hs = line.headlineStudy;
-                  const ls = line.latestStudy;
-                  const showLatestSeparately = ls && hs && ls.id !== hs.id;
-                  const [sotaMain] = splitParen(hs?.sota_score || "");
-                  return (
-                    <button
-                      key={line.id}
-                      type="button"
-                      className="researchCard"
-                      onClick={() => {
-                        setActiveLineId(line.id);
-                        setSrcFilter("");
-                        setQ("");
-                        select("");
-                        arm("");
-                      }}
-                    >
-                      <div className="researchCardHead">
-                        <Badge>{line.domain}</Badge>
-                        <div className="inline">
-                          {line.gpuJobs.length > 0 && (
-                            <Badge tone="green" title={line.gpuHostSummary}>
-                              {line.gpuJobs.length} GPU 在跑
-                            </Badge>
-                          )}
-                          {line.runningSessions > 0 && (
-                            <Badge tone="blue">
-                              {line.runningSessions} AI
-                            </Badge>
-                          )}
-                          {line.latestActivity && (
-                            <small className="monoStat">
-                              {line.latestActivity}
-                            </small>
-                          )}
-                        </div>
+                        {line.runningSessions > 0 && (
+                          <Badge tone="blue">
+                            {line.runningSessions} AI
+                          </Badge>
+                        )}
+                        {line.latestActivity && (
+                          <small className="monoStat">
+                            {line.latestActivity}
+                          </small>
+                        )}
                       </div>
+                    </div>
 
-                      <h3>{line.title}</h3>
-                      <p className="researchCardSub clamp1">{line.subtitle}</p>
+                    <h3>{line.title}</h3>
+                    <p className="researchCardSub clamp1">{line.subtitle}</p>
 
-                      {line.gpuJobs.length > 0 && (
-                        <div className="researchCardGpuBar">
-                          <span className="livePulse" />
-                          <Cpu size={12} />
-                          <strong className="nowrap">
-                            {line.gpuJobs.length} GPU 进程
+                    {line.gpuJobs.length > 0 && (
+                      <div className="researchCardGpuBar">
+                        <span className="livePulse" />
+                        <Cpu size={12} />
+                        <strong className="nowrap">
+                          {line.gpuJobs.length} GPU 进程
+                        </strong>
+                        <small className="clamp1">{line.gpuHostSummary}</small>
+                      </div>
+                    )}
+
+                    {showLatestSeparately && (
+                      <div className="researchCardSota">
+                        <div>
+                          <small>
+                            最新启动 · {studyRecencyKey(ls)}
+                          </small>
+                          <strong className="clamp1" title={ls.dataset_task}>
+                            {ls.dataset_task}
                           </strong>
-                          <small className="clamp1">{line.gpuHostSummary}</small>
+                          <span className="clamp1" title={ls.takeaways}>
+                            {ls.sota_arm} · {ls.arms_count} 组
+                          </span>
                         </div>
-                      )}
-
-                      {showLatestSeparately && (
-                        <div className="researchCardSota">
-                          <div>
-                            <small>
-                              最新启动 · {studyRecencyKey(ls)}
-                            </small>
-                            <strong className="clamp1" title={ls.dataset_task}>
-                              {ls.dataset_task}
-                            </strong>
-                            <span className="clamp1" title={ls.takeaways}>
-                              {ls.sota_arm} · {ls.arms_count} 组
-                            </span>
-                          </div>
-                          <div className="sotaScoreBox">
-                            <Badge
-                              tone={
-                                Number(ls.running_arms_count) > 0 ||
-                                ls.sota_score === "运行中"
-                                  ? "green"
-                                  : "blue"
-                              }
-                            >
-                              {ls.sota_score || "最新"}
-                            </Badge>
-                          </div>
+                        <div className="sotaScoreBox">
+                          <Badge
+                            tone={
+                              Number(ls.running_arms_count) > 0 ||
+                              ls.sota_score === "运行中"
+                                ? "green"
+                                : "blue"
+                            }
+                          >
+                            {ls.sota_score || "最新"}
+                          </Badge>
                         </div>
-                      )}
-
-                      {hs && (
-                        <div className="researchCardSota">
-                          <div>
-                            <small>
-                              代表基准 / 最优方案 · {studyRecencyKey(hs)}
-                            </small>
-                            <strong className="clamp1" title={hs.dataset_task}>
-                              {hs.dataset_task}
-                            </strong>
-                            <span className="clamp1" title={hs.sota_arm}>
-                              {hs.sota_arm}
-                            </span>
-                          </div>
-                          {sotaMain && (
-                            <div className="sotaScoreBox">
-                              <code>{sotaMain}</code>
-                              {hs.delta_text && (
-                                <Badge tone="green">
-                                  {splitParen(hs.delta_text)[0]}
-                                </Badge>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="researchCardFoot">
-                        <span className="monoStat">
-                          {line.studies.length} 子课题 · {line.armsTotal} 实验/节点
-                        </span>
-                        <small>进入分线 →</small>
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )
+                    )}
+
+                    {hs && (
+                      <div className="researchCardSota">
+                        <div>
+                          <small>
+                            代表基准 / 最优方案 · {studyRecencyKey(hs)}
+                          </small>
+                          <strong className="clamp1" title={hs.dataset_task}>
+                            {hs.dataset_task}
+                          </strong>
+                          <span className="clamp1" title={hs.sota_arm}>
+                            {hs.sota_arm}
+                          </span>
+                        </div>
+                        {sotaMain && (
+                          <div className="sotaScoreBox">
+                            <code>{sotaMain}</code>
+                            {hs.delta_text && (
+                              <Badge tone="green">
+                                {splitParen(hs.delta_text)[0]}
+                              </Badge>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="researchCardFoot">
+                      <span className="monoStat">
+                        {line.studies.length} 子课题 · {line.armsTotal} 实验/节点
+                      </span>
+                      <small>进入分线 →</small>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           ) : (
             /* LEVEL 2: PROJECT LINE DRILL-DOWN (分线详情页) */
             <div className="researchDetail">
