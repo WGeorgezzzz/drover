@@ -591,7 +591,10 @@ export function PaseoDispatchModal({
   };
   close: () => void;
 }) {
-  const spaces = rows("workspaces");
+  const paseo = useData<{ workspace_root?: string; desktop_installed?: boolean } | null>(
+    "paseo/status",
+    null,
+  );
   const [done, setDone] = useState<Row | null>(null);
   return (
     <Modal title="派发到 Paseo" close={close}>
@@ -605,6 +608,12 @@ export function PaseoDispatchModal({
             Agent ID: <code>{done.agent_id}</code> · Provider:{" "}
             <code>{done.provider}</code>
           </small>
+          {done.cwd && (
+            <small>
+              服务器工作目录：<code>{done.cwd}</code>
+            </small>
+          )}
+          {done.cwd_note && <small className="paseoCwdNote">{done.cwd_note}</small>}
           <pre>{done.cli_attach}</pre>
           <div className="actions">
             <Button
@@ -616,16 +625,18 @@ export function PaseoDispatchModal({
             >
               在工作台查看 (Paseo)
             </Button>
-            <Button
-              onClick={() =>
-                act(async () => {
-                  await api("paseo/open", "POST", {});
-                  close();
-                })
-              }
-            >
-              打开独立桌面端
-            </Button>
+            {paseo?.desktop_installed && (
+              <Button
+                onClick={() =>
+                  act(async () => {
+                    await api("paseo/open", "POST", {});
+                    close();
+                  })
+                }
+              >
+                打开独立桌面端
+              </Button>
+            )}
             <Button onClick={close}>完成</Button>
           </div>
         </div>
@@ -635,14 +646,14 @@ export function PaseoDispatchModal({
             ["provider", "Paseo Agent", PASEO_PROVIDERS],
             ["model", "模型（留空使用默认）"],
             ["title", "会话标题"],
-            ["cwd", "工作目录"],
+            ["cwd", "工作目录（服务器路径，留空用工作区根目录）"],
             ["worktree", "创建独立 Git Worktree", "check"],
             ["prompt", "任务指令", "long"],
           ]}
           initial={{
             provider: "antigravity",
             title: initial.title || "",
-            cwd: initial.cwd || spaces[0]?.path || "D:\\embodied",
+            cwd: initial.cwd || paseo?.workspace_root || "",
             prompt: initial.prompt || initial.title || "",
           }}
           label="在 Paseo 中启动"

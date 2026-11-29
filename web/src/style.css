@@ -1910,7 +1910,7 @@ blockquote {
 .infoCardGrid {
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   align-items: stretch;
 }
 .infoCard {
@@ -2496,7 +2496,7 @@ blockquote {
 
 .researchOverviewGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -2961,7 +2961,7 @@ blockquote {
 
 .hostGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -3169,7 +3169,7 @@ blockquote {
 
 .quotas {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -3403,4 +3403,209 @@ dialog header {
   .connection {
     display: none;
   }
+}
+
+/* ── Phone layout (≤640px): bottom tab bar, compact header, no horizontal overflow ── */
+@media (max-width: 640px) {
+  .app,
+  .app.collapsed {
+    flex-direction: column-reverse;
+  }
+  .app > nav,
+  .app.collapsed > nav {
+    width: 100%;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding: 0 4px env(safe-area-inset-bottom);
+    flex-direction: row;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    z-index: 5;
+  }
+  .brandRow,
+  .railBottom,
+  .navSlider,
+  .newThreadBtn {
+    display: none !important;
+  }
+  .navLinks {
+    flex-direction: row;
+    flex: 1;
+    gap: 0;
+    height: 100%;
+  }
+  .navLinks a,
+  .collapsed .navLinks a {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 0;
+    border-radius: 0;
+    font-size: 10.5px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .navLinks a svg {
+    width: 20px;
+    height: 20px;
+  }
+  .app nav .navLinks a span,
+  .app.collapsed nav .navLinks a span {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app nav .navLinks sup,
+  .app.collapsed nav .navLinks sup {
+    display: inline-flex;
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 6px);
+    margin: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    font-size: 9.5px;
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .appHead {
+    height: calc(48px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 12px 0;
+    gap: 8px;
+  }
+  .appHead > div:first-child {
+    min-width: 0;
+    flex: 1;
+  }
+  .appHead .wordmark,
+  .appHead .slash,
+  .appHead kbd,
+  .connection {
+    display: none;
+  }
+  .appHead h1 {
+    font-size: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .searchKey {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+  .searchKey svg {
+    width: 16px;
+    height: 16px;
+  }
+  .paseoPill {
+    min-height: 34px;
+  }
+
+  .app > main {
+    min-height: 0;
+  }
+  .boardGroup {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .boardGroup > summary {
+    position: sticky;
+    left: 0;
+  }
+  .view:not(.agentView) {
+    padding: 10px 10px 20px;
+    overscroll-behavior-y: contain;
+  }
+  .view:not(.agentView) * {
+    min-width: 0;
+  }
+  .view:not(.agentView) :where(p, li, td, h2, h3, h4, pre, code, a, small, span) {
+    overflow-wrap: anywhere;
+  }
+  .view:not(.agentView) pre {
+    white-space: pre-wrap;
+  }
+
+  /* touch-friendly controls */
+  .btn,
+  .selectTrigger,
+  input,
+  select,
+  textarea {
+    min-height: 36px;
+    font-size: 14px; /* avoid iOS zoom-on-focus */
+  }
+  .tabs {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs button {
+    flex: none;
+    min-height: 32px;
+    padding: 4px 12px;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  /* wide tables scroll inside their card instead of being clipped */
+  .scroll,
+  .researchStudiesWrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+  .scroll table {
+    min-width: 560px;
+  }
+
+  .researchCommandBar {
+    padding: 10px;
+  }
+  .researchMetaText {
+    white-space: normal;
+  }
+  .cockpitBriefGrid {
+    grid-template-columns: 1fr;
+  }
+  .hostCard {
+    padding: 10px 11px;
+  }
+  .hostCardHead {
+    flex-wrap: wrap;
+  }
+
+  dialog,
+  .modal {
+    width: calc(100vw - 16px) !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .toast {
+    left: 10px;
+    right: 10px;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+}
+
+.paseoCwdNote {
+  display: block;
+  color: #b45309;
+  overflow-wrap: anywhere;
 }

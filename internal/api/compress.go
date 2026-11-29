@@ -21,6 +21,25 @@ func acceptsGzip(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept-Encoding")), "gzip")
 }
 
+func acceptsBrotli(r *http.Request) bool {
+	for _, part := range strings.Split(strings.ToLower(r.Header.Get("Accept-Encoding")), ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if strings.TrimSpace(name) != "br" {
+			continue
+		}
+		for _, param := range strings.Split(params, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if ok && strings.TrimSpace(k) == "q" {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q <= 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func isCompressibleType(ct string) bool {
 	ct = strings.ToLower(ct)
 	return strings.HasPrefix(ct, "application/json") ||
@@ -122,13 +141,48 @@ func CachedStaticHandler(dir string, immutablePrefix string) http.Handler {
 
 		ext := strings.ToLower(filepath.Ext(full))
 		compressibleExt := ext == ".js" || ext == ".mjs" || ext == ".css" || ext == ".svg" || ext == ".json" || ext == ".html"
-		if !compressibleExt || !acceptsGzip(r) || r.Header.Get("Range") != "" {
+		if !compressibleExt || !(acceptsGzip(r) || acceptsBrotli(r)) || r.Header.Get("Range") != "" {
 			baseFS.ServeHTTP(w, r)
 			return
 		}
 
 		info, err := os.Stat(full)
 		if err != nil || info.IsDir() {
+			baseFS.ServeHTTP(w, r)
+			return
+		}
+
+		// Prefer a precompressed Brotli sidecar (file.js.br, produced at deploy time
+		// by scripts/precompress-paseo.mjs): ~30% smaller than gzip for the 25 MB
+		// Paseo Expo bundle, which dominates first-load time on mobile networks.
+		if acceptsBrotli(r) {
+			if brInfo, brErr := os.Stat(full + ".br"); brErr == nil && !brInfo.IsDir() && !brInfo.ModTime().Before(info.ModTime()) {
+				etag := fmt.Sprintf(`W/"%x-%x-br"`, info.Size(), info.ModTime().UnixNano())
+				w.Header().Set("Vary", "Accept-Encoding")
+				w.Header().Set("ETag", etag)
+				if inm := r.Header.Get("If-None-Match"); inm != "" && strings.Contains(inm, etag) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+				if f, openErr := os.Open(full + ".br"); openErr == nil {
+					defer f.Close()
+					ct := mime.TypeByExtension(ext)
+					if ct == "" {
+						ct = "application/octet-stream"
+					}
+					w.Header().Set("Content-Type", ct)
+					w.Header().Set("Content-Encoding", "br")
+					w.Header().Set("Content-Length", strconv.FormatInt(brInfo.Size(), 10))
+					w.WriteHeader(http.StatusOK)
+					if r.Method != http.MethodHead {
+						_, _ = io.Copy(w, f)
+					}
+					return
+				}
+			}
+		}
+
+		if !acceptsGzip(r) {
 			baseFS.ServeHTTP(w, r)
 			return
 		}

@@ -599,7 +599,7 @@ export default function BoardView() {
         <PaseoDispatchModal
           initial={{
             title: row.title,
-            cwd: row.repo_path || "D:\\embodied",
+            cwd: row.repo_path || "",
             prompt: `主线：${row.title}\n最新进展：${row.summary_metric || ""}\n核心卡点：${row.blocker || ""}`,
           }}
           close={() => setPaseoOpen(false)}

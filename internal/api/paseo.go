@@ -365,6 +365,7 @@ func (s *Server) paseoRoutes() {
 			"desktop_path":      desktop,
 			"ui_url":            uiURL,
 			"listen":            addr,
+			"workspace_root":    paseoWorkspaceRoot(),
 			"version":           ver,
 			"agents":            agents,
 			"providers":         provs,
@@ -403,13 +404,11 @@ func (s *Server) paseoRoutes() {
 				title = string([]rune(title)[:36])
 			}
 		}
-		cwd := strings.TrimSpace(b.S("cwd"))
-		if cwd == "" {
-			if ws := strings.TrimSpace(os.Getenv("DROVER_WORKSPACE_ROOT")); ws != "" {
-				cwd = ws
-			} else {
-				cwd, _ = os.Getwd()
-			}
+		requestedCwd := strings.TrimSpace(b.S("cwd"))
+		cwd, cwdNote := resolvePaseoCwd(requestedCwd, paseoWorkspaceRoot())
+		if cwdNote != "" {
+			// Tell the agent where the task was originally meant to run.
+			prompt = prompt + "\n\n（Drover 备注：" + cwdNote + "。）"
 		}
 		args := []string{"run", "--no-wait", "--provider", provider, "--cwd", cwd, "--title", title, "--json"}
 		if m := strings.TrimSpace(b.S("model")); m != "" {
@@ -491,6 +490,8 @@ func (s *Server) paseoRoutes() {
 			"title":      title,
 			"status":     out["status"],
 			"task_id":    taskID,
+			"cwd":        cwd,
+			"cwd_note":   cwdNote,
 			"cli_attach": "paseo attach " + agentID,
 		}, nil
 	})

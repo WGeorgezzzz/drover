@@ -294,7 +294,7 @@ export default function AppShell() {
                     {!paseo.available
                       ? "未检测到 paseo CLI，请先安装 @getpaseo/cli 与 Paseo 桌面端。"
                       : !paseo.running
-                        ? "本机 Paseo daemon 当前未运行，点击下方按钮可在后台无窗口启动并立即接入。"
+                        ? "服务器上的 Paseo daemon 当前未运行，点击下方按钮可在后台启动并立即接入。"
                         : "未检测到 Paseo 桌面端静态前端资源（app-dist）。"}
                   </p>
                   <pre>paseo daemon run</pre>
