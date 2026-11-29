@@ -383,12 +383,15 @@ def collect_from_remote_nas(remote_spec: str, max_dirs: int = 8) -> list[dict]:
         "print(json.dumps(out, ensure_ascii=False))\n"
     )
     import shlex
-    p = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, f"python3 -c {shlex.quote(remote_py)}"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
+    try:
+        p = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, f"python3 -c {shlex.quote(remote_py)}"],
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+    except Exception:
+        return []
     if p.returncode != 0 or not p.stdout.strip():
         return []
     studies: list[dict] = []
@@ -430,7 +433,9 @@ def main() -> None:
                 if not prev or len(st.get("arms") or []) >= len(prev.get("arms") or []):
                     by_id[st["id"]] = st
         for st in collect_from_rsi_db(args.rsi_db):
-            by_id[st["id"]] = st
+            prev = by_id.get(st["id"])
+            if not prev or len(st.get("arms") or []) > len(prev.get("arms") or []):
+                by_id[st["id"]] = st
 
     studies = list(by_id.values())
     total_arms = sum(len(s.get("arms") or []) for s in studies)
@@ -443,7 +448,8 @@ def main() -> None:
     if not studies:
         print("research_sync: 0 studies discovered")
         return
-    post(args, "ablation/sync", {"studies": studies})
+    for i in range(0, len(studies), 5):
+        post(args, "ablation/sync", {"studies": studies[i : i + 5]})
     print(f"research_sync: synced studies={len(studies)}, arms={total_arms}")
 
 
