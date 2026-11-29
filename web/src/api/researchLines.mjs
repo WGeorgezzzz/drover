@@ -392,8 +392,25 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
 
   const allLines = [...defs.values()];
   const generalSessions = [];
+  const runningJobs = Array.isArray(liveData?.running_jobs)
+    ? liveData.running_jobs
+    : [];
 
-  // Assign live AI sessions & GPU jobs
+  // Assign live AI sessions & session-attached GPU jobs
+  const seenGpuByLine = new Map();
+  const addGpuToLine = (lid, job) => {
+    if (!lid || !defs.has(lid) || !job) return;
+    let seen = seenGpuByLine.get(lid);
+    if (!seen) {
+      seen = new Set();
+      seenGpuByLine.set(lid, seen);
+    }
+    const key = job.id || `${job.server}:${job.gpu_indices}:${job.job}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    defs.get(lid).gpuJobs.push(job);
+  };
+
   for (const sess of sessions) {
     const lid = matchSessionToLine(sess, allLines);
     if (lid && defs.has(lid)) {
@@ -402,7 +419,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       if (Array.isArray(sess.gpu_jobs)) {
         for (const j of sess.gpu_jobs) {
           if (j.status === "running" || j.status === "queued") {
-            target.gpuJobs.push(j);
+            addGpuToLine(lid, j);
           }
         }
       }
@@ -411,14 +428,34 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     }
   }
 
+  // Also route top-level live GPU jobs (from WAM cluster scan) directly to their matching project line
+  for (const j of runningJobs) {
+    if (j.status !== "running" && j.status !== "queued") continue;
+    const text = `${j.session || ""} ${j.job || ""}`.trim();
+    if (!text) continue;
+    const lid =
+      matchSessionToLine({ title: text, cwd: j.session || "" }, allLines) ||
+      classifyResearchLine({ id: j.session || "", dataset_task: text }, anchors);
+    addGpuToLine(lid, j);
+  }
+
   // Filter out empty lines when studies exist, compute aggregate metrics, sort newest-first (reverse chronological)
   const activeLines = allLines
-    .filter((l) => studies.length === 0 || l.studies.length > 0 || l.sessions.length > 0)
+    .filter((l) => studies.length === 0 || l.studies.length > 0 || l.sessions.length > 0 || l.gpuJobs.length > 0)
     .map((l) => {
       l.studies.sort((a, b) => studyRecencyKey(b).localeCompare(studyRecencyKey(a)));
       const armsTotal = l.studies.reduce((acc, s) => acc + (Number(s.arms_count) || 0), 0);
       const runningArms = l.studies.reduce((acc, s) => acc + (Number(s.running_arms_count) || 0), 0);
       const runningSessions = l.sessions.filter((s) => s.status === "running").length;
+      const hostCounts = {};
+      for (const j of l.gpuJobs) {
+        const srv = j.server || "GPU";
+        hostCounts[srv] = (hostCounts[srv] || 0) + 1;
+      }
+      const gpuHostSummary = Object.entries(hostCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([h, c]) => `${h} ×${c}`)
+        .join(" · ");
       const latestStudyDate = l.studies.length ? studyRecencyKey(l.studies[0]) : "";
       const latestSessionDate = l.sessions.length
         ? String(l.sessions[0].updated_at || "").slice(0, 16).replace("T", " ")
@@ -432,9 +469,10 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
         armsTotal,
         runningArms,
         runningSessions,
+        gpuHostSummary,
         latestActivity,
         latestStudy: l.studies[0] || null,
-        hasLiveActivity: runningSessions > 0 || runningArms > 0 || l.gpuJobs.length > 0,
+        hasLiveActivity: l.gpuJobs.length > 0 || runningSessions > 0,
         headlineStudy: sotaStudy || null,
       };
     })
@@ -442,7 +480,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       if (a.latestActivity !== b.latestActivity) {
         return b.latestActivity.localeCompare(a.latestActivity);
       }
-      if (a.hasLiveActivity !== b.hasLiveActivity) return a.hasLiveActivity ? -1 : 1;
+      if (a.gpuJobs.length !== b.gpuJobs.length) return b.gpuJobs.length - a.gpuJobs.length;
       return a.order - b.order;
     });
 

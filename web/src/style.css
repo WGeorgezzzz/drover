@@ -2202,95 +2202,259 @@ blockquote {
   gap: 4px;
 }
 
-/* Research Overview + Live AI/GPU + Board/Tasks Cockpit */
+/* Research Overview + 2-Column Split + Right Sticky GPU Rail */
 .researchRoot {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
-.researchRoot .liveStrip {
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  padding: 13px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.liveStripHead {
+.researchCommandBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
 }
 
-.liveStripHead strong {
-  font-size: 13px;
+.researchMetaText {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.researchSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 14px;
+  align-items: start;
+}
+
+.researchMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.researchGpuRail {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 118px);
+  overflow-y: auto;
+}
+
+.railCard {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.railCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.railCardHead strong {
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 
-.liveStripHead small {
+.railEmpty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gpuGroupList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gpuGroupBlock {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  overflow: hidden;
+}
+
+.gpuGroupHead {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.gpuGroupHead:hover {
+  background: var(--hover);
+}
+
+.gpuGroupTitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.gpuGroupTitle strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gpuGroupTitle small {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+
+.gpuGroupRows {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.gpuMiniRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
   font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 110ms ease;
+}
+
+.gpuMiniRow:last-child {
+  border-bottom: 0;
+}
+
+.gpuMiniRow:hover {
+  background: var(--hover);
+}
+
+.gpuMiniHost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.gpuMiniHost span {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.gpuMiniArm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.railFoldHead {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  cursor: pointer;
+}
+
+.railFoldHead strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.railAiList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.railAiRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.railAiRow:hover {
+  background: var(--hover);
+}
+
+.railAiRow.muted {
+  color: var(--secondary);
+  cursor: default;
+}
+
+.railAiRow small {
+  margin-left: auto;
+  font-size: 10.5px;
   color: var(--muted);
 }
 
 .brandIcon {
   color: var(--accent);
   flex-shrink: 0;
-}
-
-.liveGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-  gap: 8px;
-}
-
-.liveChip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 38px;
-  min-width: 0;
-  padding: 0 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
-  transition:
-    border-color 140ms var(--spring),
-    background 140ms var(--spring),
-    box-shadow 140ms var(--spring),
-    transform 120ms var(--spring);
-}
-
-.liveChip:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
-  background: color-mix(in srgb, var(--accent) 2.5%, var(--surface));
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
-  transform: translateY(-0.5px);
-}
-
-.liveChip.gpuRunning {
-  border-color: var(--line-strong);
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, #10b981 5%, var(--surface)) 0%,
-    var(--surface) 42%
-  );
-}
-
-.liveChip.gpuRunning:hover {
-  border-color: color-mix(in srgb, #10b981 42%, var(--line-strong));
 }
 
 .livePulse {
@@ -2302,158 +2466,10 @@ blockquote {
   flex-shrink: 0;
 }
 
-.liveHostPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--text) 4.5%, var(--surface));
-  border: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.liveHostPill em {
-  font-style: normal;
-  font-weight: 500;
-  color: var(--accent);
-}
-
-.liveJobText {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.liveJobText strong {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.liveJobText small {
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex-shrink: 1;
-}
-
-.liveTitleText {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.liveModelTag {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--accent);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.liveTimeTag {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.liveChip .badge {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.generalAiFold {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-
-.foldToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 6px;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.foldToggle:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.foldToggle small {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.generalAiList {
-  margin-top: 8px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-  gap: 6px;
-}
-
-.generalAiRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--canvas);
-  font-size: 11.5px;
-  min-width: 0;
-}
-
-.generalAiRow code {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.generalAiRow small {
-  margin-left: auto;
-  color: var(--muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .researchStudiesWrap {
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 11px;
+  border-radius: 10px;
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
@@ -2473,24 +2489,24 @@ blockquote {
 }
 
 .researchStudiesWrap td {
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
   vertical-align: middle;
 }
 
 .researchOverviewGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 12px;
 }
 
 .researchCard {
   text-align: left;
   border: 1px solid var(--line-strong);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  padding: 14px 16px;
+  padding: 14px 15px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -2503,18 +2519,37 @@ blockquote {
 }
 
 .researchCard:hover {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--line-strong));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
   box-shadow: var(--shadow-card);
   transform: translateY(-1px);
 }
 
-.researchCard.live {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--line-strong));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 3.5%, var(--surface)) 0%,
-    var(--surface) 42%
-  );
+.researchCardGpuBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, #10b981 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, #10b981 22%, var(--line));
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.researchCardGpuBar small {
+  color: var(--secondary);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+@media (max-width: 1160px) {
+  .researchSplit {
+    grid-template-columns: 1fr;
+  }
+  .researchGpuRail {
+    position: static;
+    max-height: none;
+  }
 }
 
 .researchCardHead {

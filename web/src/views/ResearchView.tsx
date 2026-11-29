@@ -221,7 +221,8 @@ export default function ResearchView() {
   const [add, modal] = useState(false);
   const [paseoAction, setPaseoAction] = useState<string>("");
   const [lineDispatch, setLineDispatch] = useState(false);
-  const [showGeneralAI, setShowGeneralAI] = useState(false);
+  const [showAiRail, setShowAiRail] = useState(false);
+  const [collapsedGpuGroups, setCollapsedGpuGroups] = useState<Record<string, boolean>>({});
   const [newRsiOpen, setNewRsiOpen] = useState(false);
 
   const { lines, generalSessions } = buildDynamicResearchLines(
@@ -308,9 +309,68 @@ export default function ResearchView() {
     (sum, st) => sum + (Number(st.arms_count) || 0),
     0,
   );
-  const runningAllCount =
-    runningJobs.length +
-    allLiveSessions.filter((x) => x.status === "running").length;
+  const runningAiCount = allLiveSessions.filter(
+    (x) => x.status === "running",
+  ).length;
+  const liveHostCount = new Set(
+    runningJobs.map((j) => j.server).filter(Boolean),
+  ).size;
+
+  // Group live GPU jobs by project/experiment directory
+  const gpuCountByStudyKey = new Map<string, number>();
+  const gpuGroupsMap = new Map<
+    string,
+    { key: string; label: string; jobs: LiveGPUJob[]; hosts: Record<string, number> }
+  >();
+  for (const j of runningJobs) {
+    const [expName] = splitJobLabel(j.job);
+    const key = (j.session || expName || j.job || "other").trim();
+    const lowKey = key.toLowerCase();
+    gpuCountByStudyKey.set(lowKey, (gpuCountByStudyKey.get(lowKey) || 0) + 1);
+    let grp = gpuGroupsMap.get(key);
+    if (!grp) {
+      grp = { key, label: key, jobs: [], hosts: {} };
+      gpuGroupsMap.set(key, grp);
+    }
+    grp.jobs.push(j);
+    const srv = j.server || "GPU";
+    grp.hosts[srv] = (grp.hosts[srv] || 0) + 1;
+  }
+  const gpuGroups = [...gpuGroupsMap.values()].sort(
+    (a, b) => b.jobs.length - a.jobs.length || a.label.localeCompare(b.label),
+  );
+
+  const studyGpuCount = (st: Row): number => {
+    const dt = String(st.dataset_task || "").toLowerCase();
+    const sid = String(st.id || "").toLowerCase().replace(/^rsi-/, "");
+    return gpuCountByStudyKey.get(dt) || gpuCountByStudyKey.get(sid) || 0;
+  };
+
+  const jumpToJob = (j: LiveGPUJob) => {
+    const [expName] = splitJobLabel(j.job);
+    const key = (j.session || expName || "").toLowerCase();
+    const targetStudy = allStudies.find(
+      (st) =>
+        key &&
+        (String(st.dataset_task || "").toLowerCase() === key ||
+          String(st.id || "").toLowerCase() === `rsi-${key}`),
+    );
+    if (targetStudy) {
+      const lid = classifyResearchLine(targetStudy, liveData?.anchors || []);
+      setActiveLineId(lid);
+      select(targetStudy.id);
+      arm("");
+      return;
+    }
+    const hit = lines.find((l) =>
+      l.gpuJobs.some((g: LiveGPUJob) => g.id === j.id),
+    );
+    if (hit) {
+      setActiveLineId(hit.id);
+      select("");
+      arm("");
+    }
+  };
 
   const lineById = new Map(lines.map((l) => [l.id, l]));
   const recentStudies = [...allStudies]
@@ -339,642 +399,673 @@ export default function ResearchView() {
 
   return (
     <div className="researchRoot">
-      {/* Top Live AI + GPU Telemetry Strip (always visible in Overview) */}
-      <section className="liveStrip">
-        <div className="liveStripHead">
-          <div className="inline">
-            <Sparkles size={14} className="brandIcon" />
-            <strong>实时进行中（AI 会话与 GPU 作业）</strong>
-            <Badge tone={runningAllCount > 0 ? "blue" : ""}>
-              {runningJobs.length} GPU 在跑 ·{" "}
-              {allLiveSessions.filter((x) => x.status === "running").length} AI
-              运行中
-            </Badge>
-            <small>
-              共聚合 {allLiveSessions.length} 个近 24h 活跃会话（Paseo /
-              Codex / Claude / AGY）
-            </small>
-          </div>
-          <div className="actions" style={{ margin: 0 }}>
-            <Button className="primary" onClick={() => setNewRsiOpen(true)}>
-              <Sparkles size={13} />
-              对话开启自动科研
+      {/* Slim Top Command Bar (never blocks main content) */}
+      <div className="researchCommandBar">
+        <div className="inline">
+          {!currentLine ? (
+            <Tabs
+              values={{
+                recent: `最新实验 · 倒序 (${allStudies.length})`,
+                lines: `项目线总览 (${lines.length})`,
+              }}
+              value={overviewMode}
+              onChange={(v) => setOverviewMode(v as "recent" | "lines")}
+            />
+          ) : (
+            <Button
+              className="ghost"
+              onClick={() => {
+                setActiveLineId(null);
+                setSrcFilter("");
+                setQ("");
+                select("");
+                arm("");
+              }}
+            >
+              <ArrowLeft size={14} />
+              返回总览
             </Button>
-            <CollectButton name="research" label="刷新增量并整理消融" />
-            <CollectButton name="intact" label="同步飞书消融表" />
-          </div>
+          )}
+          <span className="researchMetaText">
+            {totalArmsAll} 条记录 · {runningJobs.length} GPU 进程（{liveHostCount} 台机）
+          </span>
         </div>
 
-        <div className="liveGrid">
-          {runningJobs.map((j) => {
-            const [expName, armTag] = splitJobLabel(j.job);
-            const gpuTag =
-              j.gpu_indices && j.gpu_indices !== "?"
-                ? `GPU${j.gpu_indices}`
-                : "GPU";
-            return (
-              <button
-                key={j.id}
-                type="button"
-                className="liveChip gpuRunning"
-                title={`${j.server} ${gpuTag} · ${j.job}`}
-                onClick={() => {
-                  const targetStudy = allStudies.find(
-                    (st) =>
-                      j.session &&
-                      (String(st.dataset_task || "").toLowerCase() ===
-                        j.session.toLowerCase() ||
-                        String(st.id || "").includes(j.session.toLowerCase())),
-                  );
-                  if (targetStudy) {
+        <div className="actions" style={{ margin: 0 }}>
+          {!currentLine && (
+            <label className="search">
+              <Search size={13} />
+              <input
+                placeholder="搜索实验名 / 项目线 / 方案"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </label>
+          )}
+          <Button className="primary" onClick={() => setNewRsiOpen(true)}>
+            <Sparkles size={13} />
+            对话开启自动科研
+          </Button>
+          <CollectButton name="research" label="刷新增量并整理消融" />
+          <CollectButton name="intact" label="同步飞书消融表" />
+        </div>
+      </div>
+
+      {/* 2-Column Split: Left = Important Research Content | Right = Dedicated Live GPU Rail */}
+      <div className="researchSplit">
+        <div className="researchMain">
+          {/* LEVEL 1: OVERVIEW (最新实验时间轴 / 项目线总览) */}
+          {!currentLine ? (
+            overviewMode === "recent" ? (
+              <div className="researchStudiesWrap">
+                <DataTable
+                  heads={[
+                    "最新时间",
+                    "子课题 / 实验名",
+                    "所属主线",
+                    "GPU 进程",
+                    "最优 / 运行方案",
+                    "核心指标",
+                    "记录数",
+                    "最新关键结论",
+                  ]}
+                  colClasses={[
+                    "nowrap",
+                    "",
+                    "nowrap",
+                    "nowrap",
+                    "",
+                    "numCol",
+                    "numCol",
+                    "",
+                  ]}
+                  data={recentStudies}
+                  choose={(row) => {
                     const lid = classifyResearchLine(
-                      targetStudy,
+                      row,
                       liveData?.anchors || [],
                     );
                     setActiveLineId(lid);
-                    select(targetStudy.id);
+                    setSrcFilter("");
+                    setQ("");
+                    select(row.id);
                     arm("");
-                    return;
-                  }
-                  const hit = lines.find((l) =>
-                    l.gpuJobs.some((g: LiveGPUJob) => g.id === j.id),
-                  );
-                  if (hit) {
-                    setActiveLineId(hit.id);
-                    select("");
-                    arm("");
-                  }
-                }}
-              >
-                <span className="livePulse" />
-                <span className="liveHostPill">
-                  <Cpu size={11} />
-                  {j.server}
-                  <em>{gpuTag}</em>
-                </span>
-                <span className="liveJobText">
-                  <strong>{armTag || expName}</strong>
-                  {armTag && <small>{expName}</small>}
-                </span>
-                <Badge tone="green">
-                  {j.status === "running" ? "运行中" : "排队"}
-                </Badge>
-              </button>
-            );
-          })}
-          {runningResearchSessions.slice(0, 6).map((sess) => {
-            const ml = modelLabel(sess);
-            const title = cleanSessionTitle(sess.title);
-            return (
-              <button
-                key={sess.id}
-                type="button"
-                className={"liveChip aiSession " + sess.status}
-                title={title}
-                onClick={() => {
-                  setActiveLineId(sess.lineId);
-                  select("");
-                  arm("");
-                }}
-              >
-                <StatusDot
-                  status={sess.status === "running" ? "online" : "idle"}
+                  }}
+                  render={(row) => {
+                    const rec = studyRecencyKey(row);
+                    const lid = classifyResearchLine(
+                      row,
+                      liveData?.anchors || [],
+                    );
+                    const ln = lineById.get(lid);
+                    const gpus = studyGpuCount(row);
+                    const isRunning =
+                      gpus > 0 ||
+                      Number(row.running_arms_count) > 0 ||
+                      row.sota_score === "运行中";
+                    const [sotaMain, sotaSub] = splitParen(row.sota_score || "");
+                    const [deltaMain] = splitParen(row.delta_text || "");
+                    return [
+                      <div className="inline">
+                        {gpus > 0 && <span className="livePulse" />}
+                        <code className="nowrap">{rec || "—"}</code>
+                      </div>,
+                      <>
+                        <strong className="clamp1" title={row.dataset_task}>
+                          {row.dataset_task}
+                        </strong>
+                        <small className="clamp1" title={row.eval_protocol}>
+                          {row.eval_protocol}
+                        </small>
+                      </>,
+                      <Badge>{ln?.domain || lid}</Badge>,
+                      gpus > 0 ? (
+                        <Badge tone="green">{gpus} GPU</Badge>
+                      ) : isRunning ? (
+                        <Badge tone="amber">进行中</Badge>
+                      ) : (
+                        <span className="mutedText">—</span>
+                      ),
+                      <span className="clamp2" title={row.sota_arm}>
+                        {row.sota_arm || "—"}
+                      </span>,
+                      <div className="metricStack">
+                        {sotaMain === "运行中" ? (
+                          <Badge tone="green">运行中</Badge>
+                        ) : (
+                          <code className="nowrap" title={row.sota_score}>
+                            {sotaMain || "—"}
+                          </code>
+                        )}
+                        {deltaMain ? (
+                          <Badge tone="green">{deltaMain}</Badge>
+                        ) : sotaSub ? (
+                          <small className="clamp1">{sotaSub}</small>
+                        ) : null}
+                      </div>,
+                      <code className="nowrap">
+                        {row.arms_count}
+                        {Number(row.running_arms_count) > 0
+                          ? ` / ${row.running_arms_count}↑`
+                          : ""}
+                      </code>,
+                      <span className="clamp2" title={row.takeaways}>
+                        {row.takeaways}
+                      </span>,
+                    ];
+                  }}
                 />
-                <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
-                {ml && <code className="liveModelTag">{ml}</code>}
-                <span className="liveTitleText">{title}</span>
-                <small className="liveTimeTag">
-                  {formatShortTime(sess.updated_at)}
-                </small>
-              </button>
-            );
-          })}
-          {runningJobs.length === 0 && runningResearchSessions.length === 0 && (
-            <small className="mutedText">
-              当前无正在运行的 GPU 作业或活跃科研 AI 会话
-            </small>
-          )}
-        </div>
-
-        {generalSessions.length > 0 && (
-          <div className="generalAiFold">
-            <button
-              type="button"
-              className="foldToggle"
-              onClick={() => setShowGeneralAI((v) => !v)}
-            >
-              {showGeneralAI ? (
-                <ChevronDown size={13} />
-              ) : (
-                <ChevronRight size={13} />
-              )}
-              <Bot size={13} />
-              <span>通用 / 工程会话（{generalSessions.length}）</span>
-              <small>未命中科研项目线的本机 Paseo / Codex / Claude / AGY 会话</small>
-            </button>
-            {showGeneralAI && (
-              <div className="generalAiList">
-                {generalSessions.slice(0, 12).map((sess: LiveAISession) => {
-                  const ml = modelLabel(sess);
-                  const title = cleanSessionTitle(sess.title);
+              </div>
+            ) : (
+              <div className="researchOverviewGrid">
+                {filteredOverviewLines.map((line) => {
+                  const hs = line.headlineStudy;
+                  const ls = line.latestStudy;
+                  const showLatestSeparately = ls && hs && ls.id !== hs.id;
+                  const [sotaMain] = splitParen(hs?.sota_score || "");
                   return (
-                    <div className="generalAiRow" key={sess.id}>
+                    <button
+                      key={line.id}
+                      type="button"
+                      className="researchCard"
+                      onClick={() => {
+                        setActiveLineId(line.id);
+                        setSrcFilter("");
+                        setQ("");
+                        select("");
+                        arm("");
+                      }}
+                    >
+                      <div className="researchCardHead">
+                        <Badge>{line.domain}</Badge>
+                        <div className="inline">
+                          {line.gpuJobs.length > 0 && (
+                            <Badge tone="green" title={line.gpuHostSummary}>
+                              {line.gpuJobs.length} GPU 在跑
+                            </Badge>
+                          )}
+                          {line.runningSessions > 0 && (
+                            <Badge tone="blue">
+                              {line.runningSessions} AI
+                            </Badge>
+                          )}
+                          {line.latestActivity && (
+                            <small className="monoStat">
+                              {line.latestActivity}
+                            </small>
+                          )}
+                        </div>
+                      </div>
+
+                      <h3>{line.title}</h3>
+                      <p className="researchCardSub clamp1">{line.subtitle}</p>
+
+                      {line.gpuJobs.length > 0 && (
+                        <div className="researchCardGpuBar">
+                          <span className="livePulse" />
+                          <Cpu size={12} />
+                          <strong className="nowrap">
+                            {line.gpuJobs.length} GPU 进程
+                          </strong>
+                          <small className="clamp1">{line.gpuHostSummary}</small>
+                        </div>
+                      )}
+
+                      {showLatestSeparately && (
+                        <div className="researchCardSota">
+                          <div>
+                            <small>
+                              最新启动 · {studyRecencyKey(ls)}
+                            </small>
+                            <strong className="clamp1" title={ls.dataset_task}>
+                              {ls.dataset_task}
+                            </strong>
+                            <span className="clamp1" title={ls.takeaways}>
+                              {ls.sota_arm} · {ls.arms_count} 组
+                            </span>
+                          </div>
+                          <div className="sotaScoreBox">
+                            <Badge
+                              tone={
+                                Number(ls.running_arms_count) > 0 ||
+                                ls.sota_score === "运行中"
+                                  ? "green"
+                                  : "blue"
+                              }
+                            >
+                              {ls.sota_score || "最新"}
+                            </Badge>
+                          </div>
+                        </div>
+                      )}
+
+                      {hs && (
+                        <div className="researchCardSota">
+                          <div>
+                            <small>
+                              代表基准 / 最优方案 · {studyRecencyKey(hs)}
+                            </small>
+                            <strong className="clamp1" title={hs.dataset_task}>
+                              {hs.dataset_task}
+                            </strong>
+                            <span className="clamp1" title={hs.sota_arm}>
+                              {hs.sota_arm}
+                            </span>
+                          </div>
+                          {sotaMain && (
+                            <div className="sotaScoreBox">
+                              <code>{sotaMain}</code>
+                              {hs.delta_text && (
+                                <Badge tone="green">
+                                  {splitParen(hs.delta_text)[0]}
+                                </Badge>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="researchCardFoot">
+                        <span className="monoStat">
+                          {line.studies.length} 子课题 · {line.armsTotal} 实验/节点
+                        </span>
+                        <small>进入分线 →</small>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            /* LEVEL 2: PROJECT LINE DRILL-DOWN (分线详情页) */
+            <div className="researchDetail">
+              <div className="researchLineBanner">
+                <div>
+                  <div className="inline">
+                    <Badge>{currentLine.domain}</Badge>
+                    <h2>{currentLine.title}</h2>
+                    {currentLine.gpuJobs.length > 0 && (
+                      <Badge tone="green">
+                        {currentLine.gpuJobs.length} GPU 在跑 ·{" "}
+                        {currentLine.gpuHostSummary}
+                      </Badge>
+                    )}
+                  </div>
+                  <small>
+                    {currentLine.subtitle} · {currentLine.studies.length} 个子课题 ·{" "}
+                    {currentLine.armsTotal} 条实验记录
+                  </small>
+                </div>
+                <div className="actions" style={{ margin: 0 }}>
+                  <Button
+                    className="primary"
+                    onClick={() => setLineDispatch(true)}
+                  >
+                    派发到 Paseo
+                  </Button>
+                </div>
+              </div>
+
+              {currentLine.sessions.length > 0 && (
+                <div className="lineAiStrip">
+                  <strong className="nowrap">本线活跃 AI：</strong>
+                  {currentLine.sessions.map((sess: LiveAISession) => (
+                    <span className="lineAiPill" key={sess.id}>
                       <StatusDot
                         status={sess.status === "running" ? "online" : "idle"}
                       />
-                      <Badge>{sourceLabel(sess.source)}</Badge>
-                      {ml && <code className="nowrap">{ml}</code>}
-                      <span className="clamp1" title={title}>
-                        {title}
+                      <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
+                      <span className="clamp1">
+                        {cleanSessionTitle(sess.title)}
                       </span>
-                      <small className="nowrap">
-                        {sess.detail || formatShortTime(sess.updated_at)}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <FilterBar>
+                <Tabs
+                  values={{
+                    "": `全部 (${scopedStudies.length})`,
+                    intact: "INTACT 消融表",
+                    rsi: "本地消融与自动科研",
+                  }}
+                  value={srcFilter}
+                  onChange={(v) => {
+                    setSrcFilter(v);
+                    arm("");
+                  }}
+                />
+                <label className="search">
+                  <Search size={13} />
+                  <input
+                    placeholder="搜索本线子课题 / 方案 / 负责人"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                  />
+                </label>
+                <span className="kbdHint">
+                  <kbd>j</kbd>/<kbd>k</kbd> 切换子课题
+                </span>
+              </FilterBar>
+
+              <div className="researchStudiesWrap">
+                <DataTable
+                  heads={[
+                    "子课题 / 评测协议",
+                    "GPU",
+                    "当前最优 / 最新节点",
+                    "核心指标 / 基线",
+                    "净提升 / 规模",
+                    "记录数",
+                    "最新关键结论",
+                  ]}
+                  colClasses={[
+                    "",
+                    "nowrap",
+                    "",
+                    "numCol",
+                    "numCol",
+                    "numCol",
+                    "",
+                  ]}
+                  data={filteredStudies}
+                  active={study?.id}
+                  choose={(row) => {
+                    select(row.id);
+                    arm("");
+                  }}
+                  render={(row) => {
+                    const gpus = studyGpuCount(row);
+                    const [sotaMain, sotaSub] = splitParen(row.sota_score || "");
+                    const [deltaMain, deltaSub] = splitParen(
+                      row.delta_text || "",
+                    );
+                    return [
+                      <>
+                        <strong className="clamp1" title={row.dataset_task}>
+                          {row.dataset_task}
+                        </strong>
+                        <small className="clamp1" title={row.eval_protocol}>
+                          {row.latest_run_date
+                            ? `${row.latest_run_date} · `
+                            : ""}
+                          {row.eval_protocol}
+                        </small>
+                      </>,
+                      gpus > 0 ? (
+                        <Badge tone="green">{gpus} GPU</Badge>
+                      ) : (
+                        <span className="mutedText">—</span>
+                      ),
+                      <span className="clamp2" title={row.sota_arm}>
+                        {row.sota_arm}
+                      </span>,
+                      <div className="metricStack">
+                        <code className="nowrap" title={row.sota_score}>
+                          {sotaMain}
+                        </code>
+                        <small
+                          className="clamp1"
+                          title={`${row.baseline_arm || ""} ${row.baseline_score || ""}`}
+                        >
+                          {sotaSub || row.baseline_score || row.baseline_arm}
+                        </small>
+                      </div>,
+                      <div className="metricStack">
+                        <Badge tone="green">{deltaMain}</Badge>
+                        {deltaSub && <small>{deltaSub}</small>}
+                      </div>,
+                      <code className="nowrap">
+                        {row.arms_count}
+                        {Number(row.running_arms_count) > 0
+                          ? ` / ${row.running_arms_count}↑`
+                          : ""}
+                      </code>,
+                      <span className="clamp2" title={row.takeaways}>
+                        {row.takeaways}
+                      </span>,
+                    ];
+                  }}
+                />
+              </div>
+
+              {study && (
+                <>
+                  <div className="subhead">
+                    <div>
+                      <h2>同口径消融 / 实验明细</h2>
+                      <small>
+                        {study.dataset_task} · {study.eval_protocol}
                       </small>
+                    </div>
+                    <Button onClick={() => modal(true)}>＋ 记录消融变体</Button>
+                  </div>
+                  <div className="researchStudiesWrap">
+                    <DataTable
+                      heads={[
+                        "方案 / 节点",
+                        "唯一改动点 / 摘要",
+                        "核心指标",
+                        "辅助指标",
+                        "相对基线 Δ",
+                        "Seed 进度",
+                        "状态",
+                        "主机与来源",
+                      ]}
+                      colClasses={[
+                        "",
+                        "",
+                        "numCol",
+                        "",
+                        "numCol",
+                        "numCol",
+                        "nowrap",
+                        "",
+                      ]}
+                      data={arms}
+                      active={id}
+                      choose={(row) => arm(row.id)}
+                      render={(row) => [
+                        <strong>{row.arm_name}</strong>,
+                        <>
+                          <span className="clamp2" title={row.single_change}>
+                            {row.single_change}
+                          </span>
+                          {row.confound_warning && (
+                            <small className="warn">
+                              {row.confound_warning}
+                            </small>
+                          )}
+                        </>,
+                        <code className="nowrap">{row.primary_metric}</code>,
+                        <SplitBars raw={row.aux_metric || ""} />,
+                        <Badge
+                          tone={
+                            row.delta_vs_baseline.startsWith("+")
+                              ? "green"
+                              : row.delta_vs_baseline.startsWith("-")
+                                ? "red"
+                                : ""
+                          }
+                        >
+                          {row.delta_vs_baseline}
+                        </Badge>,
+                        <code className="seeds nowrap">
+                          {seedProgress(row.seeds_done, row.seeds_total)}
+                          <small>
+                            {row.seeds_done}/{row.seeds_total}
+                          </small>
+                        </code>,
+                        <StatusBadge status={row.status} />,
+                        <>
+                          <code className="nowrap">{row.host_id}</code>
+                          <small className="clamp1" title={row.data_source}>
+                            {row.data_source}
+                          </small>
+                        </>,
+                      ]}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right Sticky Sidebar: Dedicated Live GPU Running Column */}
+        <aside className="researchGpuRail">
+          <section className="railCard">
+            <header className="railCardHead">
+              <div className="inline">
+                <span className="livePulse" />
+                <strong>GPU 在运行</strong>
+              </div>
+              <Badge tone={runningJobs.length > 0 ? "green" : ""}>
+                {runningJobs.length} 进程 · {liveHostCount} 台机
+              </Badge>
+            </header>
+
+            {gpuGroups.length === 0 ? (
+              <p className="railEmpty">当前无正在运行的 GPU 实验进程</p>
+            ) : (
+              <div className="gpuGroupList">
+                {gpuGroups.map((grp) => {
+                  const isCollapsed = Boolean(collapsedGpuGroups[grp.key]);
+                  const hostSummary = Object.entries(grp.hosts)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([h, c]) => `${h}×${c}`)
+                    .join(" · ");
+                  return (
+                    <div className="gpuGroupBlock" key={grp.key}>
+                      <button
+                        type="button"
+                        className="gpuGroupHead"
+                        onClick={() =>
+                          setCollapsedGpuGroups((prev) => ({
+                            ...prev,
+                            [grp.key]: !prev[grp.key],
+                          }))
+                        }
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight size={13} />
+                        ) : (
+                          <ChevronDown size={13} />
+                        )}
+                        <div className="gpuGroupTitle">
+                          <strong className="clamp1" title={grp.label}>
+                            {grp.label}
+                          </strong>
+                          <small className="clamp1">{hostSummary}</small>
+                        </div>
+                        <Badge tone="green">{grp.jobs.length} GPU</Badge>
+                      </button>
+
+                      {!isCollapsed && (
+                        <div className="gpuGroupRows">
+                          {grp.jobs.map((j) => {
+                            const [, armTag] = splitJobLabel(j.job);
+                            const gpuTag =
+                              j.gpu_indices && j.gpu_indices !== "?"
+                                ? `G${j.gpu_indices}`
+                                : "GPU";
+                            return (
+                              <button
+                                key={j.id}
+                                type="button"
+                                className="gpuMiniRow"
+                                title={`${j.server} ${gpuTag} · ${j.job}`}
+                                onClick={() => jumpToJob(j)}
+                              >
+                                <code className="gpuMiniHost">
+                                  {j.server}
+                                  <span>{gpuTag}</span>
+                                </code>
+                                <span className="gpuMiniArm">
+                                  {armTag || grp.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
 
-      {/* LEVEL 1: OVERVIEW (最新实验时间轴 / 项目线总览) */}
-      {!currentLine ? (
-        <>
-          <FilterBar>
-            <Tabs
-              values={{
-                recent: `最新实验 · 时间倒序 (${allStudies.length})`,
-                lines: `按项目线总览 (${lines.length})`,
-              }}
-              value={overviewMode}
-              onChange={(v) => setOverviewMode(v as "recent" | "lines")}
-            />
-            <small className="mutedText">
-              共 {allStudies.length} 个子课题 · {totalArmsAll} 条消融与实验记录
-            </small>
-            <label className="search" style={{ marginLeft: "auto" }}>
-              <Search size={13} />
-              <input
-                placeholder="搜索实验名 / 项目线 / 方案 / 结论"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </label>
-          </FilterBar>
+          <section className="railCard">
+            <button
+              type="button"
+              className="railFoldHead"
+              onClick={() => setShowAiRail((v) => !v)}
+            >
+              <div className="inline">
+                {showAiRail ? (
+                  <ChevronDown size={13} />
+                ) : (
+                  <ChevronRight size={13} />
+                )}
+                <Bot size={13} />
+                <strong>AI 会话</strong>
+              </div>
+              <Badge tone={runningAiCount > 0 ? "blue" : ""}>
+                {runningAiCount} 活跃 / {allLiveSessions.length}
+              </Badge>
+            </button>
 
-          {overviewMode === "recent" ? (
-            <div className="researchStudiesWrap">
-              <DataTable
-                heads={[
-                  "最新时间",
-                  "子课题 / 实验名",
-                  "所属主线",
-                  "最优 / 运行方案",
-                  "核心指标 / 状态",
-                  "记录数",
-                  "最新关键结论",
-                ]}
-                colClasses={[
-                  "nowrap",
-                  "",
-                  "nowrap",
-                  "",
-                  "numCol",
-                  "numCol",
-                  "",
-                ]}
-                data={recentStudies}
-                choose={(row) => {
-                  const lid = classifyResearchLine(
-                    row,
-                    liveData?.anchors || [],
-                  );
-                  setActiveLineId(lid);
-                  setSrcFilter("");
-                  setQ("");
-                  select(row.id);
-                  arm("");
-                }}
-                render={(row) => {
-                  const rec = studyRecencyKey(row);
-                  const lid = classifyResearchLine(
-                    row,
-                    liveData?.anchors || [],
-                  );
-                  const ln = lineById.get(lid);
-                  const isRunning =
-                    Number(row.running_arms_count) > 0 ||
-                    row.sota_score === "运行中";
-                  const [sotaMain, sotaSub] = splitParen(row.sota_score || "");
-                  const [deltaMain] = splitParen(row.delta_text || "");
-                  return [
-                    <div className="inline">
-                      {isRunning && <StatusDot status="online" />}
-                      <code className="nowrap">{rec || "—"}</code>
-                    </div>,
-                    <>
-                      <strong className="clamp1" title={row.dataset_task}>
-                        {row.dataset_task}
-                      </strong>
-                      <small className="clamp1" title={row.eval_protocol}>
-                        {row.eval_protocol}
-                      </small>
-                    </>,
-                    <Badge tone={isRunning ? "blue" : ""}>
-                      {ln?.domain || lid}
-                    </Badge>,
-                    <span className="clamp2" title={row.sota_arm}>
-                      {row.sota_arm || "—"}
-                    </span>,
-                    <div className="metricStack">
-                      {isRunning && sotaMain === "运行中" ? (
-                        <Badge tone="green">运行中</Badge>
-                      ) : (
-                        <code className="nowrap" title={row.sota_score}>
-                          {sotaMain || "—"}
-                        </code>
-                      )}
-                      {deltaMain ? (
-                        <Badge tone="green">{deltaMain}</Badge>
-                      ) : sotaSub ? (
-                        <small className="clamp1">{sotaSub}</small>
-                      ) : null}
-                    </div>,
-                    <code className="nowrap">
-                      {row.arms_count}
-                      {Number(row.running_arms_count) > 0
-                        ? ` / ${row.running_arms_count}↑`
-                        : ""}
-                    </code>,
-                    <span className="clamp2" title={row.takeaways}>
-                      {row.takeaways}
-                    </span>,
-                  ];
-                }}
-              />
-            </div>
-          ) : (
-            <div className="researchOverviewGrid">
-              {filteredOverviewLines.map((line) => {
-                const hs = line.headlineStudy;
-                const ls = line.latestStudy;
-                const showLatestSeparately =
-                  ls && hs && ls.id !== hs.id;
-                const [sotaMain] = splitParen(hs?.sota_score || "");
-                const aiModels = [
-                  ...new Set(
-                    line.sessions
-                      .map((x: LiveAISession) => modelLabel(x))
-                      .filter(Boolean),
-                  ),
-                ].slice(0, 2);
-                return (
+            {showAiRail && (
+              <div className="railAiList">
+                {runningResearchSessions.slice(0, 6).map((sess) => (
                   <button
-                    key={line.id}
+                    key={sess.id}
                     type="button"
-                    className={
-                      "researchCard" + (line.hasLiveActivity ? " live" : "")
-                    }
+                    className="railAiRow"
+                    title={cleanSessionTitle(sess.title)}
                     onClick={() => {
-                      setActiveLineId(line.id);
-                      setSrcFilter("");
-                      setQ("");
+                      setActiveLineId(sess.lineId);
                       select("");
                       arm("");
                     }}
                   >
-                    <div className="researchCardHead">
-                      <Badge tone={line.hasLiveActivity ? "blue" : ""}>
-                        {line.domain}
-                      </Badge>
-                      <div className="inline">
-                        {line.latestActivity && (
-                          <small className="monoStat">
-                            {line.latestActivity}
-                          </small>
-                        )}
-                        {line.gpuJobs.length > 0 && (
-                          <Badge tone="green">
-                            GPU 在跑 · {line.gpuJobs[0].server}
-                          </Badge>
-                        )}
-                        {line.runningSessions > 0 && (
-                          <Badge tone="blue">
-                            {line.runningSessions} AI 运行中
-                          </Badge>
-                        )}
-                        {!line.hasLiveActivity && line.runningArms > 0 && (
-                          <Badge tone="amber">
-                            {line.runningArms} 组进行中
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-
-                    <h3>{line.title}</h3>
-                    <p className="researchCardSub clamp1">{line.subtitle}</p>
-
-                    {showLatestSeparately && (
-                      <div className="researchCardSota">
-                        <div>
-                          <small>
-                            最新启动 · {studyRecencyKey(ls)}
-                          </small>
-                          <strong className="clamp1" title={ls.dataset_task}>
-                            {ls.dataset_task}
-                          </strong>
-                          <span className="clamp1" title={ls.takeaways}>
-                            {ls.sota_arm} · {ls.arms_count} 组
-                          </span>
-                        </div>
-                        <div className="sotaScoreBox">
-                          <Badge
-                            tone={
-                              Number(ls.running_arms_count) > 0 ||
-                              ls.sota_score === "运行中"
-                                ? "green"
-                                : "blue"
-                            }
-                          >
-                            {ls.sota_score || "最新"}
-                          </Badge>
-                        </div>
-                      </div>
-                    )}
-
-                    {hs && (
-                      <div className="researchCardSota">
-                        <div>
-                          <small>
-                            代表基准 / 最优方案 · {studyRecencyKey(hs)}
-                          </small>
-                          <strong className="clamp1" title={hs.dataset_task}>
-                            {hs.dataset_task}
-                          </strong>
-                          <span className="clamp1" title={hs.sota_arm}>
-                            {hs.sota_arm}
-                          </span>
-                        </div>
-                        {sotaMain && (
-                          <div className="sotaScoreBox">
-                            <code>{sotaMain}</code>
-                            {hs.delta_text && (
-                              <Badge tone="green">
-                                {splitParen(hs.delta_text)[0]}
-                              </Badge>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="researchCardFoot">
-                      <span className="monoStat">
-                        {line.studies.length} 子课题 · {line.armsTotal} 实验/节点
-                      </span>
-                      {aiModels.length > 0 ? (
-                        <span className="aiTagList">
-                          <Bot size={12} />
-                          {aiModels.join(" / ")}
-                        </span>
-                      ) : (
-                        <small>点击进入分线详情 →</small>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </>
-      ) : (
-        /* LEVEL 2: PROJECT LINE DRILL-DOWN (分线详情页) */
-        <div className="researchDetail">
-          <div className="researchLineBanner">
-            <div>
-              <div className="inline">
-                <Button
-                  className="ghost"
-                  onClick={() => {
-                    setActiveLineId(null);
-                    setSrcFilter("");
-                    setQ("");
-                    select("");
-                    arm("");
-                  }}
-                >
-                  <ArrowLeft size={14} />
-                  总览大盘
-                </Button>
-                <Badge tone="blue">{currentLine.domain}</Badge>
-                <h2>{currentLine.title}</h2>
-              </div>
-              <small>
-                {currentLine.subtitle} · {currentLine.studies.length} 个子课题 ·{" "}
-                {currentLine.armsTotal} 条实验记录
-              </small>
-            </div>
-            <div className="actions" style={{ margin: 0 }}>
-              <Button
-                className="primary"
-                onClick={() => setLineDispatch(true)}
-              >
-                派发到 Paseo
-              </Button>
-            </div>
-          </div>
-
-          {currentLine.sessions.length > 0 && (
-            <div className="lineAiStrip">
-              <strong className="nowrap">本线活跃 AI 与 GPU：</strong>
-              {currentLine.sessions.map((sess: LiveAISession) => (
-                <span className="lineAiPill" key={sess.id}>
-                  <StatusDot
-                    status={sess.status === "running" ? "online" : "idle"}
-                  />
-                  <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
-                  <code>{modelLabel(sess)}</code>
-                  <span className="clamp1">{sess.title}</span>
-                  {Array.isArray(sess.gpu_jobs) &&
-                    sess.gpu_jobs
-                      .filter((j) => j.status === "running")
-                      .map((j) => (
-                        <Badge key={j.id} tone="green">
-                          {j.server} GPU{j.gpu_indices} · {j.job}
-                        </Badge>
-                      ))}
-                </span>
-              ))}
-            </div>
-          )}
-
-          <FilterBar>
-            <Tabs
-              values={{
-                "": `全部 (${scopedStudies.length})`,
-                intact: "INTACT 消融表",
-                rsi: "本地消融与自动科研",
-              }}
-              value={srcFilter}
-              onChange={(v) => {
-                setSrcFilter(v);
-                arm("");
-              }}
-            />
-            <label className="search">
-              <Search size={13} />
-              <input
-                placeholder="搜索本线子课题 / 方案 / 负责人"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </label>
-            <span className="kbdHint">
-              <kbd>j</kbd>/<kbd>k</kbd> 切换子课题
-            </span>
-          </FilterBar>
-
-          <div className="researchStudiesWrap">
-            <DataTable
-              heads={[
-                "子课题 / 评测协议",
-                "当前最优 / 最新节点",
-                "核心指标 / 基线",
-                "净提升 / 规模",
-                "记录数",
-                "最新关键结论",
-              ]}
-              colClasses={["", "", "numCol", "numCol", "numCol", ""]}
-              data={filteredStudies}
-              active={study?.id}
-              choose={(row) => {
-                select(row.id);
-                arm("");
-              }}
-              render={(row) => {
-                const [sotaMain, sotaSub] = splitParen(row.sota_score || "");
-                const [deltaMain, deltaSub] = splitParen(row.delta_text || "");
-                return [
-                  <>
-                    <strong className="clamp1" title={row.dataset_task}>
-                      {row.dataset_task}
-                    </strong>
-                    <small className="clamp1" title={row.eval_protocol}>
-                      {row.latest_run_date ? `${row.latest_run_date} · ` : ""}
-                      {row.eval_protocol}
-                    </small>
-                  </>,
-                  <span className="clamp2" title={row.sota_arm}>
-                    {row.sota_arm}
-                  </span>,
-                  <div className="metricStack">
-                    <code className="nowrap" title={row.sota_score}>
-                      {sotaMain}
-                    </code>
-                    <small
-                      className="clamp1"
-                      title={`${row.baseline_arm || ""} ${row.baseline_score || ""}`}
-                    >
-                      {sotaSub || row.baseline_score || row.baseline_arm}
-                    </small>
-                  </div>,
-                  <div className="metricStack">
-                    <Badge tone="green">{deltaMain}</Badge>
-                    {deltaSub && <small>{deltaSub}</small>}
-                  </div>,
-                  <code className="nowrap">
-                    {row.arms_count}
-                    {Number(row.running_arms_count) > 0
-                      ? ` / ${row.running_arms_count}↑`
-                      : ""}
-                  </code>,
-                  <span className="clamp2" title={row.takeaways}>
-                    {row.takeaways}
-                  </span>,
-                ];
-              }}
-            />
-          </div>
-
-          {study && (
-            <>
-              <div className="subhead">
-                <div>
-                  <h2>同口径消融 / 实验明细</h2>
-                  <small>
-                    {study.dataset_task} · {study.eval_protocol}
-                  </small>
-                </div>
-                <Button onClick={() => modal(true)}>＋ 记录消融变体</Button>
-              </div>
-              <DataTable
-                heads={[
-                  "方案 / 节点",
-                  "唯一改动点 / 摘要",
-                  "核心指标",
-                  "辅助指标",
-                  "相对基线 Δ",
-                  "Seed 进度",
-                  "状态",
-                  "主机与来源",
-                ]}
-                colClasses={[
-                  "",
-                  "",
-                  "numCol",
-                  "",
-                  "numCol",
-                  "numCol",
-                  "nowrap",
-                  "",
-                ]}
-                data={arms}
-                active={id}
-                choose={(row) => arm(row.id)}
-                render={(row) => [
-                  <strong>{row.arm_name}</strong>,
-                  <>
-                    <span className="clamp2" title={row.single_change}>
-                      {row.single_change}
+                    <StatusDot
+                      status={sess.status === "running" ? "online" : "idle"}
+                    />
+                    <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
+                    <span className="clamp1">
+                      {cleanSessionTitle(sess.title)}
                     </span>
-                    {row.confound_warning && (
-                      <small className="warn">{row.confound_warning}</small>
-                    )}
-                  </>,
-                  <code className="nowrap">{row.primary_metric}</code>,
-                  <SplitBars raw={row.aux_metric || ""} />,
-                  <Badge
-                    tone={
-                      row.delta_vs_baseline.startsWith("+")
-                        ? "green"
-                        : row.delta_vs_baseline.startsWith("-")
-                          ? "red"
-                          : ""
-                    }
+                    <small className="nowrap">
+                      {formatShortTime(sess.updated_at)}
+                    </small>
+                  </button>
+                ))}
+                {generalSessions.slice(0, 6).map((sess: LiveAISession) => (
+                  <div
+                    className="railAiRow muted"
+                    key={sess.id}
+                    title={cleanSessionTitle(sess.title)}
                   >
-                    {row.delta_vs_baseline}
-                  </Badge>,
-                  <code className="seeds nowrap">
-                    {seedProgress(row.seeds_done, row.seeds_total)}
-                    <small>
-                      {row.seeds_done}/{row.seeds_total}
+                    <StatusDot
+                      status={sess.status === "running" ? "online" : "idle"}
+                    />
+                    <Badge>{sourceLabel(sess.source)}</Badge>
+                    <span className="clamp1">
+                      {cleanSessionTitle(sess.title)}
+                    </span>
+                    <small className="nowrap">
+                      {formatShortTime(sess.updated_at)}
                     </small>
-                  </code>,
-                  <StatusBadge status={row.status} />,
-                  <>
-                    <code className="nowrap">{row.host_id}</code>
-                    <small className="clamp1" title={row.data_source}>
-                      {row.data_source}
-                    </small>
-                  </>,
-                ]}
-              />
-            </>
-          )}
-        </div>
-      )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
 
       {r && (
         <Drawer title={r.arm_name} close={() => arm("")}>
