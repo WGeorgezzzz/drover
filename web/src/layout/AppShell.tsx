@@ -155,6 +155,7 @@ export default function AppShell() {
 
   const unreadInboxCount = health?.counts?.unread_inbox ?? 0;
   const openTasksCount = health?.counts?.tasks_ball_me ?? 0;
+  const activePageIdx = Math.max(0, pages.findIndex((p) => p.url === page.url));
 
   return (
     <div className={"app" + (rail ? " collapsed" : "")}>
@@ -177,6 +178,11 @@ export default function AppShell() {
         </div>
 
         <div className="navLinks">
+          <span
+            className="navSlider"
+            aria-hidden="true"
+            style={{ transform: `translateY(${activePageIdx * 35}px)` }}
+          />
           {pages.map(({ url, label, icon: Icon }) => (
             <a
               key={url}

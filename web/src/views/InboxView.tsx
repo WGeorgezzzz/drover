@@ -196,6 +196,34 @@ export default function InboxView() {
     disabled: add || paseoOpen,
   });
 
+  useEffect(() => {
+    if (add || paseoOpen || !item) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === "e") {
+        e.preventDefault();
+        void act(() => api("inbox/" + item.id, "PATCH", { triage_status: "archived" }));
+      } else if (k === "t") {
+        e.preventDefault();
+        void act(async () => {
+          const t = await api("inbox/" + item.id + "/convert-task", "POST", {
+            priority: item._prio === "P3" ? "P2" : item._prio,
+          });
+          go("/tasks", t.id);
+        });
+      } else if (k === "p") {
+        e.preventDefault();
+        setPaseoOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [add, paseoOpen, item]);
+
   const convertToTask = (target: any) =>
     act(async () => {
       const t = await api("inbox/" + target.id + "/convert-task", "POST", {
@@ -287,6 +315,7 @@ export default function InboxView() {
                   onClick={() => select(r.id)}
                 >
                   <div className="infoCardHead">
+                    <span className={`prioDot dot-${r._prio}`} title={r._prio} />
                     <span className={`kindPill ${km.cls}`}>{km.label}</span>
                     {(r._prio === "P0" || r._prio === "P1") && (
                       <span className={`prioPill prio-${r._prio}`}>{r._prio}</span>
@@ -429,6 +458,12 @@ export default function InboxView() {
               </Button>
               <Button onClick={() => convertToTask(item)}>转为待办任务</Button>
               <Button onClick={() => archiveItem(item)}>归档</Button>
+            </div>
+            <div className="triageShortcutBar">
+              <span><kbd>j</kbd>/<kbd>k</kbd> 切换</span>
+              <span><kbd>e</kbd> 归档</span>
+              <span><kbd>t</kbd> 转任务</span>
+              <span><kbd>p</kbd> 派发 Paseo</span>
             </div>
           </article>
         )}

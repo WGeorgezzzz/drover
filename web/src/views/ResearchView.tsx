@@ -92,6 +92,59 @@ function sourceLabel(src: string): string {
   }
 }
 
+function parseSplitMetrics(raw: string): Array<{ label: string; value: number }> {
+  if (!raw || !raw.includes("=")) return [];
+  const out: Array<{ label: string; value: number }> = [];
+  for (const part of raw.split(/[·,|]/)) {
+    const m = part.trim().match(/^([a-zA-Z0-9_-]+)\s*=\s*([0-9]+(?:\.[0-9]+)?)$/);
+    if (m) {
+      const val = Number(m[2]);
+      if (Number.isFinite(val) && val >= 0 && val <= 100) {
+        out.push({ label: m[1].replace(/^ood_/, ""), value: val });
+      }
+    }
+  }
+  return out;
+}
+
+function SplitBars({ raw }: { raw: string }) {
+  const splits = parseSplitMetrics(raw);
+  if (splits.length < 2) {
+    return (
+      <span className="clamp2" title={raw}>
+        {raw}
+      </span>
+    );
+  }
+  return (
+    <div className="splitBars" title={raw}>
+      {splits.slice(0, 4).map((sp) => {
+        const low = sp.label.toLowerCase();
+        const tone =
+          sp.value < 20
+            ? "bad"
+            : low.includes("occ")
+              ? "occ"
+              : low.includes("pert")
+                ? "pert"
+                : "clean";
+        return (
+          <div className="splitBarRow" key={sp.label}>
+            <span className="splitBarLbl">{sp.label}</span>
+            <div className="splitBarTrack">
+              <div
+                className={`splitBarFill ${tone}`}
+                style={{ width: `${Math.max(2, Math.min(100, sp.value))}%` }}
+              />
+            </div>
+            <span className="splitBarVal">{sp.value.toFixed(0)}%</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function modelLabel(s: LiveAISession): string {
   if (s.model && s.provider) {
     return `${s.provider} · ${s.model}`;
@@ -678,9 +731,7 @@ export default function ResearchView() {
                     )}
                   </>,
                   <code className="nowrap">{row.primary_metric}</code>,
-                  <span className="clamp2" title={row.aux_metric}>
-                    {row.aux_metric}
-                  </span>,
+                  <SplitBars raw={row.aux_metric || ""} />,
                   <Badge
                     tone={
                       row.delta_vs_baseline.startsWith("+")
