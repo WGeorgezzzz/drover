@@ -331,45 +331,80 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
     return studies
 
 
-def collect_from_remote_nas(remote_spec: str, max_dirs: int = 18) -> list[dict]:
-    """Quick read-only SSH scan of recent experiment dirs on shared WAM NAS (e.g. H200-1:/mnt/nas-h/wqz)."""
+def collect_from_remote_nas(remote_spec: str, max_dirs: int = 8) -> list[dict]:
+    """Fast bounded read-only SSH scan of recent experiment dirs on shared WAM NAS (single SSH call, <4s)."""
     if not remote_spec or ":" not in remote_spec:
         return []
     host, base_path = remote_spec.split(":", 1)
     from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
-    from research_engine.organizer import _scan_remote_dir  # noqa: E402
 
     assert_host_allowed(host)
+    remote_py = (
+        "import json, os, pathlib, re, time\n"
+        f"base = pathlib.Path({base_path!r})\n"
+        "SKIP_SUB = {'data','checkpoints','ckpt','wandb','.git','__pycache__','videos','frames','logs'}\n"
+        "MKEYS = ('success_rate','mean_success','avg_success','sr','primary_metric','accuracy','score','return_mean','r2')\n"
+        "def ext(o):\n"
+        "  if isinstance(o, dict):\n"
+        "    for k in MKEYS:\n"
+        "      if k in o and isinstance(o[k], (int, float)):\n"
+        "        v = float(o[k])\n"
+        "        if k in ('success_rate','mean_success','avg_success','sr','accuracy') and 0 <= v <= 1: v *= 100.0\n"
+        "        return k, round(v, 3)\n"
+        "    for vv in o.values():\n"
+        "      if isinstance(vv, dict):\n"
+        "        mk, mv = ext(vv)\n"
+        "        if mv is not None: return mk, mv\n"
+        "  return '', None\n"
+        "dirs = sorted([d for d in base.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:%d]\n" % max_dirs
+        + "out = []\n"
+        "for d in dirs:\n"
+        "  arms, evals, trains = {}, [], []\n"
+        "  for root, subdirs, files in os.walk(d):\n"
+        "    depth = len(pathlib.Path(root).relative_to(d).parts)\n"
+        "    subdirs[:] = [s for s in subdirs if s not in SKIP_SUB and not s.startswith('.')] if depth < 2 else []\n"
+        "    for fn in files:\n"
+        "      p = pathlib.Path(root) / fn\n"
+        "      low = fn.lower()\n"
+        "      if fn.endswith('.py'):\n"
+        "        if 'eval' in low: evals.append(fn)\n"
+        "        elif any(w in low for w in ('train','model','jepa','policy')): trains.append(fn)\n"
+        "      elif fn.endswith('.json') and p.stat().st_size < 1000000:\n"
+        "        try: data = json.loads(p.read_text(encoding='utf-8', errors='ignore'))\n"
+        "        except Exception: continue\n"
+        "        mk, mv = ext(data)\n"
+        "        if mv is None: continue\n"
+        "        stem = p.stem\n"
+        "        m = re.search(r'_(ood_[a-z0-9_]+|clean|val|test|heldout)$', stem.lower())\n"
+        "        sp, base_arm = (m.group(1), stem[:-(len(m.group(1))+1)]) if m else ('default', stem)\n"
+        "        e = arms.setdefault(base_arm, {'arm_name': base_arm, 'splits': {}, 'files': [], 'metric_key': mk})\n"
+        "        e['splits'][sp] = mv; e['files'].append(fn)\n"
+        "  out.append({'name': d.name, 'mtime': d.stat().st_mtime, 'eval_files': evals[:5], 'train_files': trains[:5], 'arms': list(arms.values())})\n"
+        "print(json.dumps(out, ensure_ascii=False))\n"
+    )
+    import shlex
     p = subprocess.run(
-        [
-            "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host,
-            f"find {base_path} -maxdepth 1 -mindepth 1 -type d -printf '%T@ %f\\n' 2>/dev/null | sort -rn | head -n {max_dirs}",
-        ],
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, f"python3 -c {shlex.quote(remote_py)}"],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=20,
     )
-    if p.returncode != 0:
+    if p.returncode != 0 or not p.stdout.strip():
         return []
     studies: list[dict] = []
-    for ln in (p.stdout or "").splitlines():
-        parts = ln.strip().split(None, 1)
-        if len(parts) != 2:
-            continue
-        ts_str, name = parts
+    now_ts = datetime.now(tz=TZ_CN).timestamp()
+    for item in json.loads(p.stdout):
+        name = item["name"]
         if name in SKIP_DIRS or not DIR_MATCH_RE.search(name):
             continue
-        try:
-            ts_f = float(ts_str)
-            run_date = datetime.fromtimestamp(ts_f, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
-            scan = _scan_remote_dir(host, f"{base_path.rstrip('/')}/{name}")
-            st = study_from_scan(name, scan, run_date)
-            if st:
-                for a in st.get("arms") or []:
-                    a["host_id"] = host
-                studies.append(st)
-        except Exception:
-            continue
+        mtime = float(item.get("mtime") or now_ts)
+        run_date = datetime.fromtimestamp(mtime, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+        is_recent = (now_ts - mtime) < 48 * 3600
+        st = study_from_scan(name, item, run_date, is_recent=is_recent)
+        if st:
+            for a in st.get("arms") or []:
+                a["host_id"] = host
+            studies.append(st)
     return studies
 
 
