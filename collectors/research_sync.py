@@ -438,6 +438,7 @@ def _scan_one_remote_root(remote_spec: str, max_dirs: int = 12) -> tuple[list[di
         "  arm_lbl = (m_out and m_out.group(1)) or (m_arm and m_arm.group(1)) or (m_sh and m_sh.group(1)) or (m_task and ('eval_' + m_task.group(1))) or ''\n"
         "  if dname and arm_lbl:\n"
         "    live_by_dir.setdefault(dname, []).append(arm_lbl)\n"
+        "  if not (dname or arm_lbl): continue\n"
         "  if 'bash ' in lowc[:8]: continue\n"
         "  m_gpu = re.search(r'--device\\s+cuda:(\\d+)', cmd)\n"
         "  gpu_i = m_gpu.group(1) if m_gpu else ''\n"
