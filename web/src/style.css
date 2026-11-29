@@ -3609,3 +3609,72 @@ dialog header {
   color: #b45309;
   overflow-wrap: anywhere;
 }
+
+/* Phone: lightweight agent list instead of auto-loading the Paseo web app */
+.phoneAgents {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.phoneAgentsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+.phoneAgentsHead > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.phoneAgentsHead small,
+.phoneAgents li small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.phoneAgentsHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.phoneAgents ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.phoneAgents li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.phoneAgents li:first-child {
+  border-top: 0;
+}
+.phoneAgents li .dot {
+  margin-top: 6px;
+  flex: none;
+}
+.phoneAgents li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.phoneAgents li strong {
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}

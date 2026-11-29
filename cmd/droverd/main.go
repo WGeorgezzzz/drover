@@ -68,6 +68,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.Protect(token, api.GzipMiddleware(a.Mux)))
 	api.MountPaseo(mux, token)
+	mux.Handle("/sw.js", api.ServiceWorkerHandler(web.AssetPaths()))
 	mux.Handle("/", web.Handler())
 	if e = process.ServeListener(listener, mux, *parentPipe); e != nil {
 		log.Fatal(e)

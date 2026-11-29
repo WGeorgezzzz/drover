@@ -36,7 +36,8 @@ func Handler() http.Handler {
 			r.URL.Path = "/"
 			isSPA = true
 		default:
-			if !strings.HasPrefix(r.URL.Path, "/assets/") && r.URL.Path != "/favicon.svg" {
+			if !strings.HasPrefix(r.URL.Path, "/assets/") && !strings.HasPrefix(r.URL.Path, "/icons/") &&
+				r.URL.Path != "/favicon.svg" && r.URL.Path != "/manifest.webmanifest" {
 				http.NotFound(w, r)
 				return
 			}
@@ -107,4 +108,21 @@ func Handler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(entry.gzBytes)
 	})
+}
+
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
+
+// AssetPaths lists the hashed, immutable build assets (/assets/*) so the
+// service worker can precache the app shell for the current build.
+func AssetPaths() []string {
+	var out []string
+	_ = fs.WalkDir(assets, "dist/assets", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			out = append(out, "/"+strings.TrimPrefix(p, "dist/"))
+		}
+		return nil
+	})
+	return out
 }

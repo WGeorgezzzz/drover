@@ -8,6 +8,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/favicon.svg" />
+    <!-- use-credentials: the whole site sits behind Cloudflare Access, a cookieless manifest fetch would get a login redirect -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Drover" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Drover · 工作台</title>
   </head>
   <body>

@@ -75,13 +75,15 @@ export default function AppShell() {
     [palette, search] = useState(false),
     [error, show] = useState(""),
     [auth, login] = useState(false),
-    [paseoMounted, setPaseoMounted] = useState(() => page.url === "/");
+    // On phones the Paseo web app (~25 MB JS) is only loaded on demand.
+    [isPhone] = useState(() => window.matchMedia("(max-width: 640px)").matches),
+    [paseoMounted, setPaseoMounted] = useState(() => page.url === "/" && !isPhone);
 
   useEffect(() => {
-    if (page.url === "/" && !paseoMounted) {
+    if (page.url === "/" && !paseoMounted && !isPhone) {
       setPaseoMounted(true);
     }
-  }, [page.url, paseoMounted]);
+  }, [page.url, paseoMounted, isPhone]);
 
   const health = useData<{
       counts?: { unread_inbox?: number; tasks_ball_me?: number };
@@ -274,6 +276,15 @@ export default function AppShell() {
             </span>
           </div>
         </header>
+        {!paseoMounted && page.url === "/" && (
+          <div className="view">
+            <PhoneAgentList
+              agents={paseo?.agents || []}
+              running={Boolean(paseo?.running)}
+              load={() => setPaseoMounted(true)}
+            />
+          </div>
+        )}
         {paseoMounted && (
           <div
             className="view agentView"
@@ -369,6 +380,57 @@ export default function AppShell() {
             <Button className="primary">连接</Button>
           </form>
         </Modal>
+      )}
+    </div>
+  );
+}
+
+function PhoneAgentList({
+  agents,
+  running,
+  load,
+}: {
+  agents: Row[];
+  running: boolean;
+  load: () => void;
+}) {
+  const sorted = [...agents].sort((a, b) =>
+    String(b.created || "").localeCompare(String(a.created || "")),
+  );
+  return (
+    <div className="phoneAgents">
+      <div className="phoneAgentsHead">
+        <div>
+          <strong>Paseo Agent</strong>
+          <small>
+            {running ? `服务器 daemon 在线 · ${agents.length} 个会话` : "服务器 daemon 未运行"}
+          </small>
+        </div>
+        <Button className="primary" onClick={load} disabled={!running}>
+          打开完整工作台
+        </Button>
+      </div>
+      <p className="phoneAgentsHint">
+        完整工作台需加载约 4 MB 并解析 25 MB 脚本，手机上首次约需数秒；日常查看与追问推荐 Paseo
+        App（relay）或飞书机器人。
+      </p>
+      {sorted.length === 0 ? (
+        <p className="phoneAgentsHint">暂无会话</p>
+      ) : (
+        <ul>
+          {sorted.map((a) => (
+            <li key={String(a.id)}>
+              <StatusDot status={String(a.status) === "running" ? "online" : "offline"} />
+              <div>
+                <strong>{String(a.name || a.shortId || a.id)}</strong>
+                <small>
+                  {String(a.provider || "")} · {String(a.status || "")} ·{" "}
+                  {String(a.cwd || "")}
+                </small>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
