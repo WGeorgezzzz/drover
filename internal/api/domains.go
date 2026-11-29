@@ -44,11 +44,11 @@ func (s *Server) domainRoutes() {
 		}
 		return row, e
 	})
-	s.listing("ablation/studies", "ablation_studies", ",(SELECT count(*) FROM ablation_arms WHERE study_id=ablation_studies.id) arms_count,(SELECT count(*) FROM ablation_arms WHERE study_id=ablation_studies.id AND status='running') running_arms_count,(SELECT count(*) FROM ablation_arms WHERE study_id=ablation_studies.id AND status='failed') failed_arms_count", "track_id status", "rowid")
+	s.listing("ablation/studies", "ablation_studies", ",(SELECT count(*) FROM ablation_arms WHERE study_id=ablation_studies.id) arms_count,(SELECT count(*) FROM ablation_arms WHERE study_id=ablation_studies.id AND status='running') running_arms_count,(SELECT count(*) FROM ablation_arms WHERE study_id=ablation_studies.id AND status='failed') failed_arms_count,COALESCE((SELECT MAX(run_date) FROM ablation_arms WHERE study_id=ablation_studies.id), '') latest_run_date", "track_id status", "COALESCE((SELECT MAX(run_date) FROM ablation_arms WHERE study_id=ablation_studies.id), '') DESC, updated_at DESC, rowid DESC")
 	s.crud("ablation/studies", "ablation_studies", "ablation.updated", "id track_id dataset_task eval_protocol sota_arm sota_score baseline_arm baseline_score delta_text owner takeaways status", true, true)
 	s.crud("ablation/arms", "ablation_arms", "ablation.updated", "id study_id parent_arm_id arm_name single_change primary_metric aux_metric delta_vs_baseline seeds_done seeds_total seed_details_json status confound_warning host_id data_source artifacts_json owner run_date", true, true)
 	s.route("GET "+prefix+"/ablation/studies/{id}/arms", func(r *http.Request, b Row) (any, error) {
-		return store.List(s.S.DB, "SELECT * FROM ablation_arms WHERE study_id=? ORDER BY rowid", r.PathValue("id"))
+		return store.List(s.S.DB, "SELECT * FROM ablation_arms WHERE study_id=? ORDER BY run_date DESC, rowid DESC", r.PathValue("id"))
 	})
 	s.route("POST "+prefix+"/ablation/sync", s.syncStudies)
 	s.route("POST "+prefix+"/board/sync", s.syncBoard)

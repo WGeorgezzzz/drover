@@ -650,6 +650,7 @@ export default function ResearchView() {
                       {row.dataset_task}
                     </strong>
                     <small className="clamp1" title={row.eval_protocol}>
+                      {row.latest_run_date ? `${row.latest_run_date} · ` : ""}
                       {row.eval_protocol}
                     </small>
                   </>,

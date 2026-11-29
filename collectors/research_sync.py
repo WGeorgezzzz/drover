@@ -15,9 +15,12 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+TZ_CN = timezone(timedelta(hours=8))
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -27,7 +30,7 @@ from common import parser, post  # noqa: E402
 from research_engine.organizer import _scan_local_dir, _slugify  # noqa: E402
 
 DIR_MATCH_RE = re.compile(
-    r"(ablation|vt-jepa|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve)",
+    r"(ablation|vt-jepa|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain)",
     re.I,
 )
 SKIP_DIRS = {
@@ -42,15 +45,84 @@ SKIP_DIRS = {
     ".git",
     "_tools",
     "录音整理",
+    "qiaozhiw-site",
+    "HomeParty",
+    "roboparty_docs_mcp",
+    "roboparty_skills",
 }
 
 
-def study_from_scan(name: str, scan: dict, run_date: str) -> dict | None:
+def discover_planned_arms(src_dir: Path) -> list[str]:
+    """Extract declared arm names from ops*.py / launch*.sh for freshly launched studies with 0 JSONs yet."""
+    found: list[str] = []
+    for p in sorted(src_dir.glob("*.py")) + sorted(src_dir.glob("*.sh")):
+        if p.stat().st_size > 120_000:
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        # Python ARMS = ["...", "..."] or ALL_MODELS = [("arm_name", ...)]
+        for m in re.finditer(r'(?:ARMS|ALL_MODELS)\s*=\s*\[([\s\S]{1,3500}?)\]', txt):
+            block = m.group(1)
+            for q in re.findall(r'["\']([A-Za-z0-9][A-Za-z0-9_.-]{2,48})["\']', block):
+                if q.lower() not in ("none", "true", "false", "clean") and q not in found:
+                    found.append(q)
+                    if len(found) >= 12:
+                        return found
+        # Shell --exp-name / --arm / --name flags
+        for q in re.findall(r'(?:--arm|--exp[_-]name|--run[_-]name)\s+["\']?([A-Za-z0-9][A-Za-z0-9_.-]{2,48})', txt):
+            if q not in found:
+                found.append(q)
+                if len(found) >= 12:
+                    return found
+    return found
+
+
+def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None = None, is_recent: bool = True) -> dict | None:
     arms_raw = scan.get("arms") or []
-    if not arms_raw:
-        return None
     slug = _slugify(name)[:40]
     study_id = f"rsi-{slug}"
+
+    if not arms_raw:
+        # Only register zero-JSON active studies if recently modified (within 48h), avoiding stale code-only folders
+        if not is_recent:
+            return None
+        code_files = (scan.get("train_files") or []) + (scan.get("eval_files") or []) + (scan.get("launch_files") or [])
+        if not code_files:
+            return None
+        planned = discover_planned_arms(src_dir) if src_dir else []
+        if not planned:
+            planned = [f"{slug[:24]}_running"]
+        arms_payload = [
+            {
+                "id": f"{study_id}-{_slugify(an)[:32]}",
+                "study_id": study_id,
+                "arm_name": an,
+                "single_change": f"已启动/待出评测 JSON · {', '.join(code_files[:3])}"[:240],
+                "primary_metric": "",
+                "aux_metric": "运行中 / 待评估",
+                "delta_vs_baseline": "",
+                "seeds_done": 0,
+                "seeds_total": 1,
+                "status": "running",
+                "data_source": f"local-active:{name}",
+                "owner": "自动科研整理",
+                "run_date": run_date,
+            }
+            for an in planned[:10]
+        ]
+        return {
+            "id": study_id,
+            "dataset_task": name,
+            "eval_protocol": f"进行中 · {', '.join((scan.get('eval_files') or code_files)[:3])}",
+            "sota_arm": planned[0],
+            "sota_score": "运行中",
+            "baseline_arm": "",
+            "baseline_score": "",
+            "delta_text": "",
+            "owner": "自动科研整理",
+            "takeaways": f"新启动实验（{run_date}）· 识别到 {len(arms_payload)} 个待测/运行中 Arm，出 JSON 后自动填入指标"[:240],
+            "status": "active",
+            "arms": arms_payload,
+        }
 
     enriched = []
     for a in arms_raw:
@@ -62,7 +134,7 @@ def study_from_scan(name: str, scan: dict, run_date: str) -> dict | None:
     enriched.sort(key=lambda x: (x["avg"] is None, -(x["avg"] or 0.0)))
 
     best = enriched[0]
-    base = next((a for a in enriched if "base" in a["arm_name"].lower() or "v0" in a["arm_name"].lower()), enriched[-1])
+    base = next((a for a in enriched if "base" in a["arm_name"].lower() or "v0" in a["arm_name"].lower() or "m0_" in a["arm_name"].lower() or "a0_" in a["arm_name"].lower()), enriched[-1])
     base_score = base["avg"]
     best_score = best["avg"]
     delta_top = f"{best_score - base_score:+.2f}" if (best_score is not None and base_score is not None) else ""
@@ -134,8 +206,10 @@ def collect_from_workspace(scan_root: Path, campaigns_root: Path | None) -> list
             scan = _scan_local_dir(ent)
         except Exception:
             continue
-        run_date = datetime.fromtimestamp(ent.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
-        st = study_from_scan(ent.name, scan, run_date)
+        mtime = ent.stat().st_mtime
+        run_date = datetime.fromtimestamp(mtime, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+        is_recent = (datetime.now(tz=TZ_CN).timestamp() - mtime) < 48 * 3600
+        st = study_from_scan(ent.name, scan, run_date, src_dir=ent, is_recent=is_recent)
         if st:
             studies.append(st)
             if campaigns_root is not None:
@@ -257,9 +331,52 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
     return studies
 
 
+def collect_from_remote_nas(remote_spec: str, max_dirs: int = 18) -> list[dict]:
+    """Quick read-only SSH scan of recent experiment dirs on shared WAM NAS (e.g. H200-1:/mnt/nas-h/wqz)."""
+    if not remote_spec or ":" not in remote_spec:
+        return []
+    host, base_path = remote_spec.split(":", 1)
+    from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
+    from research_engine.organizer import _scan_remote_dir  # noqa: E402
+
+    assert_host_allowed(host)
+    p = subprocess.run(
+        [
+            "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host,
+            f"find {base_path} -maxdepth 1 -mindepth 1 -type d -printf '%T@ %f\\n' 2>/dev/null | sort -rn | head -n {max_dirs}",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if p.returncode != 0:
+        return []
+    studies: list[dict] = []
+    for ln in (p.stdout or "").splitlines():
+        parts = ln.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        ts_str, name = parts
+        if name in SKIP_DIRS or not DIR_MATCH_RE.search(name):
+            continue
+        try:
+            ts_f = float(ts_str)
+            run_date = datetime.fromtimestamp(ts_f, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+            scan = _scan_remote_dir(host, f"{base_path.rstrip('/')}/{name}")
+            st = study_from_scan(name, scan, run_date)
+            if st:
+                for a in st.get("arms") or []:
+                    a["host_id"] = host
+                studies.append(st)
+        except Exception:
+            continue
+    return studies
+
+
 def main() -> None:
     p = parser(__doc__)
     p.add_argument("--scan-root", type=Path, default=None, help="Scan local workspace ablation directories")
+    p.add_argument("--remote-nas", default=os.environ.get("DROVER_REMOTE_NAS", ""), help="Optional HOST:/mnt/nas-h/wqz scan")
     p.add_argument("--campaigns-dir", type=Path, default=Path(os.environ.get("DROVER_CAMPAIGNS_DIR", "/home/drover/embodied/docs/research_campaigns")))
     p.add_argument("--rsi-db", type=Path, default=Path(os.environ.get("DROVER_RSI_STATE_DB", "/opt/drover/research_engine/state.sqlite3")))
     args = p.parse_args()
@@ -271,6 +388,12 @@ def main() -> None:
     else:
         for st in collect_from_campaigns_dir(args.campaigns_dir):
             by_id[st["id"]] = st
+        if args.remote_nas:
+            for st in collect_from_remote_nas(args.remote_nas):
+                # Prefer remote NAS scan if it found more arms or fresher data
+                prev = by_id.get(st["id"])
+                if not prev or len(st.get("arms") or []) >= len(prev.get("arms") or []):
+                    by_id[st["id"]] = st
         for st in collect_from_rsi_db(args.rsi_db):
             by_id[st["id"]] = st
 

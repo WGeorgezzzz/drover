@@ -55,11 +55,66 @@ def _extract_numeric_metric(obj: Any) -> tuple[str, float | None]:
     return "", None
 
 
+def _split_arm_and_suffix(stem: str) -> tuple[str, str]:
+    low = stem.lower()
+    m_ood = re.search(r"_(ood_[a-z0-9_]+)$", low)
+    if m_ood:
+        sp = m_ood.group(1)
+        return stem[: -(len(sp) + 1)], sp
+    for sp in ("occluded", "perturb", "appearance", "depth_holes", "geom_shift", "heldout", "clean", "val", "test"):
+        if low.endswith("_" + sp):
+            return stem[: -(len(sp) + 1)], sp
+    return stem, "default"
+
+
+def _extract_multi_arm_summary(data: Any, rel: str, result_arms: dict[str, dict[str, Any]]) -> bool:
+    """Handle summary JSONs like `{"arms": {"A0_...": {...}, ...}}`."""
+    if not isinstance(data, dict) or not isinstance(data.get("arms"), dict):
+        return False
+    added = False
+    for arm_name, aobj in data["arms"].items():
+        if not isinstance(aobj, dict):
+            continue
+        splits: dict[str, float] = {}
+        mkey = "success_rate"
+        # Check nested eval dicts/lists (e.g. heldout16_final, train60_evals, final_eval)
+        for k, v in aobj.items():
+            if isinstance(v, dict):
+                mk, mv = _extract_numeric_metric(v)
+                if mv is not None:
+                    splits[k.replace("_eval", "").replace("_final", "")] = mv
+                    mkey = mk or mkey
+            elif isinstance(v, list) and v:
+                last_mv = None
+                for item in reversed(v):
+                    if isinstance(item, dict):
+                        mk, mv = _extract_numeric_metric(item)
+                        if mv is not None:
+                            last_mv = mv
+                            mkey = mk or mkey
+                            break
+                if last_mv is not None:
+                    splits[k.replace("_evals", "")] = last_mv
+        if not splits:
+            mk, mv = _extract_numeric_metric(aobj)
+            if mv is not None:
+                splits["default"] = mv
+                mkey = mk or mkey
+        if splits:
+            entry = result_arms.setdefault(str(arm_name), {"arm_name": str(arm_name), "splits": {}, "files": [], "metric_key": mkey})
+            entry["splits"].update(splits)
+            if rel not in entry["files"]:
+                entry["files"].append(rel)
+            added = True
+    return added
+
+
 def _scan_local_dir(src_dir: Path) -> dict[str, Any]:
     src_dir = src_dir.resolve()
     py_files: list[str] = []
     eval_files: list[str] = []
     train_files: list[str] = []
+    launch_files: list[str] = []
     result_arms: dict[str, dict[str, Any]] = {}
     notes: list[str] = []
 
@@ -74,27 +129,23 @@ def _scan_local_dir(src_dir: Path) -> dict[str, Any]:
             py_files.append(rel)
             if "eval" in low or "bench" in low:
                 eval_files.append(rel)
-            elif "train" in low or "model" in low or "policy" in low or "jepa" in low:
+            elif "train" in low or "model" in low or "policy" in low or "jepa" in low or "td3" in low or "superufo" in low:
                 train_files.append(rel)
+        elif p.suffix == ".sh" and ("launch" in low or "run" in low):
+            launch_files.append(rel)
         elif p.suffix == ".md" and p.stat().st_size < 100_000:
             notes.append(rel)
-        elif p.suffix == ".json" and p.stat().st_size < 512_000:
+        elif p.suffix == ".json" and p.stat().st_size < 2_000_000:
             try:
                 data = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
             except Exception:
                 continue
+            if _extract_multi_arm_summary(data, rel, result_arms):
+                continue
             mkey, mval = _extract_numeric_metric(data)
             if mval is None:
                 continue
-            stem = p.stem
-            # Group split files like piv_A1_no_tac_jepa_clean / _ood_occluded / _ood_perturb
-            split = "default"
-            arm_base = stem
-            for sp in ("ood_occluded", "ood_perturb", "occluded", "perturb", "clean", "val", "test"):
-                if stem.lower().endswith("_" + sp):
-                    split = sp
-                    arm_base = stem[: -(len(sp) + 1)]
-                    break
+            arm_base, split = _split_arm_and_suffix(p.stem)
             entry = result_arms.setdefault(arm_base, {"arm_name": arm_base, "splits": {}, "files": [], "metric_key": mkey})
             entry["splits"][split] = mval
             entry["files"].append(rel)
@@ -104,6 +155,7 @@ def _scan_local_dir(src_dir: Path) -> dict[str, Any]:
         "py_files": py_files[:40],
         "eval_files": eval_files[:10],
         "train_files": train_files[:15],
+        "launch_files": launch_files[:10],
         "notes": notes[:15],
         "arms": list(result_arms.values()),
     }

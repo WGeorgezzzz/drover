@@ -360,28 +360,47 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     }
   }
 
-  // Filter out empty lines when studies exist, compute aggregate metrics, sort by live activity + order
+function studyRecencyKey(st) {
+  const rd = String(st?.latest_run_date || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(rd)) return rd;
+  const hay = `${st?.dataset_task || ""} ${st?.id || ""}`;
+  const m8 = hay.match(/(202\d)(\d{2})(\d{2})/);
+  if (m8) return `${m8[1]}-${m8[2]}-${m8[3]} 00:00`;
+  const m10 = hay.match(/(202\d-\d{2}-\d{2})/);
+  if (m10) return `${m10[1]} 00:00`;
+  return String(st?.updated_at || st?.created_at || "").slice(0, 16);
+}
+
+  // Filter out empty lines when studies exist, compute aggregate metrics, sort newest-first (reverse chronological)
   const activeLines = allLines
     .filter((l) => studies.length === 0 || l.studies.length > 0 || l.sessions.length > 0)
     .map((l) => {
+      l.studies.sort((a, b) => studyRecencyKey(b).localeCompare(studyRecencyKey(a)));
       const armsTotal = l.studies.reduce((acc, s) => acc + (Number(s.arms_count) || 0), 0);
       const runningArms = l.studies.reduce((acc, s) => acc + (Number(s.running_arms_count) || 0), 0);
       const runningSessions = l.sessions.filter((s) => s.status === "running").length;
-      // Pick best representative SOTA headline from non-ARK or first study
+      const latestStudyDate = l.studies.length ? studyRecencyKey(l.studies[0]) : "";
+      const latestSessionDate = l.sessions.length
+        ? String(l.sessions[0].updated_at || "").slice(0, 16).replace("T", " ")
+        : "";
+      const latestActivity = latestStudyDate >= latestSessionDate ? latestStudyDate : latestSessionDate;
       const sotaStudy =
-        l.studies.find((s) => s.sota_score && !String(s.id).startsWith("ark-")) ||
-        l.studies.find((s) => s.sota_score) ||
+        l.studies.find((s) => s.sota_score && s.sota_score !== "运行中") ||
         l.studies[0];
       return {
         ...l,
         armsTotal,
         runningArms,
         runningSessions,
-        hasLiveActivity: runningSessions > 0 || l.gpuJobs.length > 0,
+        latestActivity,
+        hasLiveActivity: runningSessions > 0 || runningArms > 0 || l.gpuJobs.length > 0,
         headlineStudy: sotaStudy || null,
       };
     })
     .sort((a, b) => {
+      if (a.latestActivity !== b.latestActivity) {
+        return b.latestActivity.localeCompare(a.latestActivity);
+      }
       if (a.hasLiveActivity !== b.hasLiveActivity) return a.hasLiveActivity ? -1 : 1;
       return a.order - b.order;
     });
