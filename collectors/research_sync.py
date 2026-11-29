@@ -175,13 +175,13 @@ def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None =
     }
 
 
-def write_status_map(campaigns_root: Path, name: str, study: dict) -> None:
+def write_status_map(campaigns_root: Path, name: str, study: dict, run_date: str = "") -> None:
     slug = _slugify(name)[:40]
     cdir = campaigns_root / slug
     cdir.mkdir(parents=True, exist_ok=True)
     lines = [
         f"# 自动整理研究地图：{name}",
-        f"- 更新时间：{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+        f"- 实验时间：{run_date or datetime.now(TZ_CN).strftime('%Y-%m-%d %H:%M')}",
         f"- 评测协议：{study['eval_protocol']}",
         f"- 最优：`{study['sota_arm']}` = **{study['sota_score']}**（基线 `{study['baseline_arm']}` = `{study['baseline_score']}`，Δ `{study['delta_text']}`）",
         "",
@@ -214,7 +214,7 @@ def collect_from_workspace(scan_root: Path, campaigns_root: Path | None) -> list
             studies.append(st)
             if campaigns_root is not None:
                 try:
-                    write_status_map(campaigns_root, ent.name, st)
+                    write_status_map(campaigns_root, ent.name, st, run_date=run_date)
                 except Exception:
                     pass
     return studies
@@ -282,10 +282,13 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
         txt = sm.read_text(encoding="utf-8", errors="ignore")
         title = slug
         proto = "自动整理"
+        run_dt = ""
         arms = []
         for ln in txt.splitlines():
             if ln.startswith("# 自动整理研究地图："):
                 title = ln.split("：", 1)[1].strip()
+            elif ln.startswith("- 实验时间："):
+                run_dt = ln.split("：", 1)[1].strip()
             elif ln.startswith("- 评测协议："):
                 proto = ln.split("：", 1)[1].strip()
             elif ln.startswith("| `") and ln.count("|") >= 5:
@@ -295,6 +298,9 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
                     score = cols[1].replace("*", "").strip()
                     aux = cols[2]
                     dlt = cols[3]
+                    if not run_dt:
+                        m8 = re.search(r"(202\d)(\d{2})(\d{2})", title + " " + slug)
+                        run_dt = f"{m8.group(1)}-{m8.group(2)}-{m8.group(3)}" if m8 else datetime.fromtimestamp(sm.stat().st_mtime, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
                     arms.append({
                         "id": f"rsi-{slug}-{_slugify(aname)[:32]}",
                         "study_id": f"rsi-{slug}",
@@ -305,10 +311,10 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
                         "delta_vs_baseline": "" if dlt == "-" else dlt,
                         "seeds_done": 1,
                         "seeds_total": 1,
-                        "status": "done",
+                        "status": "running" if aux == "运行中 / 待评估" else "done",
                         "data_source": f"campaign:{slug}",
                         "owner": "自动科研整理",
-                        "run_date": datetime.fromtimestamp(sm.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d"),
+                        "run_date": run_dt,
                     })
         if not arms:
             continue
@@ -406,7 +412,7 @@ def collect_from_remote_nas(remote_spec: str, max_dirs: int = 8) -> list[dict]:
         st = study_from_scan(name, item, run_date, is_recent=is_recent)
         if st:
             for a in st.get("arms") or []:
-                a["host_id"] = host
+                a["host_id"] = f"host-{host.lower()}"
             studies.append(st)
     return studies
 
