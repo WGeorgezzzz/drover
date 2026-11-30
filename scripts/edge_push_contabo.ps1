@@ -26,16 +26,46 @@ function Load-DotEnv([string]$path) {
 }
 
 $sshProc = $null
+$localPort = 18098
+$tunnelSpec = "127.0.0.1:${localPort}:172.29.250.1:18097"
+
+function Stop-DroverTunnel([object]$proc, [string]$spec) {
+    if ($proc) {
+        try {
+            $children = Get-CimInstance Win32_Process -Filter ("ParentProcessId = " + $proc.Id) -ErrorAction SilentlyContinue
+            foreach ($ch in $children) {
+                Stop-Process -Id $ch.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+        } catch {}
+        try {
+            if (-not $proc.HasExited) {
+                & taskkill.exe /F /T /PID $proc.Id 2>$null | Out-Null
+                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            }
+        } catch {}
+    }
+    try {
+        $leaked = Get-CimInstance Win32_Process -Filter "Name = 'ssh.exe'" -ErrorAction SilentlyContinue | Where-Object {
+            $_.CommandLine -and $_.CommandLine.Contains($spec)
+        }
+        foreach ($p in $leaked) {
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+    } catch {}
+}
+
 try {
     Load-DotEnv (Join-Path $root '.env.production')
-    $remote = $env:DROVER_REMOTE_SSH
-    if (-not $remote) {
-        Add-Content -Path (Join-Path $logDir 'edge-push.log') -Value "[$stamp] SKIP: DROVER_REMOTE_SSH not configured"
-        exit 0
-    }
-    $localPort = 18098
     $logFile = Join-Path $logDir 'edge-push.log'
     $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $remote = $env:DROVER_REMOTE_SSH
+    if (-not $remote) {
+        Add-Content -Path $logFile -Value "[$stamp] SKIP: DROVER_REMOTE_SSH not configured"
+        exit 0
+    }
+
+    # Clean up any stale tunnel left over from a previous interrupted run (safe under mutex)
+    Stop-DroverTunnel $null $tunnelSpec
 
     # 1. Sync AGENTS.md mirror cleanly to Contabo ~/embodied/AGENTS.md
     $agentsFile = if ($env:DROVER_AGENTS_MD) { $env:DROVER_AGENTS_MD } else { Join-Path (Split-Path -Parent $root) 'AGENTS.md' }
@@ -49,8 +79,8 @@ try {
     $sshProc = Start-Process -FilePath 'C:\Windows\System32\conhost.exe' -ArgumentList @(
         '--headless', $sshExe,
         '-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes',
-        '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15',
-        '-L', "127.0.0.1:${localPort}:172.29.250.1:18097",
+        '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
+        '-L', $tunnelSpec,
         $remote
     ) -PassThru
 
@@ -90,9 +120,7 @@ try {
     $out3 = & $py (Join-Path $root 'collectors\quota_collect.py') --addr $addr 2>&1 | Out-String
     Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | research=" + ($outRes.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' '))
 } finally {
-    if ($sshProc -and -not $sshProc.HasExited) {
-        Stop-Process -Id $sshProc.Id -Force -ErrorAction SilentlyContinue
-    }
+    Stop-DroverTunnel $sshProc $tunnelSpec
     $mutex.ReleaseMutex()
     $mutex.Dispose()
 }
