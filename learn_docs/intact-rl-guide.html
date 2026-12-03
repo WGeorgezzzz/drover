@@ -1,0 +1,1833 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>从零看懂 INTACT 强化学习与在线纠偏全体系（初学者深度图解指南）</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --surface-3: #e2e8f0;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --teal: #0d9488;
+    --teal-soft: #f0fdfa;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --rose: #e11d48;
+    --rose-soft: #fff1f2;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+    --radius: 14px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.04);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    line-height: 1.76;
+    font-size: 15.5px;
+  }
+
+  /* Layout */
+  .layout {
+    display: grid;
+    grid-template-columns: 276px minmax(0, 1fr);
+    max-width: 1440px;
+    margin: 0 auto;
+    gap: 28px;
+    padding: 24px 24px 90px;
+  }
+  @media (max-width: 1024px) {
+    .layout { grid-template-columns: 1fr; padding: 16px 14px 60px; }
+    .sidebar { position: static !important; max-height: none !important; }
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 14px;
+    box-shadow: var(--shadow);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px 10px;
+  }
+  .nav-list { list-style: none; padding: 0; margin: 0; }
+  .nav-list li { margin-bottom: 3px; }
+  .nav-list a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--ink-2);
+    text-decoration: none;
+    font-size: 13.5px;
+    line-height: 1.4;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-list a:hover, .nav-list a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-badge {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .nav-badge.win { background: var(--emerald-soft); color: var(--emerald); font-weight: 700; }
+  .nav-badge.warn { background: var(--rose-soft); color: var(--rose); font-weight: 700; }
+
+  /* Hero */
+  main { min-width: 0; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #172554 100%);
+    color: #f8fafc;
+    border-radius: 18px;
+    padding: 34px 36px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+    position: relative;
+    overflow: hidden;
+  }
+  .hero-eyebrow {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 11px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.12);
+    color: #e2e8f0;
+    border: 1px solid rgba(255,255,255,0.18);
+  }
+  .pill.highlight {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(52, 211, 153, 0.45);
+    color: #a7f3d0;
+  }
+  .hero h1 {
+    margin: 0 0 12px;
+    font-size: 28px;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+  }
+  .hero p {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 15px;
+    max-width: 920px;
+  }
+  .hero-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 22px;
+  }
+  @media (max-width: 780px) {
+    .hero-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .kpi-box {
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .kpi-val {
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.2;
+  }
+  .kpi-val span { font-size: 13px; font-weight: 600; color: #6ee7b7; margin-left: 4px; }
+  .kpi-lbl { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+
+  /* Sections */
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px 32px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+  @media (max-width: 640px) {
+    section { padding: 20px 16px; }
+    .hero { padding: 24px 18px; }
+  }
+  h2 {
+    margin: 0 0 16px;
+    font-size: 21px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  h2 .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  h3 {
+    margin: 22px 0 9px;
+    font-size: 17px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h4 {
+    margin: 14px 0 6px;
+    font-size: 15px;
+    color: var(--ink);
+  }
+  p { margin: 8px 0 12px; color: var(--ink-2); }
+  ul, ol { margin: 8px 0 14px; padding-left: 22px; color: var(--ink-2); }
+  li { margin-bottom: 6px; }
+
+  /* Callouts */
+  .callout {
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 14px 0;
+    border-left: 4px solid var(--accent);
+    background: var(--accent-soft);
+    font-size: 14.5px;
+    color: var(--ink-2);
+  }
+  .callout.teal { border-left-color: var(--teal); background: var(--teal-soft); }
+  .callout.amber { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.purple { border-left-color: var(--purple); background: var(--purple-soft); }
+  .callout.rose { border-left-color: var(--rose); background: var(--rose-soft); }
+  .callout.emerald { border-left-color: var(--emerald); background: var(--emerald-soft); }
+  .callout strong.label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--ink);
+    font-size: 14.5px;
+  }
+
+  /* Math & Code */
+  .math {
+    font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+    font-style: italic;
+    font-size: 1.05em;
+    color: #0f172a;
+    padding: 0 2px;
+  }
+  .math .rm { font-style: normal; }
+  .eq-block {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 14px 0;
+    overflow-x: auto;
+    font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+    font-size: 16.5px;
+    color: #0f172a;
+    text-align: center;
+  }
+  .eq-note {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 6px;
+    font-style: normal;
+  }
+  code {
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 0.87em;
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 5px;
+    color: #0f172a;
+  }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 14px 18px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    margin: 12px 0;
+  }
+  pre code { background: transparent; color: inherit; padding: 0; font-size: inherit; }
+  .cm { color: #94a3b8; }
+  .kw { color: #93c5fd; }
+  .fn { color: #fcd34d; }
+  .hl-good { color: #6ee7b7; font-weight: 600; }
+  .hl-bad { color: #fda4af; font-weight: 600; }
+
+  /* Grids & Cards */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 14px 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 14px 0; }
+  @media (max-width: 820px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    background: #fcfdff;
+  }
+  .card.featured-emerald { border: 2px solid var(--emerald); background: #f8fffc; }
+  .card.featured-blue { border: 2px solid var(--accent); background: #f8fbff; }
+  .card.featured-rose { border: 1.5px solid #fda4af; background: #fffafb; }
+  .card-title {
+    font-weight: 700;
+    font-size: 15.5px;
+    margin-bottom: 8px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+  .tag-blue { background: var(--accent-soft); color: var(--accent); }
+  .tag-teal { background: var(--teal-soft); color: var(--teal); }
+  .tag-amber { background: var(--amber-soft); color: var(--amber); }
+  .tag-purple { background: var(--purple-soft); color: var(--purple); }
+  .tag-rose { background: var(--rose-soft); color: var(--rose); }
+  .tag-emerald { background: var(--emerald-soft); color: var(--emerald); }
+
+  /* Method Deep-Dive Header */
+  .method-card {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 24px;
+    margin: 20px 0;
+    background: #ffffff;
+    box-shadow: 0 1px 4px rgba(15,23,42,0.03);
+  }
+  .method-card.winner {
+    border: 2px solid var(--emerald);
+    background: linear-gradient(180deg, #f4fdf9 0%, #ffffff 110px);
+  }
+  .method-card.danger {
+    border: 1.5px solid #fecdd3;
+    background: linear-gradient(180deg, #fff5f7 0%, #ffffff 110px);
+  }
+  .method-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-bottom: 1px dashed var(--border);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .method-head h3 { margin: 0; font-size: 18px; }
+  .score-chip {
+    font-size: 13px;
+    font-weight: 800;
+    padding: 4px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .score-chip.up { background: var(--emerald-soft); color: var(--emerald); }
+  .score-chip.down { background: var(--rose-soft); color: var(--rose); }
+  .score-chip.flat { background: var(--amber-soft); color: var(--amber); }
+
+  /* Stepper */
+  .step-flow {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin: 12px 0;
+  }
+  @media (max-width: 860px) { .step-flow { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .step-flow { grid-template-columns: 1fr; } }
+  .step-item {
+    background: var(--surface-2);
+    border-radius: 10px;
+    padding: 12px 13px;
+    font-size: 13.5px;
+    border: 1px solid var(--border);
+  }
+  .step-item b {
+    display: block;
+    color: var(--accent);
+    font-size: 12px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; margin: 14px 0; border-radius: 10px; border: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.8px; min-width: 680px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { background: var(--surface-2); color: var(--ink); font-weight: 700; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f8fafc; }
+  tr.row-win td { background: #ecfdf5; font-weight: 600; }
+  tr.row-bad td { background: #fff1f2; }
+
+  /* Diagrams & Interactive Widgets */
+  .diagram-box {
+    background: #fbfdff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    overflow-x: auto;
+  }
+  .diagram-caption {
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 8px;
+  }
+  .widget-box {
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin: 18px 0;
+  }
+  .widget-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .widget-title {
+    font-weight: 800;
+    font-size: 15px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ui-btn {
+    border: 1px solid var(--border);
+    background: #ffffff;
+    color: var(--ink-2);
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .ui-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ui-btn.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+  /* Progress status list */
+  .status-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+    background: #fcfdff;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-top: 7px;
+    flex-shrink: 0;
+  }
+  .dot.done { background: var(--emerald); box-shadow: 0 0 0 4px var(--emerald-soft); }
+  .dot.wait { background: var(--amber); box-shadow: 0 0 0 4px var(--amber-soft); }
+  .dot.run { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <!-- Sticky Navigation Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-title">初学者阅读目录</div>
+    <ul class="nav-list" id="toc">
+      <li><a href="#sec-status"><span>0. 消融总进度盘点</span><span class="nav-badge win">2820局</span></a></li>
+      <li><a href="#sec-why-rl"><span>1. 为什么 BC 会卡死？</span><span class="nav-badge">直觉</span></a></li>
+      <li><a href="#sec-glossary"><span>2. 强化学习 6 个核心概念</span><span class="nav-badge">打地基</span></a></li>
+      <li><a href="#sec-bn-law"><span>3. 铁律：冻结视觉与 BN</span><span class="nav-badge warn">-19pp 坑</span></a></li>
+      <li><a href="#sec-dagger-recap"><span>4. 纠偏派：DAgger 与 RECAP</span><span class="nav-badge">方法 2~4</span></a></li>
+      <li><a href="#sec-ppo-mp"><span>5. MP 强化：残差 vs Self-KL</span><span class="nav-badge win">65.0%</span></a></li>
+      <li><a href="#sec-flow-rl"><span>6. 流策略强化：DSRL vs ReinFlow</span><span class="nav-badge win">95.0%</span></a></li>
+      <li><a href="#sec-yuchen"><span>7. 对比雨辰 SUGARv2 / WM-HOI</span><span class="nav-badge">互补</span></a></li>
+      <li><a href="#sec-master-table"><span>8. 全景实验数据总表</span><span class="nav-badge">全对照</span></a></li>
+      <li><a href="#sec-wave2"><span>9. Wave-2 进阶新方向与定律</span><span class="nav-badge win">97.5% 新高</span></a></li>
+      <li><a href="#sec-decision"><span>10. 三十秒实战选型决策树</span><span class="nav-badge">结论</span></a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <!-- Hero Header -->
+    <div class="hero">
+      <div class="hero-eyebrow">
+        <span class="pill highlight">强化学习初学者友好版 · 含 Wave-2 最新突破</span>
+        <span class="pill">INTACT 双轨架构 + 三大视触觉任务全覆盖</span>
+        <span class="pill">累计 2,820 局完整物理闭环评测</span>
+        <span class="pill">更新日期：2026-11-29</span>
+      </div>
+      <h1>从零看懂 INTACT 强化学习与在线纠偏全体系</h1>
+      <p>
+        这份文档直接从你熟悉的<strong>模仿学习（Behavior Cloning / INTACT 离线训练）</strong>出发，把我们在 INTACT 上两轮累计实测的 <strong>13 种后训练与强化学习方法</strong>（朴素微调、黑盒 GRPO/RFT、失效前回滚 DAgger、视觉 LoRA DAgger、PI <code>RECAP+CFG</code>、<code>Chunk-DPO</code>、<code>VLaRL</code> 残差 PPO、<code>Self-KL Stage-PPO</code>、<code>WM-QBest8</code>、<code>ReinFlow</code>、<code>OccDrop-DSRL + Q_obs Best-of-8</code>、安全屏障 <code>DSRL</code>、关节柔顺感知流内条件引导）及卞雨辰的 <code>SUGARv2 / WM-HOI</code> 方案彻底拆开讲透：每一步算什么、为什么涨点、为什么翻车。
+      </p>
+      <div class="hero-kpis">
+        <div class="kpi-box">
+          <div class="kpi-val">97.5%<span>+14.2 pp</span></div>
+          <div class="kpi-lbl">流策略最高：<code>OccDrop-DSRL + QBest8</code>（117/120，p=0.00049）</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-val">68.3%<span>+14 / -0</span></div>
+          <div class="kpi-lbl">盲分拣破局：关节柔顺感知 + 纯流内条件引导（p=0.00012 零回退）</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-val">65.0%<span>+19.0 pp</span></div>
+          <div class="kpi-lbl">Direct MP 最佳：<code>High-Base Self-KL Stage-PPO</code>（最平滑）</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-val">0.000<span>BN_d 铁律</span></div>
+          <div class="kpi-lbl">两轮 2,820 局全部有效模型严格锁定视觉/触觉主干与 BN 零漂移</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 0: Overall Ablation Status -->
+    <section id="sec-status">
+      <h2><span class="sec-num">0</span>先答进度：“整套强化消融都跑完了吗？”</h2>
+      <p>
+        结论很明确：<strong>Wave 1（基础方法全景对比，1,220 局）与 Wave 2（五大进阶新方向与边界机理消融，1,600 局）合计 2,820 局完整端到端物理闭环评测已 100% 跑完！</strong>此前遗留的 <code>r3_visual_lora</code> 官方 100 局盲测也已在本轮补齐（<code>55.0%</code>）。目前全仓仅剩 1 个与强化算法无关的数据集目录权限问题：
+      </p>
+      <div class="status-row">
+        <span class="dot done"></span>
+        <div>
+          <strong>Wave 1 + Wave 2 已完成 100% 闭环盲测的强化/纠偏全谱系（累计 2,820 局，零训练/测试种子重叠）：</strong>
+          <ul>
+            <li><strong>Track 1 双臂 <code>handover_block</code>（Direct MP，官方 100 局 <code>BANK_CANDIDATE</code> 盲测）：</strong>完整覆盖 <code>F0_40k (46%)</code>、<code>GRPO/RFT (46%~48%)</code>、<code>R1~R3 DAgger (60%→59%→54%)</code>、<strong><code>E1: R3 Visual-LoRA (55.0%，已补齐！)</code></strong>、<code>RECAP+CFG (59.0%)</code>、<code>VLaRL 残差 (59.0%)</code>、<strong><code>Chunk-DPO (46.0%，揭示连续空间排斥外推陷阱)</code></strong>、<strong><code>M3a: Self-KL Stage-PPO (65.0% 夺冠)</code></strong>、<code>WM-QBest8 (65.0%)</code> 与二轮 <code>Iter-SelfKL R2 (59.0%)</code>。</li>
+            <li><strong>Track 2 三大视触觉任务（8 步 Flow ODE，每组 120 局 Clean/Occluded/Perturb 配对盲测）：</strong>在 <code>in_hand_pivot</code> 上将单尺度基座从 <code>83.33%</code> 推至 <strong><code>95.00% (OccDrop-DSRL) → 97.50% (+Q_obs Best-of-8)</code></strong>、双尺度基座从 <code>90.00%</code> 推至 <strong><code>93.33%</code></strong>；在 <code>fragile_slip_lift</code> 上推至 <strong><code>94.17%</code>（易碎件捏碎数减半 <code>13→7</code>，重物 <code>54/54</code> 全过）</strong>；在最难的跨时间盲分拣 <code>tactile_blind_sort</code> 上定位出 GelSight 力场可观测性盲区（<code>AUC=0.58</code>）与关节伺服跟踪柔顺信号（<code>AUC=1.000</code>），将成功率从 <code>56.67%</code> 零回退推至 <strong><code>68.33% (+14/-0, p=0.000122)</code></strong>！</li>
+          </ul>
+        </div>
+      </div>
+      <div class="status-row">
+        <span class="dot wait"></span>
+        <div>
+          <strong>唯一外部权限阻塞项（非算法问题）：</strong>
+          <code>T-0020 R5</code> 跨任务验证 <code>adjust_bottle</code> 因读取远端共享目录 <code>/data/yanqimai/.../formal/C2R</code> 遇到操作系统文件权限 <code>EACCES</code>（<code>D-0012</code>），待目录所有者开放读权限后即可直接复跑同一套脚本。
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1: Why BC plateaus and what RL/DAgger actually add -->
+    <section id="sec-why-rl">
+      <h2><span class="sec-num">1</span>零基础直觉：为什么模仿学习（BC）会卡死，强化学习到底多做了什么？</h2>
+      <p>
+        原版 INTACT 的离线训练本质上是<strong>行为克隆（Behavior Cloning, BC）</strong>加上潜空间世界模型辅助损失：收集 550 条专家成功轨迹，给定当前画面 <span class="math">I<sub>t</sub></span>、目标画面 <span class="math">I<sub>g</sub></span> 和过去 15 步关节角历史 <span class="math">q<sub>t-14:t</sub></span>，让动作网络直接回归专家下一步的动作块。
+      </p>
+
+      <div class="callout amber">
+        <strong class="label">模仿学习的致命软肋：复合误差（Compounding Error / 分布偏移）</strong>
+        离线演示里的老师是个“老司机”，永远开在马路正中间，所以<strong>训练数据里几乎全是“在马路中间怎么直行”的样本，完全没有“快撞上马路牙子时怎么打方向盘救回来”的样本</strong>。到了闭环测试时，哪怕模型在第 3 个动作块只偏了 <code>3 mm</code>，轻轻擦碰了一下细长的红方块，画面和关节历史立刻进入了训练数据从未见过的“陌生区（Out-of-Distribution）”。此时模型开始瞎猜，越猜越偏，最终把方块撞倒、原地卡死耗尽 800 步。
+      </div>
+
+      <!-- SVG 1: BC vs DAgger vs RL Manifold -->
+      <div class="diagram-box">
+        <svg viewBox="0 0 920 260" width="100%" style="max-width:920px;display:block;margin:0 auto;">
+          <defs>
+            <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+            <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
+            </marker>
+            <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+            </marker>
+            <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+            </marker>
+          </defs>
+          <!-- Safe corridor -->
+          <path d="M 60 150 C 260 140, 560 110, 850 115" stroke="#dbeafe" stroke-width="56" fill="none" stroke-linecap="round"/>
+          <path d="M 60 150 C 260 140, 560 110, 850 115" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6,5" fill="none" marker-end="url(#arr-gray)"/>
+          <text x="430" y="96" fill="#475569" font-size="12.5" font-weight="600">离线专家演示走廊（BC 只见过蓝色带内部）</text>
+
+          <!-- Start & Goal -->
+          <circle cx="60" cy="150" r="9" fill="#0f172a"/>
+          <text x="42" y="178" fill="#0f172a" font-size="13" font-weight="700">起点 s₀</text>
+          <circle cx="855" cy="115" r="11" fill="#059669"/>
+          <text x="815" y="146" fill="#059669" font-size="13" font-weight="700">成功目标</text>
+
+          <!-- BC Drift -->
+          <path d="M 60 150 C 180 146, 260 156, 330 176 C 410 198, 490 228, 590 238" stroke="#e11d48" stroke-width="3" fill="none" marker-end="url(#arr-red)"/>
+          <circle cx="330" cy="176" r="6" fill="#e11d48"/>
+          <text x="265" y="198" fill="#be123c" font-size="12.5" font-weight="700">第 3 块轻微擦碰偏出走廊</text>
+          <text x="598" y="242" fill="#e11d48" font-size="12.5" font-weight="700">纯 BC：越偏越懵 → 撞倒方块失败</text>
+
+          <!-- DAgger Recovery -->
+          <path d="M 330 176 C 400 172, 470 135, 580 120" stroke="#0d9488" stroke-width="3" fill="none" marker-end="url(#arr-teal)"/>
+          <text x="395" y="164" fill="#0f766e" font-size="12.5" font-weight="700">路线 A（DAgger）：回滚到偏航点，请规划专家手把手示范怎么拉回走廊</text>
+
+          <!-- RL Exploration -->
+          <path d="M 240 146 C 310 112, 390 88, 500 98" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4,4" fill="none"/>
+          <text x="275" y="76" fill="#64748b" font-size="12">RL 试探 1：松爪太早 → 扣分 (A &lt; 0)，压低概率</text>
+          <path d="M 240 146 C 330 132, 450 115, 650 113" stroke="#2563eb" stroke-width="3" fill="none" marker-end="url(#arr-blue)"/>
+          <text x="485" y="64" fill="#1d4ed8" font-size="12.5" font-weight="700">路线 B（RL）：自己加微小噪声试探多条路 → 哪条得分高 (A &gt; 0) 就强化哪条</text>
+        </svg>
+        <div class="diagram-caption">图 1：模仿学习（BC）、在线专家纠偏（DAgger）与强化学习（RL）在状态空间中的本质区别</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">路线 A：在线纠偏（DAgger 家族）<span class="tag tag-teal">有标准答案监督</span></div>
+          <p style="margin-bottom:0">
+            <strong>核心逻辑：</strong>先让学生自己跑，一旦发现它快要犯错，立刻请“老师”（仿真里的 cuRobo/MPLib 运动规划器，或真机遥操员）从那个偏航位置接手把任务做完。把这段“绝地求生”录下来当新教材喂给学生。<strong>优点：梯度极准、几十条就能涨十几个点；缺点：必须得有个老师能随时接管。</strong>
+          </p>
+        </div>
+        <div class="card">
+          <div class="card-title">路线 B：强化学习（RL 家族）<span class="tag tag-blue">无标准动作、靠打分试错</span></div>
+          <p style="margin-bottom:0">
+            <strong>核心逻辑：</strong>没有老师给标准动作（比如视触觉 <code>0.22 mm</code> 滑移扶正很难写规则规划器），只定一个打分规则（奖励函数）。让学生每次输出动作时带一点随机微扰去试，<strong>试出高分动作就调大它的生成概率，试出低分动作就压低概率</strong>。<strong>优点：不依赖外部专家，上限可超越演示者；缺点：容易探索不到正样本，或把原模型训崩。</strong>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: 6 RL Concepts for Beginners -->
+    <section id="sec-glossary">
+      <h2><span class="sec-num">2</span>强化学习初学者必读：6 个核心概念“人话词典”</h2>
+      <p>
+        看懂后面所有 8 种算法，只需要先搞懂下面这 6 个积木块。每个概念都对应我们代码里的几行真实张量运算：
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">① 随机策略 π<sub>θ</sub>(a | s) 与对数概率 log π<span class="tag tag-blue">为什么不能只输出死数字？</span></div>
+          <p>
+            模仿学习里网络直接输出确定性动作 <span class="math">μ<sub>θ</sub>(s)</span>，算 <span class="math">‖μ<sub>θ</sub>(s) − a<sub>专家</sub>‖²</span> 就能求导。但 RL <strong>没有 <span class="math">a<sub>专家</sub></span></strong>！如果网络每次在状态 <span class="math">s</span> 都输出同一个死数字，它永远试不出新结果。
+          </p>
+          <p style="margin-bottom:0">
+            所以 RL 把动作变成高斯分布采样：<span class="math">a = μ<sub>θ</sub>(s) + σ · ε</span>（<span class="math">ε ~ N(0, 1)</span>）。这样任何一次试出来的动作 <span class="math">a</span> 都有一个可求导的<strong>对数概率</strong>：
+            <br/><code>log_prob = -0.5 * ((a - mu)**2 / var + log(var))</code>。
+            如果动作 <span class="math">a</span> 拿了高分，梯度上升增大 <code>log_prob</code>，本质上就是把均值 <span class="math">μ<sub>θ</sub>(s)</span> 往刚才歪打正着的 <span class="math">a</span> 拉近！
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">② 稀疏奖励 vs 阶段势函数塑形（PBRS）<span class="tag tag-teal">怎么解决“800步只给1个总分”？</span></div>
+          <p>
+            如果跑完 800 步成功给 <code>+1</code>、失败给 <code>0</code>（<strong>稀疏奖励</strong>），一旦某局失败了，第 1 块抓得好不好、第 10 块交接歪没歪全得 <code>0</code> 分，模型根本不知道错在哪一步（信用分配难题）。
+          </p>
+          <p style="margin-bottom:0">
+            但如果你直接每步给“离方块越近分越高”，机器人就会<strong>停在方块旁边原地刷分不干活</strong>！正确做法是定义状态“水位高度（势函数）” <span class="math">Φ(s)</span>（比如靠近=1分、左臂抓起=2.5分、右手接住=5分、放到垫上=8分），每一步只奖励<strong>水位的净增量</strong>：
+            <br/><span class="math">r<sub>k</sub> = γ Φ(s<sub>k+1</sub>) − Φ(s<sub>k</sub>)</span>。原地不动得负分，只有往前推进阶段才能拿正分！
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">③ 价值网络 V<sub>ψ</sub>(s)（Critic / 评委）与非对称特权输入<span class="tag tag-purple">只在训练期开天眼</span></div>
+          <p>
+            <strong>Critic（评委网络）</strong>不输出动作，只预测一个标量分数 <span class="math">V<sub>ψ</sub>(s)</span>：“从当前局面出发，按策略目前平均水平，到结束还能拿多少分？”（相当于给当前局面定一条<strong>及格线</strong>）。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>什么叫“非对称特权 Critic（Asymmetric Critic）”？</strong>训练全在仿真器里进行，仿真器知道方块的精确 3D 坐标和倾角！我们把这些真值喂给 Critic 当“标准答案参考书”让它打分极准，而<strong>Actor（演员）只准看相机图像和触觉</strong>。上真机部署时直接把 Critic 扔掉只留 Actor——<strong>白赚低方差打分，且 100% 零特权信息泄漏！</strong>
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">④ 优势函数 A<sub>k</sub>（Advantage）与 GAE<span class="tag tag-emerald">决定加分还是扣分的唯一指标</span></div>
+          <p>
+            假设某个困难局面平时只能拿 <code>2.0</code> 分（即 <span class="math">V(s<sub>k</sub>) = 2.0</span>），这次随机试探了一个动作 <span class="math">a<sub>k</sub></span>，结果拿到了 <code>3.5</code> 分，那么<strong>优势 <span class="math">A<sub>k</sub> = 3.5 − 2.0 = +1.5 &gt; 0</span></strong>（超常发挥！必须调高这个动作的概率）；若只拿到 <code>1.2</code> 分，则 <span class="math">A<sub>k</sub> = −0.8 &lt; 0</span>（发挥失常，压低概率）。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>GAE（广义优势估计）</strong>就是把单步意外惊喜 <span class="math">δ<sub>k</sub> = r<sub>k</sub> + γV(s<sub>k+1</sub>) − V(s<sub>k</sub>)</span> 顺着时间往回做指数衰减累加（权重 <span class="math">γλ ≈ 0.99×0.95</span>），兼顾短期立竿见影的效果与长期影响。
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">⑤ PPO 裁剪（Clipped Surrogate）<span class="tag tag-amber">给梯度踩刹车的稳定器</span></div>
+          <p>
+            收集一批轨迹后，我们想在上面反复更新几百步网络参数以压榨数据价值。但如果某一步更新太猛，新策略概率除以采集时旧策略概率的比值 <span class="math">ρ = π<sub>θ</sub>(a|s) / π<sub>old</sub>(a|s)</span> 飙到 10 倍，神经网络一步就飞出去了。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>PPO 的绝招极其简单：</strong>设置安全护栏 <span class="math">[1−ε, 1+ε]</span>（如 <code>[0.85, 1.15]</code>）。当 <span class="math">A &gt; 0</span> 时，一旦 <span class="math">ρ</span> 涨超过 <code>1.15</code> 倍就停止给梯度（见好就收）；当 <span class="math">A &lt; 0</span> 时，降破 <code>0.85</code> 倍也停止猛踹。这就是 PPO 成为机器人强化学习默认基石的原因。
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">⑥ KL 散度锚点（KL Anchor）<span class="tag tag-rose">拴住预训练模型的橡皮筋</span></div>
+          <p>
+            在大模型 / VLA 后训练里，哪怕有 PPO 裁剪，跑久了策略也可能为了钻仿真奖励空子而忘掉离线演示学到的自然动作姿态。于是加上一项 <strong>KL 惩罚</strong>：<span class="math">β<sub>KL</sub> ‖μ<sub>θ</sub>(s) − μ<sub>ref</sub>(s)‖²</span>，像一根橡皮筋把新策略拴在参考策略 <span class="math">π<sub>ref</sub></span> 身边。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>血泪教训：橡皮筋千万别拴错桩子！</strong>早期实验把 <span class="math">π<sub>ref</sub></span> 设成了 <code>46%</code> 的弱基线 <code>F0_40k</code>，结果策略刚靠 DAgger 学会 <code>60%</code>，又被橡皮筋硬生生拽回 <code>50%</code>；后来改成拴在 <code>60%</code> 策略自身（<strong>Self-KL</strong>），立刻冲上 <code>65.0%</code>！
+          </p>
+        </div>
+      </div>
+
+      <!-- Interactive Widget 1: T-0011 PBRS Truncation Bug Explorer -->
+      <div class="widget-box">
+        <div class="widget-header">
+          <div class="widget-title">交互实验台 1：亲手复现 <code>T-0011 Step B</code> 的“超时截断势函数悬崖 Bug”（抓稳率为何从 98% 跌到 6%？）</div>
+          <div class="btn-group">
+            <button class="ui-btn active" id="btn-pbrs-bug" onclick="setPbrsMode('bug')">错误写法：超时强制 alive = 0（实测踩坑）</button>
+            <button class="ui-btn" id="btn-pbrs-fix" onclick="setPbrsMode('fix')">正确写法：超时保留 Φ_end 与 V 自举</button>
+          </div>
+        </div>
+        <p style="font-size:13.8px;margin-top:0">
+          在盲插任务 <code>T-0011</code> 中，初始桌面状态势能 <span class="math">Φ(s₀) = 0.6</span>。拖动滑块改变机器人在整局（30 宏步）结束时的努力程度 <span class="math">Φ(s₂₉)</span>（躺平不抓 = <code>0.6</code>；抓稳方栓对准孔口但差一点没插进去 = <code>8.0</code>），观察第 29 步收到的奖励和 PPO 学到的行为：
+        </p>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:10px 0;">
+          <label style="font-size:13.5px;font-weight:700;">机器人末步努力势能 Φ(s₂₉)：<span id="phi-val-lbl" style="color:var(--accent);">8.0（努力抓栓对准孔口）</span></label>
+          <input type="range" id="phi-slider" min="0.6" max="8.5" step="0.1" value="8.0" style="width:240px;" oninput="updatePbrsWidget()"/>
+        </div>
+        <div id="pbrs-readout" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <!-- Section 3: Method 1 - BN Drift Iron Law -->
+    <section id="sec-bn-law">
+      <h2><span class="sec-num">3</span>第一铁律：为什么不冻视觉与 BatchNorm 会把 INTACT 直接训崩？（方法 1）</h2>
+
+      <div class="method-card danger">
+        <div class="method-head">
+          <h3>方法 1：朴素端到端在线 RL / DAgger（全模型 <code>.train()</code> 解冻微调）</h3>
+          <span class="score-chip down">实测崩盘：46.0% → 30.0% ~ 35.0%（倒退 11 ~ 19 pp）</span>
+        </div>
+        <p>
+          <strong>直觉上最容易犯的错：</strong>很多初学者拿到预训练好的 40,000 步 INTACT 权重（<code>F0_40k</code>，成功率 <code>46.0%</code>），觉得“既然要做在线 RL 或 DAgger，那就全模型 <code>model.train()</code> 打开一起微调呗！”——结果不管是纯 RL（<code>33.0%</code>）、纯 DAgger（<code>35.0%</code>）还是混合训练（<code>30.0%</code>），<strong>2,000 步之内全线血崩</strong>。
+        </p>
+        <h4>给初学者的微观原理解释：BatchNorm 到底是怎么坏掉的？</h4>
+        <ol>
+          <li>INTACT 的三视角 ResNet18 编码器和 Projector 内部含有大量 <code>BatchNorm</code> 层。当处于 <code>.train()</code> 模式时，每一次前向传播都会用<strong>当前这一个 mini-batch 图片的均值和方差</strong>去改写模型存下来的全局 <code>running_mean</code> 和 <code>running_var</code>。</li>
+          <li>离线训练时，一个 batch 抽自 550 条五花八门的轨迹，统计量非常稳定；而在线 RL/DAgger 刚开始只跑了十来个失败场景，一个 batch 里全是高度雷同的“卡死画面”，再加上冷启动 AdamW <code>lr = 5e-5</code>（离线末期已退火到 <code>1e-5</code>，相当于放大了 5 倍冲击）。</li>
+          <li>日志实测 <code>BN_d</code>（BN 统计量漂移均值）飙到 <code>0.24 ~ 0.26</code>（最大单通道漂移 <code>6.80</code>）！<strong>这就好比飞行员正在练降落，你突然把他的近视眼镜换成了 800 度老花镜</strong>——潜空间目标向量 <span class="math">z<sub>goal</sub></span> 瞬间面目全非（离线验证集 goal loss 暴涨 <code>+23% ~ +39%</code>），后面的动作网络再怎么努力也救不回来。</li>
+        </ol>
+        <pre><code><span class="cm"># 我们后续所有有效方法强制执行的“防崩铁律”（vla_models.py / train_track1_all.py）</span>
+<span class="kw">def</span> <span class="fn">freeze_bn</span>(module: nn.Module):
+    <span class="kw">for</span> m <span class="kw">in</span> module.modules():
+        <span class="kw">if</span> isinstance(m, (nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d, nn.SyncBatchNorm)):
+            m.<span class="hl-good">eval</span>()  <span class="cm"># 强制锁死 running_mean / running_var，一步都不许变！</span>
+
+<span class="cm"># 只解冻决策层的 actor + q_encoder（约 3.17M / 17.70M 参数），视觉/触觉编码器与世界模型 100% 冻结</span>
+<span class="cm"># 训练结束保存前硬断言：assert bn_drift == 0.000000</span></code></pre>
+      </div>
+    </section>
+
+    <!-- Section 4: Methods 2, 3, 4 - Black-box RL, Rollback DAgger, RECAP -->
+    <section id="sec-dagger-recap">
+      <h2><span class="sec-num">4</span>纠偏与离线强化家族：黑盒 RL、回滚 DAgger 与 PI <code>RECAP</code>（方法 2 ~ 4）</h2>
+      <p>
+        修好 <code>BatchNorm</code> 漂移后，我们在双臂交接方块 <code>handover_block</code>（官方 100 局盲测，基线 <code>46.0%</code>，同机复现 <code>49.0%</code>）上依次测试了三类方法：
+      </p>
+
+      <!-- Method 2 -->
+      <div class="method-card">
+        <div class="method-head">
+          <h3>方法 2：冻结表征 + 黑盒纯在线 RL（<code>GRPO-PPO</code> / <code>Positive-Only RFT</code>）</h3>
+          <span class="score-chip flat">持平无增益：GRPO 46.0% ｜ RFT 48.0%（vs 基线 46%~49%）</span>
+        </div>
+        <div class="step-flow">
+          <div class="step-item"><b>Step 1 · 同种子组采样</b>挑 48 个训练场景，每个场景重置 4 次，每次给 <code>10×14</code> MP 系数加高斯探索噪声，共跑 <code>192</code> 局。</div>
+          <div class="step-item"><b>Step 2 · 整局结果打分</b>跑完 800 步看成功与否：成功得 <code>1</code> 分，失败得 <code>0</code> 分（无中间势函数，无 Critic 网络）。</div>
+          <div class="step-item"><b>Step 3 · 算组内相对优势</b><strong>GRPO</strong>（DeepSeek 同款思想）：同一场景 4 局互相比较，<span class="math">A<sub>i</sub> = (R<sub>i</sub> − R̄) / std(R)</span>；<strong>RFT</strong>：只挑得 1 分的局当新演示模仿。</div>
+          <div class="step-item"><b>Step 4 · 带 KL 更新 Actor</b>只更新 <code>actor + q_encoder</code>，加 <code>0.05 * KL</code> 防止偏离 <code>F0_40k</code>。</div>
+        </div>
+        <div class="callout amber" style="margin-bottom:0">
+          <strong class="label">初学者一眼看懂它为什么没涨点：零乘任何数都等于零！</strong>
+          在原本策略不会做的 <strong>25 个失败场景</strong>里，靠在 140 维 MP 系数上瞎抖高斯噪声，4 次尝试里居然有 <strong>23 个场景跑出来的分数是 <code>[0, 0, 0, 0]</code></strong>（只有 <code>2/25</code> 个场景侥幸撞对一次）！四个零的均值是 0、标准差也是 0，组内优势 <span class="math">A<sub>i</sub> ≡ 0</span>——模型在不会做的题上一丁点有效信号都没拿到，自然原地踏步。
+        </div>
+      </div>
+
+      <!-- Method 3 -->
+      <div class="method-card winner">
+        <div class="method-head">
+          <h3>方法 3：表征冻结式“失效前回滚 DAgger”（<code>Pre-Failure Rollback DAgger</code>，R1 → R2 → R3）</h3>
+          <span class="score-chip up">R1 破局：46.0% → 60.0% (+14 pp, p=0.0026) ｜ R2: 59.0% ｜ R3: 54.0%</span>
+        </div>
+        <p>
+          既然瞎蒙撞不出成功轨迹，我们在仿真里请出状态感知运动规划器（cuRobo / MPLib）当纠偏老师。但这里有一个<strong>极其关键的工程细节——为什么要“往失效前回滚 2 个动作块（32 步）”？</strong>
+        </p>
+
+        <!-- SVG 2: Pre-Failure Rollback DAgger -->
+        <div class="diagram-box">
+          <svg viewBox="0 0 880 185" width="100%" style="max-width:880px;display:block;margin:0 auto;">
+            <!-- Timeline bar -->
+            <line x1="50" y1="75" x2="830" y2="75" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/>
+            <!-- Chunks -->
+            <circle cx="90" cy="75" r="8" fill="#3b82f6"/>
+            <text x="68" y="52" font-size="12" fill="#334155">Chunk 0</text>
+            <circle cx="210" cy="75" r="8" fill="#3b82f6"/>
+            <text x="188" y="52" font-size="12" fill="#334155">Chunk 1</text>
+            <!-- Takeover point -->
+            <circle cx="330" cy="75" r="10" fill="#0d9488" stroke="#ccfbf1" stroke-width="4"/>
+            <text x="275" y="45" font-size="12.5" font-weight="700" fill="#0f766e">★ 回滚接管点 k_takeover (动作 32)</text>
+            <!-- Drift chunk -->
+            <circle cx="450" cy="75" r="8" fill="#f59e0b"/>
+            <text x="415" y="52" font-size="12" fill="#b45309">Chunk 3 (擦碰前夕)</text>
+            <!-- Failure chunk -->
+            <circle cx="570" cy="75" r="10" fill="#e11d48"/>
+            <text x="515" y="48" font-size="12.5" font-weight="700" fill="#e11d48">✖ first_bad_chunk：方块被撞倒！</text>
+            <text x="520" y="98" font-size="12" fill="#be123c">此时再让专家接管 → 方块已倒，救不活</text>
+
+            <!-- Rollback arrow -->
+            <path d="M 562 63 C 500 18, 400 18, 340 62" stroke="#0d9488" stroke-width="2.5" stroke-dasharray="5,4" fill="none" marker-end="url(#arr-teal)"/>
+            <text x="405" y="24" font-size="12" font-weight="700" fill="#0d9488">检测到撞倒 → 时光倒流回滚 2 个块</text>
+
+            <!-- Expert recovery branch -->
+            <path d="M 330 83 C 430 138, 620 142, 810 132" stroke="#059669" stroke-width="3.5" fill="none" marker-end="url(#arr-teal)"/>
+            <text x="355" y="156" font-size="12.5" font-weight="700" fill="#059669">保留学生走歪的机械臂位姿 + 15步因果历史，专家接手 100% (25/25) 救活！只监督这段绿色帧 (t ≥ takeover_idx)</text>
+          </svg>
+          <div class="diagram-caption">图 2：Pre-Failure Rollback DAgger 时间轴——既保留了学生真实的偏航状态分布，又保证了专家 100% 能救活，且绝不模仿接管前的错误前缀</div>
+        </div>
+
+        <p>
+          <strong>训练配方：</strong>冻结视觉编码器与全部 BN，每个训练 step 混合 <strong>80% 离线 CR550 演示</strong>（防遗忘基本功）+ <strong>20% 专家接管恢复段</strong>（<code>w_dag = 0.35</code>，且在 DAgger 数据上关闭世界模型前向预测损失，只算动作误差），<code>lr = 1.5e-5</code> 微调 2,000 步，仅用 <strong>25 条恢复轨迹（6,619 帧，耗时 7.8 分钟）</strong>就把成功率从 <code>46.0%</code> 拉升到 <strong><code>60.0%</code></strong>！
+        </p>
+        <div class="callout rose" style="margin-bottom:0">
+          <strong class="label">重要发现：为什么继续堆第 2 轮（56条 → 59%）、第 3 轮（85条 → 54%）纯正向 DAgger 反而饱和回落？</strong>
+          我们在 <code>T-0020</code> 里严格扩采到了 56 条（R2 四组超参全是 <code>57%~59%</code>）乃至 85 条（R3 <code>r3_actor = 54.0%</code>）。原因在于：第 1 轮 25 条已经把共性的“接近方块擦碰”修完了；后面的失败全是极端刁钻的边角情况。<strong>纯正向 DAgger 只有“往专家动作拉”的引力，没有“把学生惯犯错误推开”的斥力</strong>——窄分布救回样本越堆越多，Actor 在局部边缘状态过拟合，导致救回 5 个新难题的同时把原本做对的 9~11 个常规题忘掉了！
+        </div>
+      </div>
+
+      <!-- Method 4 -->
+      <div class="method-card">
+        <div class="method-head">
+          <h3>方法 4：<code>RECAP + CFG</code> 正负优势条件策略（复现 Physical Intelligence π<sub>0.6</sub>* 范式）</h3>
+          <span class="score-chip flat">Direct MP（有专家接管）：59.0%（比同轮纯 DAgger +3 pp）｜ Flow（无专家纯自采）：75.8%（掉点）</span>
+        </div>
+        <p>
+          为了解决上面“纯正向 DAgger 多轮过拟合、不知道什么是错动作”的问题，Physical Intelligence 在 <code>π<sub>0.6</sub>*</code> 中提出了 <strong>RECAP（Advantage-Conditioned Policy）</strong>。初学者可以把它理解成<strong>“同时给模型看满分作文和零分病句，考试时顺着满分减病句的方向下笔”</strong>：
+        </p>
+        <div class="step-flow">
+          <div class="step-item"><b>1. 划分正负样本</b><strong>好样本 (<code>I=+1</code>)：</strong>专家救回段 + Critic 评出高优势的成功块。<br/><strong>坏样本 (<code>I=-1</code>)：</strong>接管前 48 步学生刚走歪的漂移段 + 失败负优势块（训练时 <code>detach</code> 本体编码器防污染）。</div>
+          <div class="step-item"><b>2. 零初始化条件嵌入</b>新增一个轻量 <code>RECAPAdapter</code>，将标签 <code>I ∈ {0, +1, -1}</code> 映射成 192 维向量加到 <code>q_emb</code> 上；最后一层全 0 初始化，第 0 步与原策略完全等价。</div>
+          <div class="step-item"><b>3. 15% 随机遮标签</b>训练正样本时以 15% 概率把标签抹成无条件 <code>I=0</code>，让一个网络同时学会画“好动作 <span class="math">w<sub>+</sub></span>”和“坏动作 <span class="math">w<sub>−</sub></span>”。</div>
+          <div class="step-item"><b>4. 推理正负对比 CFG</b>测试时前向算两次（<code>I=+1</code> 和 <code>I=-1</code>），输出：<br/><span class="math">ŵ = w<sub>+</sub> + β<sub>cfg</sub>(w<sub>+</sub> − w<sub>−</sub>)</span>（实测 <code>β=0.40</code> 最稳）。</div>
+        </div>
+
+        <!-- Interactive Widget 2: RECAP CFG Vector Intuition -->
+        <div class="widget-box">
+          <div class="widget-header">
+            <div class="widget-title">交互实验台 2：拖动 <code>CFG Scale (β)</code> 看正负对比引导如何推离“撞倒方块失误区”</div>
+            <span id="cfg-readout-badge" class="tag tag-emerald">当前 β = 0.40（最佳甜点区：59.0%）</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px;">
+            <label style="font-size:13.5px;font-weight:700;">对比引导强度 β<sub>cfg</sub>：<span id="cfg-val-lbl">0.40</span></label>
+            <input type="range" id="cfg-slider" min="0.0" max="1.4" step="0.05" value="0.40" style="width:240px;" oninput="updateCfgWidget()"/>
+          </div>
+          <svg id="cfg-svg" viewBox="0 0 760 150" width="100%" style="max-width:760px;display:block;margin:0 auto;background:#ffffff;border-radius:8px;border:1px solid #e2e8f0;"></svg>
+          <p id="cfg-desc" style="font-size:13.2px;margin:8px 0 0;color:var(--ink-2);"></p>
+        </div>
+
+        <p style="margin-bottom:0">
+          <strong>客观边界总结：</strong>① 在有 47 条专家救回 + 38 段失误前缀的 <code>handover_block</code> 上，<code>RECAP_CFG</code>（<code>59.0%</code>）比同数据池纯正向 DAgger <code>C1</code>（<code>56.0%</code>）高出 <strong><code>+3.0 pp</code></strong>（回退局数从 9 局压降到 5 局），确实防住了多轮过拟合，但因为纠偏总量只有 47 条（原论文用数百至上千条人工干预），尚未突破 60% 天花板；② 在<strong>完全没有专家接管、纯靠策略自博弈成败划分正负</strong>的 8 步流策略上，<code>RECAP-Flow</code> 反而从 <code>83.3%</code> 掉到 <code>75.8%</code>——因为自博弈样本分布太窄，直接解冻流网络微调会拉偏积分流场。
+        </p>
+      </div>
+    </section>
+
+    <!-- Section 5: Direct MP Closed-Loop RL (Method 5 & Method 6) -->
+    <section id="sec-ppo-mp">
+      <h2><span class="sec-num">5</span>闭环策略梯度（上）：Direct MP 动作头怎么强化？（方法 5 vs 方法 6）</h2>
+      <p>
+        在看具体强化方法前，先看清 INTACT 的<strong>第一种动作头结构——Direct MP（<code>TD_C16</code>，用于双臂 <code>handover_block</code>）</strong>：<code>TemporalActor</code> 单次前向直接输出 <code>10 × 14</code> 个运动原语（Motion Primitive）基函数权重矩阵 <span class="math">W</span>，再乘上固定的平滑基函数矩阵解码出未来 16 步丝滑的双臂关节轨迹（中间没有多步迭代积分）。在这个结构上，我们对比了<strong>“外挂残差补丁（方法 5）”</strong>与<strong>“内部受限微调（方法 6）”</strong>：
+      </p>
+
+      <!-- Method 5 -->
+      <div class="method-card">
+        <div class="method-head">
+          <h3>方法 5：<code>VLaRL + Foresight</code> 100% 冻结基座 + 零初始化有界闭环残差 PPO</h3>
+          <span class="score-chip flat">稳健不掉点：handover 59.0% ｜ pivot 84.17% (+0.83 pp) ｜ 盲插导出“接触漏斗定律”</span>
+        </div>
+        <p>
+          <strong>初学者直觉（“不动主刀医生的手，只在旁边配个微调助手”）：</strong>既然怕改坏预训练基座，那就把整个 INTACT（包括视觉、触觉、甚至原装动作头）<strong>100% 焊死一字不改</strong>！在输出端并联一个小巧的 3 层 MLP <code>ResidualHead</code>，专门预测微小的修正量 <span class="math">Δw</span>：
+        </p>
+        <div class="eq-block">
+          <span class="math">w<sub>exec</sub> = w<sub>base</sub><span class="rm">(冻结基座输出)</span> + B · <span class="rm">tanh</span>( f<sub>φ</sub>(z<sub>c</sub>, z<sub>g</sub> − z<sub>c</sub>, q<sub>emb</sub>, w<sub>base</sub>) )</span>
+          <div class="eq-note">其中 f<sub>φ</sub> 最后一层权重与偏置全初始化为 0 → 训练第 0 秒 Δw ≡ 0，100% 恒等于原策略；幅值上限 B 严格锁在手臂 ±0.065、夹爪 ±0.11</div>
+        </div>
+        <ul>
+          <li><strong>两阶段训练流程：</strong>① <strong>Critic 预热（Warmup）：</strong>先固定零残差策略，用 400 步训练非对称特权 <code>StateValueCritic</code> 把局面打分训准（解释方差 <code>0.41 → 0.54</code>），否则一开始 Critic 乱打分，第一步就会把零初始化残差带偏；② <strong>多轮在线 PPO：</strong>在 SAPIEN/Isaac 仿真里带噪交互两轮，在线随机探索成功率从第 1 轮 <code>34.9%</code> 跃升到第 2 轮 <strong><code>63.8%</code></strong>！</li>
+          <li><strong>三大实测发现（优点与天花板都很清楚）：</strong>
+            <ol>
+              <li><strong>零遗忘安全垫：</strong>保存前逐字节校验主模型权重 100% 未变，确定性盲测在 <code>handover</code> 拿到 <code>59.0%</code>、在 <code>in_hand_pivot</code> 拿到 <code>84.17%</code>（<code>+0.83 pp</code>）。</li>
+              <li><strong>外层硬加补丁的代价：</strong>因为 <span class="math">Δw</span> 是在原动作头外部硬叠加上去的，在两个动作块交界处会轻微破坏原有的双臂协同顺滑度（<code>handover</code> 块间加加速度 <code>jerk_mean</code> 从基线 <code>0.655</code> 升至 <code>0.7344</code>）。</li>
+              <li><strong><code>T-0011</code> 盲插实验确立的“接触漏斗可达性定律”：</strong>在 <code>1.2~3.0 mm</code> 紧公差插拔任务中，如果冻结的纯视觉基座（受限于 <code>128×128</code> 低分辨率 RGB）在自由空间搬运阶段就偏了 <code>~100 mm</code>，根本没把栓尖送进孔口周围 <code>&lt; 15 mm</code> 的接触漏斗区，那么自由空间接触力恒为 <code>0.0 N</code>，有界残差 <span class="math">|Δa| ≤ 0.12</span> 没有任何接触信号可借力。<strong>只有基座先把末端送进接触邻域，力触觉残差 RL 才能发力！</strong></li>
+            </ol>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Method 6: Winner for Direct MP -->
+      <div class="method-card winner">
+        <div class="method-head">
+          <h3>方法 6：<code>High-Base Self-KL Stage-PPO</code>（高基线自身 KL 锚定 + 逐块阶段势函数 PPO）</h3>
+          <span class="score-chip up">★ Direct MP 全场冠军：46.0% → 60.0% (R1) → 65.0% (+19.0 pp, p=0.00031, 全场最平滑)</span>
+        </div>
+        <p>
+          为什么之前早期的混合 RL（<code>v2_hybrid_actor</code>）只有 <code>50.0%</code>，而这次的 <code>M3a: High-Base Self-KL Stage-PPO</code> 一举冲上 <strong><code>65.0%</code></strong>（比同池第 2 轮纯 DAgger <code>56.0%</code> 高出整整 <code>+9.0 pp</code>，且块间跳变 <code>jump_mean = 0.02155</code> 比基线还平滑）？因为它精准治好了早期 RL 的<strong>三个病根</strong>：
+        </p>
+
+        <div class="grid-3">
+          <div class="card featured-emerald">
+            <div class="card-title">处方 1：换高起点 + 自身 KL<span class="tag tag-emerald">防弱基线回拉</span></div>
+            <p style="font-size:13.8px;margin-bottom:0">
+              从 R1 DAgger 训出的 <code>60%</code> 策略起步，且<strong>把 KL 橡皮筋严格拴在 <code>60%</code> 策略自己身上</strong>（<code>w_ref_self</code>），彻底砍掉拉回 <code>46%</code> <code>F0_40k</code> 的错误约束（实测第 2000 步 <code>kl_self = 0.0416</code>，稳而不僵）。
+            </p>
+          </div>
+          <div class="card featured-emerald">
+            <div class="card-title">处方 2：五阶段逐块势函数<span class="tag tag-emerald">精准到块归因</span></div>
+            <p style="font-size:13.8px;margin-bottom:0">
+              把 800 步拆成约 20 个动作块，用仿真真值定义单调五阶段势能 <span class="math">Φ(s) ∈ [−2, 8.5]</span>：<strong>左臂靠近 → 左抓抬升 → 双臂空中靠拢 → 右手抓稳交接 → 移向目标垫（撞倒扣 1.8 分）</strong>，逐块算差分奖励 + 10D 特权 Critic GAE。
+            </p>
+          </div>
+          <div class="card featured-emerald">
+            <div class="card-title">处方 3：内部平滑 + 正优势锁<span class="tag tag-emerald">零块间抖动</span></div>
+            <p style="font-size:13.8px;margin-bottom:0">
+              不挂外部残差补丁，直接在 <code>TemporalActor</code> 内部优化 MP 系数，并对成功局里 <span class="math">A<sub>k</sub> &gt; 0.1</span> 的高优势块加优势加权回归（AWR）+ 50% 离线演示保底，所以轨迹反而比原模型更丝滑。
+            </p>
+          </div>
+        </div>
+
+        <div class="eq-block">
+          <span class="math">ℒ<sub>total</sub> = 0.5 · ℒ<sub>offline</sub> + 0.35 · ( ℒ<sub>PPO-clip</sub> + 0.6 · ℒ<sub>AWR+</sub> + 0.12 · ‖w<sub>θ</sub> − w<sub>v2_dagger</sub>‖² / σ² )</span>
+          <div class="eq-note">注：虽较初始 F0_40k (46%) 提升极显著 (p = 0.000311)，但客观指出在 N=100 样本量下相对 60% R1 锚点 (+11/-6) 的双侧 McNemar p = 0.332，后续扩至 200~300 场景可进一步压窄置信区间</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 6: Flow Policy RL (Method 7 vs Method 8) -->
+    <section id="sec-flow-rl">
+      <h2><span class="sec-num">6</span>闭环策略梯度（下）：8 步流策略（Flow Matching）巅峰对决——为什么 <code>DSRL</code> 大胜而 <code>ReinFlow</code> 翻车？</h2>
+      <p>
+        在视触觉灵巧操作基座 <strong><code>VT-JEPA-INTACT</code></strong>（以及 <code>shake_bottle</code> 等流模型任务）中，动作头不再是一步回归，而是 <strong>8 步欧拉积分的条件流匹配网络（<code>CFMTemporalActor</code>）</strong>：
+      </p>
+      <div class="eq-block">
+        <span class="math">a<sub>0</sub> = x<sub>0</sub> , &nbsp;&nbsp; a<sub>(k+1)/8</sub> = a<sub>k/8</sub> + <span class="rm">⅛</span> · v<sub>θ</sub>( a<sub>k/8</sub>, τ<sub>k</sub> | z<sub>v</sub>, z<sub>g</sub>, q, z<sub>tac</sub> ) , &nbsp;&nbsp; k = 0, 1, …, 7</span>
+        <div class="eq-note">平时确定性推理默认从原点 x<sub>0</sub> = 0 出发，顺着速度场 v<sub>θ</sub> 连走 8 步，输出 8×7 维精细动作块（在 in_hand_pivot 中夹爪受控滑移裕度仅 0.22 mm！）</div>
+      </div>
+
+      <p>
+        <strong>给初学者的核心难题：</strong>上面的 8 步欧拉积分如果从固定的 <span class="math">x<sub>0</sub> = 0</span> 出发、中间也不加噪声，它就是一个确定性函数，算不出动作概率 <span class="math">log π(a|s)</span>，没法直接套 PPO！学术界目前有<strong>两条截然相反的破局思路</strong>，我们在 <code>in_hand_pivot</code>（120 局配对盲测：Clean 40 + 视觉遮挡 Occluded 40 + 域外倾角扰动 Perturb 40，基线 <code>pivot_V2 = 100/120 = 83.33%</code>）上做了正面硬刚：
+      </p>
+
+      <!-- Interactive Widget 3: 8-Step Flow ODE Visualizer (Base vs ReinFlow vs DSRL) -->
+      <div class="widget-box">
+        <div class="widget-header">
+          <div class="widget-title">交互实验台 3：点击切换观看 8 步流积分轨迹——“改滑道加步噪声（ReinFlow）” vs “冻滑道选起点 x₀（DSRL）”</div>
+          <div class="btn-group">
+            <button class="ui-btn" id="btn-flow-base" onclick="drawFlowMode('base')">基线 pivot_V2 (x₀=0，83.3%)</button>
+            <button class="ui-btn" id="btn-flow-rein" onclick="drawFlowMode('reinflow')">方法 7：ReinFlow 步噪声改流场 (78.3% 掉点)</button>
+            <button class="ui-btn active" id="btn-flow-dsrl" onclick="drawFlowMode('dsrl')">★ 方法 8：DSRL 冻流场选起点 x₀ (95.0% 夺冠)</button>
+          </div>
+        </div>
+        <canvas id="flow-canvas" width="840" height="240" style="width:100%;max-width:840px;display:block;margin:0 auto;background:#ffffff;border-radius:10px;border:1px solid #e2e8f0;"></canvas>
+        <div id="flow-caption" style="font-size:13.5px;color:var(--ink-2);margin-top:10px;"></div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Method 7 -->
+        <div class="method-card danger" style="margin:0;">
+          <div class="method-head">
+            <h3>方法 7：<code>ReinFlow</code> 解冻流场 + 马尔可夫步噪声 PPO</h3>
+            <span class="score-chip down">确定性评测倒退：83.33% → 78.33% (-5.0 pp)</span>
+          </div>
+          <p>
+            <strong>怎么做：</strong>解冻 8 步流网络 <code>CFMTemporalActor</code>，在 8 步积分的<strong>每一步</strong>都往动作里踹一脚可学习高斯噪声 <span class="math">σ<sub>k</sub> ε<sub>k</sub></span>，把 8 步积分变成一条马尔可夫链，从而精确算出 8 步联合对数概率跑 PPO + 自身 KL。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>为什么翻车（极具欺骗性的现象）？</strong>训练时带着步噪声采样，批次成功率一度高达 <code>90%~100%</code>；但一到正式盲测切回确定性推理（关掉步噪声 <span class="math">ε<sub>k</sub> = 0</span>），总成功率立刻掉到 <strong><code>78.33%</code></strong>！因为每步加噪改变了中间时刻 <span class="math">τ ∈ (0,1)</span> 的轨迹分布，微调后的速度场学会了“依赖随机噪声互相抵消”；一旦撤掉噪声，积分轨迹直接偏离了 <code>0.22 mm</code> 的精细接触流形！
+          </p>
+        </div>
+
+        <!-- Method 8 -->
+        <div class="method-card winner" style="margin:0;">
+          <div class="method-head">
+            <h3>方法 8：<code>DSRL / FlowDAgger</code> 起点隐空间 x₀ 引导 RL</h3>
+            <span class="score-chip up">★ 流策略冠军：最高 95.00% ｜ 3 种子均值 91.39% ± 3.37%</span>
+          </div>
+          <p>
+            <strong>怎么做（极其优雅）：</strong>把预训练好的 8 步速度场 <span class="math">v<sub>θ</sub></span> 当成一条<strong>100% 冻结的光滑滑雪道（一丁点参数都不改！）</strong>。只训练一个轻量级领航员网络 <code>FlowNoiseSteeringHead</code>，根据当前视觉与双指触觉特征，预测<strong>从山顶哪个入口 <span class="math">x<sub>0</sub> ∈ [−0.75, 0.75]<sup>8×7</sup></span> 出发最好</strong>：
+            <br/><code>x0 = tanh(MLP(z_v, z_g - z_v, q, z_tac)) * 0.75</code>。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>为什么大杀四方？</strong>无论 <span class="math">x<sub>0</sub></span> 往哪偏一点，后面的 8 步滑行全都经过原装冻结流场 <span class="math">v<sub>θ</sub></span> 的物理耦合校正，输出的 8 步动作序列<strong>永远落在合法平滑流形上，绝对不会抖动或松爪</strong>！3 个独立随机种子（共 360 局）测出 <code>95.00% / 90.83% / 88.33%</code>，把此前基线 Clean 偏低（<code>75.0%</code>）的反常短板直接拉平到 <strong><code>93.33% ± 5.20%</code></strong>！
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 7: Comparison with Yuchen's SUGARv2 / WM-HOI -->
+    <section id="sec-yuchen">
+      <h2><span class="sec-num">7</span>横向视野：卞雨辰跑的 <code>SUGARv2 / WM-HOI</code> 强化方案跟我们差在哪、怎么合体？</h2>
+      <p>
+        理解了我们上面的 VLA 基座后训练，再看卞雨辰在双臂 Piper（<code>H20-96-3:/data/bianyuchen/sugarv2_piper/</code>）上跑的方案，就能一眼看清<strong>“单任务从头训专用小模型”</strong>与<strong>“通用基座后训练”</strong>这两条技术路线的清晰分工：
+      </p>
+
+      <!-- SVG 3: Yuchen Two-Stage vs INTACT Post-Training + Synergy -->
+      <div class="diagram-box">
+        <svg viewBox="0 0 920 235" width="100%" style="max-width:920px;display:block;margin:0 auto;">
+          <!-- Top Box: Yuchen's Pipeline -->
+          <rect x="20" y="16" width="880" height="92" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="36" y="38" font-size="13" font-weight="800" fill="#0f172a">雨辰路线（单任务专用小模型从头训，60ms 单步关节增量，无 MP）：</text>
+          <rect x="36" y="48" width="250" height="48" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+          <text x="48" y="68" font-size="12" font-weight="700" fill="#1d4ed8">RoboRAS A+B+C GPU 并行仿真</text>
+          <text x="48" y="85" font-size="11.5" fill="#475569">256 并行环境，不渲染相机，极快</text>
+          <path d="M 286 72 L 322 72" stroke="#64748b" stroke-width="2" marker-end="url(#arr-gray)"/>
+
+          <rect x="326" y="48" width="265" height="48" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="338" y="68" font-size="12" font-weight="700" fill="#047857">Stage 1：特权真值 Teacher (94%~100%)</text>
+          <text x="338" y="85" font-size="11.5" fill="#475569">敲铃: SUGARv2 PPO ｜ 交接: 叶雷 WM-HOI 16步BPTT</text>
+          <path d="M 591 72 L 627 72" stroke="#64748b" stroke-width="2" marker-end="url(#arr-gray)"/>
+
+          <rect x="631" y="48" width="252" height="48" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+          <text x="643" y="68" font-size="12" font-weight="700" fill="#b45309">Stage 2：三路 ResNet18 小视觉 Student</text>
+          <text x="643" y="85" font-size="11.5" fill="#475569">敲铃 98% (4.2ms) ｜ 交接掉至 70%~78% (遮挡折损)</text>
+
+          <!-- Bottom Box: INTACT Pipeline -->
+          <rect x="20" y="128" width="880" height="92" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="36" y="150" font-size="13" font-weight="800" fill="#0f172a">我们的 INTACT 路线（通用世界模型 + 视触觉大基座后训练，带 MP / 8步 Flow 天然平滑）：</text>
+          <rect x="36" y="160" width="250" height="48" rx="8" fill="#f5f3ff" stroke="#c4b5fd"/>
+          <text x="48" y="180" font-size="12" font-weight="700" fill="#6d28d9">离线多任务 INTACT 基座预训练</text>
+          <text x="48" y="197" font-size="11.5" fill="#475569">视觉/视触觉 JEPA 世界模型 + MP/Flow 头</text>
+          <path d="M 286 184 L 322 184" stroke="#64748b" stroke-width="2" marker-end="url(#arr-gray)"/>
+
+          <rect x="326" y="160" width="265" height="48" rx="8" fill="#f0fdfa" stroke="#5eead4"/>
+          <text x="338" y="180" font-size="12" font-weight="700" fill="#0f766e">Stage 1：锁 BN 回滚 DAgger 冷启动</text>
+          <text x="338" y="197" font-size="11.5" fill="#475569">仅 25 条恢复轨迹修补边缘失误 (46% → 60%)</text>
+          <path d="M 591 184 L 627 184" stroke="#64748b" stroke-width="2" marker-end="url(#arr-gray)"/>
+
+          <rect x="631" y="160" width="252" height="48" rx="8" fill="#ecfdf5" stroke="#34d399"/>
+          <text x="643" y="180" font-size="12" font-weight="700" fill="#047857">Stage 2：Self-KL PPO (65%) / DSRL (95%)</text>
+          <text x="643" y="197" font-size="11.5" fill="#475569">保持通用架构与跨块丝滑，无单步高频抖动</text>
+
+          <!-- Synergy Arrow -->
+          <path d="M 458 96 L 458 156" stroke="#e11d48" stroke-width="3" stroke-dasharray="5,3" marker-end="url(#arr-red)"/>
+          <rect x="468" y="109" width="268" height="22" rx="5" fill="#fff1f2" stroke="#fda4af"/>
+          <text x="476" y="124" font-size="11.5" font-weight="700" fill="#be123c">★ 最强合体：直接拿 98% 特权 Teacher 给 INTACT 当自动纠偏老师！</text>
+        </svg>
+        <div class="diagram-caption">图 3：雨辰 <code>SUGARv2 / WM-HOI</code> 专用小模型蒸馏路线 vs INTACT 基座后训练路线的优劣势互补关系</div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>对比维度</th>
+              <th>卞雨辰 <code>SUGARv2</code> / 叶雷 <code>WM-HOI</code> 方案</th>
+              <th>我们的 INTACT 后训练强化方案</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>核心训练对象</strong></td>
+              <td>单任务从零训轻量小模型（3×ResNet18 + MLP，无世界模型/语言/目标图条件）</td>
+              <td>在已预训练好的通用 INTACT / VT-JEPA 基座上做冻结表征后训练</td>
+            </tr>
+            <tr>
+              <td><strong>物理探索怎么加速？</strong></td>
+              <td><strong>不开相机！</strong>Stage 1 直接读仿真特权真值跑 256 并行 PPO（敲铃）或 <strong>16 步对象池可微世界模型解析梯度反传 BPTT + Muon 优化器</strong>（交接方块），1 小时内 Teacher 到 <code>98%</code></td>
+              <td>利用基座已有的 <code>46%~83%</code> 高起点，只用几十到两百条闭环轨迹在 MP 内部或流起点 <span class="math">x<sub>0</sub></span> 空间做精细强化</td>
+            </tr>
+            <tr>
+              <td><strong>动作表征与平滑度</strong></td>
+              <td><code>60 ms</code> 单步直出关节增量 <code>measured_q + delta</code>（<strong>无 MP 基函数</strong>，漏加平滑惩罚时真机高频抖动，后靠一阶/二阶 Jerk + CAPS 损失压制）</td>
+              <td><code>10×14</code> MP 基函数或 8 步冻结 Flow ODE，<strong>结构上天然保证低频平滑</strong>，跨块跳变极低</td>
+            </tr>
+            <tr>
+              <td><strong>主要短板与瓶颈</strong></td>
+              <td>① <strong>一任务一工程</strong>（每换任务都要重写专属真值、解析长方体 SDF 与十几个奖励权重）；② 复杂双臂交接从特权 Teacher (<code>98%</code>) 蒸馏到小视觉 Student 时掉到 <code>70%~78%</code>（低速强外参扰动下掉至 <code>46%</code>）</td>
+              <td>在线纠偏若依赖手写 cuRobo/MPLib 规则规划器，遇到复杂接触任务不好写规则专家</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 8: Master Quantitative Table -->
+    <section id="sec-master-table">
+      <h2><span class="sec-num">8</span>全景实验成绩单（全部为严格配对留出集物理闭环实测）</h2>
+
+      <h3>8.1 Track 1：双臂交接方块 <code>handover_block</code>（<code>INTACT TD_C16</code> Direct MP，官方 100 局 <code>BANK_CANDIDATE</code> 盲测）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>类别</th>
+              <th>方法名称</th>
+              <th>怎么做的（一句话核心机制）</th>
+              <th>100局成功率</th>
+              <th>vs F0_40k (46%) 胜/负 (p)</th>
+              <th>平滑度 jump / jerk</th>
+              <th>BN_d</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>基线</td>
+              <td><code>B0: F0_40k</code></td>
+              <td>离线 CR550 演示训练 40k 步只读锚点（同机 H200 复现为 49.0%）</td>
+              <td>46.0%</td>
+              <td>—</td>
+              <td>0.0218 / 0.651</td>
+              <td>0.0</td>
+            </tr>
+            <tr class="row-bad">
+              <td>反面</td>
+              <td><code>v1: 朴素端到端 RL/DAgger</code></td>
+              <td>未冻结视觉编码器与 BatchNorm，<code>lr=5e-5</code> 全模型微调</td>
+              <td>30.0% ~ 35.0%</td>
+              <td>倒退 -11 ~ -16 pp</td>
+              <td>0.0235 / 0.780</td>
+              <td>0.25</td>
+            </tr>
+            <tr>
+              <td>纯 RL</td>
+              <td><code>v2_rl_grpo</code> / <code>v2_rl_rft</code></td>
+              <td>冻表征+BN，48 场景×4 高斯噪声探索，整局 0/1 稀疏奖励</td>
+              <td>46.0% / 48.0%</td>
+              <td>持平 (p ≥ 0.75)</td>
+              <td>0.0226 / 0.685</td>
+              <td>0.0</td>
+            </tr>
+            <tr>
+              <td>早期混合</td>
+              <td><code>v2_hybrid_actor</code></td>
+              <td>DAgger + RFT，但错误地加了 <code>0.05 * KL</code> 拉回 46% 弱基线</td>
+              <td>50.0%</td>
+              <td>+4 pp (p = 0.289)</td>
+              <td>0.0225 / 0.668</td>
+              <td>0.0</td>
+            </tr>
+            <tr class="row-win">
+              <td>冷启动</td>
+              <td><code>B1: R1 v2_dagger_actor</code></td>
+              <td>冻表征+BN，失效前回滚 2 块专家救回（仅 25 条 / 6,619 帧）</td>
+              <td><strong>60.0%</strong></td>
+              <td><strong>+17 / -3 (0.0026)</strong></td>
+              <td>0.0220 / 0.655</td>
+              <td>0.0</td>
+            </tr>
+            <tr>
+              <td>多轮 DAgger</td>
+              <td><code>R2 四组消融</code> → <code>R3 Actor</code></td>
+              <td>纯正向纠偏继续扩采至 56 条（R2）→ 85 条（R3），窄分布过拟合</td>
+              <td>57%~59% → 54.0%</td>
+              <td>较 R1 回落 -1 ~ -6 pp</td>
+              <td>0.0223 / 0.719</td>
+              <td>0.0</td>
+            </tr>
+            <tr>
+              <td>离线强化</td>
+              <td><code>M1b: RECAP_CFG (0.40)</code></td>
+              <td>正样本(救回) + 负样本(接管前48步漂移) + 推理正负对比 CFG（同池纯DAgger 56%）</td>
+              <td>59.0%</td>
+              <td>+15 / -2 (0.0024)</td>
+              <td>0.0221 / 0.659</td>
+              <td>0.0</td>
+            </tr>
+            <tr>
+              <td>残差 RL</td>
+              <td><code>M2a: VLaRL_ResidualPPO</code></td>
+              <td>100% 冻死 B1 + 零初始化有界 MP 残差头 + 特权 Critic 预热 + 两轮在线 PPO</td>
+              <td>59.0%</td>
+              <td>+15 / -2 (0.0024)</td>
+              <td>0.0233 / 0.734</td>
+              <td>0.0</td>
+            </tr>
+            <tr>
+              <td>视觉微调 (W2)</td>
+              <td><code>E1: R3_VisualLoRA</code></td>
+              <td>85 条 R3 纠偏 + 视觉编码器注入 Rank-8 LoRA（锁死 BN）</td>
+              <td>55.0%</td>
+              <td>+11 / -2 (0.0225)</td>
+              <td>0.0223 / 0.717</td>
+              <td>0.0</td>
+            </tr>
+            <tr class="row-bad">
+              <td>偏好优化 (W2)</td>
+              <td><code>M4a: ChunkDPO (β=0.25)</code></td>
+              <td>2,095 组同种子胜负块对跑免 Critic DPO（训练偏好率 96.9%，负项排斥致外推）</td>
+              <td>46.0%</td>
+              <td>+14 / -14 (较 B1 -14pp)</td>
+              <td><strong>0.0414 / 1.299 (劣化2x)</strong></td>
+              <td>0.0</td>
+            </tr>
+            <tr class="row-win">
+              <td><strong>最佳 RL</strong></td>
+              <td><strong><code>M3a: HighBase_SelfKL_PPO</code></strong></td>
+              <td><strong>从 60% B1 起步 + KL 锚定 B1 自身 + 五阶段逐块势函数差分 GAE + 正优势 AWR</strong></td>
+              <td><strong>65.0%</strong></td>
+              <td><strong>+23 / -4 (0.00031)</strong></td>
+              <td><strong>0.02155</strong> / 0.666</td>
+              <td>0.0</td>
+            </tr>
+            <tr class="row-win">
+              <td>世界模型门控 (W2)</td>
+              <td><code>M4b: WM_QBestOf8</code></td>
+              <td>冻结 M3a + JEPA <code>predictor</code> 推演未来潜变量 + 蒸馏 Q 保守门控重排</td>
+              <td><strong>65.0%</strong></td>
+              <td><strong>+23 / -4 (零回退)</strong></td>
+              <td>0.02161 / 0.669</td>
+              <td>0.0</td>
+            </tr>
+            <tr>
+              <td>二轮自采 (W2)</td>
+              <td><code>M4c: IterSelfKL_R2</code></td>
+              <td>在 M3a 上扩采二轮高斯参数噪声轨迹 + 混入旧 R1 纠偏锚点（向 60% 轻微回拉）</td>
+              <td>59.0%</td>
+              <td>+18 / -5 (0.0106)</td>
+              <td>0.02214 / 0.685</td>
+              <td>0.0</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>8.2 Track 2：三大视触觉任务全集（<code>VT-JEPA-INTACT</code> &amp; <code>DualScaleVTINTACT</code> 8 步 Flow ODE，每组 120 局配对盲测）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>任务与基座</th>
+              <th>方法名称</th>
+              <th>8 步流网络状态</th>
+              <th>Clean (40)</th>
+              <th>OOD-Occluded (40)</th>
+              <th>OOD-Perturb (40)</th>
+              <th>总成功率 (N=120)</th>
+              <th>vs 对应基座胜/负 (McNemar p)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><code>pivot_V2</code>（只读基线）</td>
+              <td>原始权重</td>
+              <td>75.0% (30)</td>
+              <td>95.0% (38)</td>
+              <td>80.0% (32)</td>
+              <td><strong>83.33%</strong> (100/120)</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><code>F2a: Base + Q_obs Best-of-8</code> (W2)</td>
+              <td>100% 冻结 (无 RL 头)</td>
+              <td>80.0% (32)</td>
+              <td>92.5% (37)</td>
+              <td>77.5% (31)</td>
+              <td>83.33% (100/120)</td>
+              <td>+14 / -14 (p = 1.000)</td>
+            </tr>
+            <tr class="row-win">
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><strong><code>M3b: DSRL 三种子均值 ± SD</code></strong></td>
+              <td><strong>100% 冻结</strong></td>
+              <td><strong>93.3% ± 5.2%</strong></td>
+              <td>89.2% ± 8.0%</td>
+              <td><strong>91.7% ± 5.2%</strong></td>
+              <td><strong>91.39% ± 3.37%</strong></td>
+              <td><strong>3/3 种子全胜 (+8.06 pp)</strong></td>
+            </tr>
+            <tr class="row-win">
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><strong><code>F1: OccDrop-DSRL (K=1)</code> (W2)</strong></td>
+              <td><strong>100% 冻结</strong></td>
+              <td><strong>100.0% (40)</strong></td>
+              <td><strong>92.5% (37)</strong></td>
+              <td><strong>92.5% (37)</strong></td>
+              <td><strong>95.00% (114/120)</strong></td>
+              <td><strong>+18 / -4 (p = 0.00434)</strong></td>
+            </tr>
+            <tr class="row-win">
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><strong>★ <code>F2b: OccDrop-DSRL + QBest8</code> (W2)</strong></td>
+              <td><strong>100% 冻结</strong></td>
+              <td><strong>100.0% (40)</strong></td>
+              <td><strong>97.5% (39)</strong></td>
+              <td><strong>95.0% (38)</strong></td>
+              <td><strong>97.50% (117/120)</strong></td>
+              <td><strong>+20 / -3 (p = 0.000488)</strong></td>
+            </tr>
+            <tr>
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><code>M2b: VLaRL 闭环触觉动作残差 PPO</code></td>
+              <td>100% 冻结</td>
+              <td>87.5% (35)</td>
+              <td>90.0% (36)</td>
+              <td>75.0% (30)</td>
+              <td>84.17% (101/120)</td>
+              <td>+12 / -11 (p = 1.000)</td>
+            </tr>
+            <tr class="row-bad">
+              <td><code>in_hand_pivot</code> (单尺度)</td>
+              <td><code>M3c: ReinFlow</code> / <code>M1b: RECAP-Flow</code></td>
+              <td>解冻微调</td>
+              <td>72.5% / 65.0%</td>
+              <td>92.5% / 95.0%</td>
+              <td>70.0% / 67.5%</td>
+              <td>78.33% / 75.83%</td>
+              <td>倒退 -5.0 ~ -7.5 pp</td>
+            </tr>
+            <tr class="row-win">
+              <td><code>in_hand_pivot</code> (双尺度 90%)</td>
+              <td><strong><code>F5b: DualScale + OccDrop-DSRL + QBest8</code> (W2)</strong></td>
+              <td><strong>100% 冻结</strong></td>
+              <td><strong>92.5% (37)</strong></td>
+              <td><strong>92.5% (37)</strong></td>
+              <td><strong>95.0% (38)</strong></td>
+              <td><strong>93.33% (112/120)</strong></td>
+              <td><strong>+10 / -6 (+3.33 pp)</strong></td>
+            </tr>
+            <tr class="row-win">
+              <td><code>fragile_slip_lift</code> (双尺度 89.2%)</td>
+              <td><strong>★ <code>F4: Safety-Slip-DSRL</code> (W2)</strong></td>
+              <td><strong>100% 冻结</strong></td>
+              <td><strong>95.0% (38)</strong></td>
+              <td><strong>95.0% (38)</strong></td>
+              <td><strong>92.5% (37)</strong></td>
+              <td><strong>94.17% (113/120)</strong></td>
+              <td><strong>+11 / -5 (+5.0 pp，捏碎 13→7)</strong></td>
+            </tr>
+            <tr>
+              <td><code>tactile_blind_sort</code> (双尺度 56.7%)</td>
+              <td><code>F3a/F3b: GelSight-Only DSRL / CondSteer</code> (W2)</td>
+              <td>100% 冻结</td>
+              <td>60.0% (24)</td>
+              <td>57.5% / 62.5%</td>
+              <td>62.5% (25)</td>
+              <td>60.00% / 61.67%</td>
+              <td>+5/-1 或 +7/-1 (触觉力场 AUC=0.58)</td>
+            </tr>
+            <tr class="row-win">
+              <td><code>tactile_blind_sort</code> (双尺度 56.7%)</td>
+              <td><strong>★ <code>F3d: 关节柔顺感知 + 纯流内条件引导</code> (W2)</strong></td>
+              <td><strong>100% 冻结 (Δa=0)</strong></td>
+              <td><strong>70.0% (28)</strong></td>
+              <td><strong>62.5% (25)</strong></td>
+              <td><strong>72.5% (29)</strong></td>
+              <td><strong>68.33% (82/120)</strong></td>
+              <td><strong>+14 / -0 零回退 (p = 0.000122)</strong></td>
+            </tr>
+            <tr class="row-bad">
+              <td><code>tactile_blind_sort</code> (双尺度 56.7%)</td>
+              <td><code>F3e: 关节柔顺感知 + 流外大残差</code> (W2)</td>
+              <td>100% 冻结 (|Δa|≤2.4)</td>
+              <td>55.0% (22)</td>
+              <td>57.5% (23)</td>
+              <td>55.0% (22)</td>
+              <td>55.83% (67/120)</td>
+              <td>+1 / -2 (流外强加噪致掉件)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 9: Wave-2 Deep Exploration & Mechanistic Laws -->
+    <section id="sec-wave2">
+      <h2><span class="sec-num">9</span>Wave-2 进阶新方向探索：五大新实验、一个 DPO 大坑与一个 2×2 物理定律</h2>
+      <p>
+        在跑完第一轮（Wave 1）后，我们顺着数据留下的悬念继续追问了 5 个核心问题，并新跑了 <strong>1,600 局完整物理闭环实验</strong>。这一节对初学者尤其珍贵——它不仅展示了怎么把成功率推上 <strong><code>97.50%</code></strong>，还现场拆解了<strong>“为什么大模型里封神的 DPO 搬到连续动作上会翻车”</strong>以及<strong>“怎么用物理侦探思维破解卡在 56.7% 的盲分拣死局”</strong>。
+      </p>
+
+      <!-- Wave-2 Finding 1: OccDrop-DSRL + QBest8 -->
+      <div class="method-card winner">
+        <div class="method-head">
+          <h3>进阶方向 1：<code>OccDrop-DSRL + Q_obs Best-of-8</code>——“蒙眼练领航员 + 终点裁判挑最优”</h3>
+          <span class="score-chip up">★ 刷新全场纪录：83.33% → 95.00% (K=1) → 97.50% (117/120, p=0.000488)</span>
+        </div>
+        <p>
+          <strong>第一轮遗留的小瑕疵：</strong>Wave 1 的 <code>DSRL</code> 在 <code>seed=3074</code> 上虽然 Clean 冲到 <code>97.5%</code>，但遇到相机被挡住（OOD-Occluded）时掉到了 <code>80.0%</code>。为什么？因为训练时 75% 的时间相机都看得很清楚，<code>x_0</code> 领航员悄悄养成了“偷看相机、懒得认真摸触觉”的习惯！
+        </p>
+        <div class="grid-2">
+          <div class="card featured-emerald">
+            <div class="card-title">改进 A：模态随机丢弃（<code>OccDrop-DSRL</code>）<span class="tag tag-emerald">单次推理 95.0%</span></div>
+            <p style="font-size:13.8px;margin-bottom:0">
+              训练时一方面把视觉遮挡场景比例提到 <strong>50%</strong>，另一方面在每次 PPO 更新时以 <strong>30% 概率故意把视觉特征 <code>z_v</code> 抹成全 0</strong>（强迫网络靠双指触觉也能选对起点 <span class="math">x<sub>0</sub></span>）。结果单次推理（<code>K=1</code>）直接拿下 <strong><code>114/120 = 95.00%</code></strong>（Clean <code>40/40</code> 满分，遮挡稳在 <code>92.5%</code>）！
+            </p>
+          </div>
+          <div class="card featured-emerald">
+            <div class="card-title">改进 B：蒸馏纯观测 <code>Q_obs Best-of-8</code><span class="tag tag-emerald">先验协同 97.5%</span></div>
+            <p style="font-size:13.8px;margin-bottom:0">
+              顺便把训练期的特权裁判蒸馏成一个测试时也能用的<strong>纯观测动作块打分器 <span class="math">Q<sub>obs</sub>(s<sub>obs</sub>, x<sub>0</sub>, a)</span></strong>。考试时围绕 <code>OccDrop-DSRL</code> 给出的最佳起点，微采样 8 个候选跑流积分，只有候选分比默认高出安全阈值 <code>0.10</code> 才换——一举冲上 <strong><code>117/120 = 97.50%</code></strong>！
+            </p>
+          </div>
+        </div>
+        <div class="callout teal" style="margin-bottom:0">
+          <strong class="label">初学者必记定律：为什么“不训领航员、光靠裁判海选 8 个”（<code>F2a: Base + QBest8</code>）只有 83.33%（+14/-14 零提升）？</strong>
+          就像射箭比赛：如果射手自己瞄得很歪（围绕原点 <span class="math">x<sub>0</sub> = 0</span> 瞎撒 8 箭），而裁判隔着毛玻璃看靶（测试时没有仿真真值，纯观测 <span class="math">Q<sub>obs</sub></span> 有估计误差），裁判挑对 14 次的同时也被自己的估分误差骗了 14 次！<strong>只有射手先把靶心瞄到 95%（好策略先验），裁判在靶心周围微调挑 8 选 1，才能稳稳推上 97.5%！</strong>
+        </div>
+      </div>
+
+      <!-- Wave-2 Finding 2: Safety Barrier DSRL on fragile_slip_lift -->
+      <div class="method-card winner">
+        <div class="method-head">
+          <h3>进阶方向 2：接触力安全屏障 <code>Safety-Slip-DSRL</code>——重铁块不滑落，薄脆鸡蛋壳不捏碎</h3>
+          <span class="score-chip up">fragile_slip_lift：89.17% → 94.17% ｜ 易碎件捏碎率砍半 (13/66 → 7/66)，重物 54/54 (100%)</span>
+        </div>
+        <p>
+          在 <code>fragile_slip_lift</code> 任务里，一半栓是沉甸甸的重物（抓松了就滑脱），另一半是极脆的薄壳件（法向夹持力一旦超过 <code>0.085 N</code> 直接判定捏碎失败！）。我们在完全不改 <code>DualScaleVTINTACT</code> 权重的前提下，在势函数里加入了一道<strong>提前预警二次安全势垒</strong>：一旦易碎件峰值法向力接近 <code>0.068 N</code>（离捏碎红线还差 <code>0.017 N</code>）就开始平滑扣分。<code>DSRL</code> 学会了根据指尖初期滑移反馈精妙微调起点 <span class="math">x<sub>0</sub></span>：摸到重物果断增压（<strong><code>54/54 = 100%</code> 全过</strong>），摸到轻脆件温柔托举（捏碎数从 <code>13</code> 局压降到 <code>7</code> 局，总成功率达 <strong><code>94.17%</code></strong>）。
+        </p>
+      </div>
+
+      <!-- Wave-2 Finding 3: Blind Sort Detective Story + Interactive Lab 4 -->
+      <div class="method-card winner">
+        <div class="method-head">
+          <h3>进阶方向 3：<code>tactile_blind_sort</code> 破案实录——发现“传感器可观测性盲区”与 2×2 流形控制定律</h3>
+          <span class="score-chip up">★ 120 局零回退破局：56.67% → 68.33% (+14 / -0, 精确 McNemar p = 0.000122)</span>
+        </div>
+        <p>
+          <strong>悬案：</strong>在盲分拣任务中，两个外观一模一样的圆柱栓，轻的要放左边蓝垫，重的要放右边红垫。奇怪的是，不论是之前最强的双尺度记忆网络 <code>DualScale</code>（<code>56.67%</code>），还是刚试的 <code>DSRL</code>（<code>60.00%</code>）、纯触觉条件槽引导（<code>61.67%</code>），全都把轻栓 100% 放对了，遇到重栓却十有八九还是往左边送！难道是强化学习算法不够强吗？
+        </p>
+        <p>
+          <strong>真相大白（物理可观测性审计）：</strong>我们把训练集的传感器原始数值全部拉出来算区分度（<code>AUC</code>，<code>0.50</code> 代表瞎猜抛硬币，<code>1.00</code> 代表 100% 完美区分），瞬间抓到了真凶：
+        </p>
+        <ul>
+          <li><strong>GelSight 触觉胶垫力场 <code>tac_ff</code> 的区分度只有 <code>AUC = 0.506 ~ 0.611</code>（几乎等于抛硬币）！</strong>为什么？因为夹爪摩擦系数高达 <code>2.5</code>，手指把栓死死夹住<strong>根本没有相对打滑</strong>！没有相对滑移时，指肚胶垫测到的只是“手指捏得有多紧”，而不是“栓往下拽得有多沉”！</li>
+          <li><strong>真正的重量信号藏在哪？藏在机械臂垂直关节的“伺服下垂量” <span class="math">e<sub>z</sub> = q<sub>cmd,z</sub>(t−1) − q<sub>meas,z</sub>(t)</span> 里（<code>AUC = 1.0000</code> 完美零重叠分离！）</strong>——就像你闭眼拎两袋东西，手指皮肤压痕差不多，但重的那袋会把你的手腕往下坠 <code>1.36 mm</code>，轻的只坠 <code>0.72 mm</code>！而原模型把关节角除以整个桌面跨度 <code>q_std = 35 mm</code>，这宝贵的 <code>0.64 mm</code> 信号直接被压缩成噪声淹没了！</li>
+        </ul>
+
+        <!-- Interactive Widget 4: 2x2 Observability x Controllability Matrix -->
+        <div class="widget-box">
+          <div class="widget-header">
+            <div class="widget-title">交互实验台 4：点击切换 2×2 实验格，看“补齐关节负载感知”与“流内引导 vs 流外硬加残差”的碰撞</div>
+            <div class="btn-group">
+              <button class="ui-btn" id="btn-w2-f3b" onclick="selectSortCell('f3b')">格 1：仅触觉 + 流内引导 (61.7%)</button>
+              <button class="ui-btn" id="btn-w2-f3c" onclick="selectSortCell('f3c')">格 2：仅触觉 + 流外残差 (56.7%)</button>
+              <button class="ui-btn active" id="btn-w2-f3d" onclick="selectSortCell('f3d')">★ 格 3：补关节柔顺 + 纯流内引导 (68.3% 零回退！)</button>
+              <button class="ui-btn" id="btn-w2-f3e" onclick="selectSortCell('f3e')">格 4：补关节柔顺 + 流外大残差 (55.8% 翻车)</button>
+            </div>
+          </div>
+          <div id="sort-2x2-panel" class="grid-3" style="margin-top:10px;"></div>
+          <div id="sort-2x2-explain" class="callout emerald" style="margin:10px 0 0;"></div>
+        </div>
+      </div>
+
+      <!-- Wave-2 Finding 4 & 5: Chunk-DPO Trap & Direct MP Saturation -->
+      <div class="grid-2">
+        <div class="method-card danger" style="margin:0;">
+          <div class="method-head">
+            <h3>反面教材（方法 9）：为什么大模型封神的 <code>DPO</code> 搬到连续 MP 上暴跌至 46.0%？</h3>
+            <span class="score-chip down">训练偏好率 96.9% → 上机 46.0% (-14 pp)，抖动翻倍！</span>
+          </div>
+          <p>
+            很多同学会想：“PPO 还要训 Critic 太麻烦，直接拿同一场景成功轨迹当正样本 <span class="math">w<sub>+</sub></span>、失败轨迹当负样本 <span class="math">w<sub>−</sub></span> 跑 <strong>DPO（直接偏好优化）</strong>行不行？”我们实测构造了 <code>2,095</code> 组同场景偏好对训了 2,000 步（<code>M4a_ChunkDPO</code>）。
+          </p>
+          <p style="margin-bottom:0">
+            <strong>震撼反差：</strong>训练集上偏好分类准确率一路飙到 <strong><code>96.9%</code></strong>，结果一上 SAPIEN 闭环测试，成功率从 <code>60.0%</code> 暴跌回 <strong><code>46.0%</code></strong>（<span class="math">p = 0.0094</span>），且块间加加速度 <code>jerk</code> 从 <code>0.655</code> 炸到 <strong><code>1.299</code></strong>！<br/>
+            <strong>初学者秒懂根因：</strong>大语言模型是在<strong>有限词表</strong>里做选择题，压低错词概率只会把分匀给其他合法词；但在<strong>无边无际的连续动作空间</strong>里，DPO 为了拉开正负分差，会产生无上界的排斥力 <span class="math">+∇‖w<sub>−</sub> − μ<sub>θ</sub>‖²</span>，像磁铁同极相斥一样把输出轨迹一路推到悬崖外面的畸形区！<strong>所以连续回归动作头千万别裸用 DPO，必须用带比率裁剪的 <code>Self-KL PPO</code>！</strong>
+          </p>
+        </div>
+
+        <div class="method-card" style="margin:0;">
+          <div class="method-head">
+            <h3>诚实复盘：<code>R3 视觉 LoRA (55%)</code> 与二轮 <code>Iter-SelfKL (59%)</code> 告诉我们什么？</h3>
+            <span class="score-chip flat">锁定下一步突破口：特权 Teacher 自动纠偏合体</span>
+          </div>
+          <p>
+            我们在双臂交接上还补齐了两个关键求证：
+          </p>
+          <ul style="margin-bottom:0">
+            <li><strong>瓶颈不在冻结视觉编码器：</strong>给第 3 轮 DAgger 加上视觉 LoRA（<code>E1_R3_VisualLoRA</code>）只拿到 <code>55.0%</code>（跟纯冻视觉 <code>r3_actor 54.0%</code> 无异，且显著输给冻视觉的 <code>M3a 65.0%</code>，<span class="math">p=0.0414</span>）。</li>
+            <li><strong>单靠 MP 参数加高斯噪声盲探在 <code>65%</code> 处见顶：</strong>在 <code>M3a</code> 基础上再采一轮参数噪声轨迹（<code>M4c</code>，<code>59.0%</code>）没能继续涨点，因为剩下 35% 难题通道太窄，瞎抖高斯噪声撞不出新解法。</li>
+            <li><strong>最清晰的下一步破局路线：</strong>直接请出雨辰分支已训到 <strong><code>98%</code> 成功率的 <code>WM-HOI</code> 特权真值 Teacher</strong>，在剩下 35% 失败题上自动执行“失效前回滚救回”，再喂给我们的 <code>Self-KL Stage-PPO</code> 吸收！</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 10: 30-Second Decision Tree -->
+    <section id="sec-decision">
+      <h2><span class="sec-num">10</span>给初学者的“三十秒实战选型决策树”（两轮 2,820 局最终浓缩版）</h2>
+      <p>以后在任何新机器人任务上给 INTACT 做强化或纠偏，只需要按顺序对照下面 5 条实战铁律：</p>
+
+      <div class="callout emerald">
+        <strong class="label">第 0 步（无条件铁律）：锁死所有 <code>BatchNorm.eval()</code> + 冻结视觉/触觉表征编码器 + 严禁裸上连续空间 DPO！</strong>
+        保存权重前必须断言校验 <code>BN_d == 0.000000</code>；在连续动作回归头上不要使用无比率裁剪的成对 DPO（会导致负样本排斥外推、动作抖动翻倍）。
+      </div>
+
+      <div class="grid-2">
+        <div class="card featured-blue">
+          <div class="card-title">情况 1：离线基座太低（&lt; 20%）或传感器缺关键物理量<span class="tag tag-rose">先查可观测性与回滚冷启动！</span></div>
+          <p style="margin-bottom:0">
+            ① 若连接触漏斗（<code>&lt;15 mm</code>）都进不去，先跑 1 轮<strong>失效前回滚 DAgger</strong>（25~40 条恢复轨迹）拉过 <code>50%+</code>；② 若涉及称重/抗拉拽且无相对打滑，<strong>务必把机器人自身的关节伺服跟踪误差 <span class="math">e<sub>q</sub> = q<sub>cmd</sub> − q<sub>meas</sub></span> 单独归一化送入策略</strong>，别只看指肚胶垫！
+          </p>
+        </div>
+
+        <div class="card featured-emerald">
+          <div class="card-title">情况 2：基座已在 50%~90%，且动作头是多步 Flow Matching<span class="tag tag-emerald">选 OccDrop-DSRL (+ QBest8)！</span></div>
+          <p style="margin-bottom:0">
+            <strong>100% 冻结流速度场 <span class="math">v<sub>θ</sub></span>，采用 50% 遮挡采样 + 30% 视觉随机丢弃训练流内引导头（<code>OccDrop-DSRL</code>，单次推理 <code>94%~95%</code>）</strong>；追求极致精度时再挂载蒸馏纯观测 <code>Q_obs Best-of-8</code> 局部重排（冲上 <strong><code>97.5%</code></strong>）！遇到离线流场条件坍缩时，在流内引导无监督 PCA 条件槽 <span class="math">(α<sub>g</sub>, α<sub>tac</sub>)</span>，<strong>切勿在流输出端硬叠大残差</strong>。
+          </p>
+        </div>
+
+        <div class="card featured-emerald">
+          <div class="card-title">情况 3：基座已在 50%~80%，且动作头是 Direct MP 回归<span class="tag tag-emerald">选 Self-KL Stage-PPO！</span></div>
+          <p style="margin-bottom:0">
+            没有流积分起点 <span class="math">x<sub>0</sub></span> 可选时，别硬堆第 2/3 轮纯正向 DAgger，<strong>直接跑 1 轮 <code>High-Base Self-KL Stage-PPO</code></strong>（以最优 DAgger 自身做 KL 锚点 + 逐块单调势函数差分 + 特权 Critic GAE）；若卡在 <code>65%</code> 窄通道瓶颈，引入特权 RL Teacher 自动补采新失败边界而非重复撒高斯噪声。
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">情况 4：真机日常运维攒下大量人工按键接管流（300+ 条）<span class="tag tag-purple">选 RECAP + CFG！</span></div>
+          <p style="margin-bottom:0">
+            当真机无法获取仿真特权状态写势函数、但持续积累了“人工接管前失误段（标 <code>-1</code>）+ 人工救回段（标 <code>+1</code>）”时，用 <strong><code>RECAP + CFG (0.4)</code></strong> 替代纯正向微调，可有效抑制灾难性遗忘。
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // --- Widget 1: T-0011 PBRS Truncation Cliff Calculator ---
+  let pbrsMode = 'bug';
+  function setPbrsMode(m) {
+    pbrsMode = m;
+    document.getElementById('btn-pbrs-bug').classList.toggle('active', m === 'bug');
+    document.getElementById('btn-pbrs-fix').classList.toggle('active', m === 'fix');
+    updatePbrsWidget();
+  }
+  function updatePbrsWidget() {
+    const phiEnd = parseFloat(document.getElementById('phi-slider').value);
+    const phi0 = 0.6;
+    const gamma = 0.99;
+    let desc = phiEnd < 1.5 ? '（躺平放弃抓取）' : (phiEnd < 5.0 ? '（抓起方栓半途徘徊）' : '（努力抓稳并贴近孔口！）');
+    document.getElementById('phi-val-lbl').textContent = phiEnd.toFixed(1) + ' ' + desc;
+
+    const rLast = (pbrsMode === 'bug') ? (-phiEnd) : ((gamma - 1.0) * phiEnd);
+    const totalShaping = (pbrsMode === 'bug') ? (-phi0) : (Math.pow(gamma, 30) * phiEnd - phi0);
+    const verdict = (pbrsMode === 'bug')
+      ? (phiEnd > 3.0
+          ? `<span style="color:#e11d48;font-weight:800;">惨遭 −${phiEnd.toFixed(1)} 悬崖重罚！</span><br/><span style="font-size:12.5px;color:#475569;">越努力靠近孔口罚得越惨 → PPO 迅速学会“别抓方栓”，抓稳率 98% → 6%！</span>`
+          : `<span style="color:#d97706;font-weight:800;">只罚 −${phiEnd.toFixed(1)}（躺平反而少挨打）</span><br/><span style="font-size:12.5px;color:#475569;">策略发现一开始躺平不抓栓就能逃过末步 -8.0 大罚，导致灾难性遗忘！</span>`)
+      : (phiEnd > 3.0
+          ? `<span style="color:#059669;font-weight:800;">净塑形收益 +${totalShaping.toFixed(2)}（正向激励！）</span><br/><span style="font-size:12.5px;color:#475569;">保留超时态势能与 Critic 自举 γV(s₃₀)，靠近孔口获得稳定正梯度！</span>`
+          : `<span style="color:#64748b;font-weight:800;">净塑形收益 ${totalShaping.toFixed(2)}（无进展不给奖）</span><br/><span style="font-size:12.5px;color:#475569;">躺平拿不到任何额外优势，策略稳稳保留抓取能力并向孔口推进。</span>`);
+
+    document.getElementById('pbrs-readout').innerHTML = `
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-size:12px;color:#64748b;">第 29 步（超时截断瞬间）单步塑形奖励</div>
+        <div style="font-size:21px;font-weight:800;margin-top:4px;color:${rLast < -1.5 ? '#e11d48' : '#0f172a'};">${rLast >= 0 ? '+' : ''}${rLast.toFixed(2)}</div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-size:12px;color:#64748b;">整局 30 步累计折扣塑形总分</div>
+        <div style="font-size:21px;font-weight:800;margin-top:4px;color:${totalShaping > 0 ? '#059669' : '#64748b'};">${totalShaping >= 0 ? '+' : ''}${totalShaping.toFixed(2)}</div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-size:12px;color:#64748b;">PPO 梯度更新方向后果</div>
+        <div style="margin-top:4px;font-size:13.5px;">${verdict}</div>
+      </div>
+    `;
+  }
+
+  // --- Widget 2: RECAP CFG Interactive Vector Diagram ---
+  function updateCfgWidget() {
+    const beta = parseFloat(document.getElementById('cfg-slider').value);
+    document.getElementById('cfg-val-lbl').textContent = beta.toFixed(2);
+    const badge = document.getElementById('cfg-readout-badge');
+    const desc = document.getElementById('cfg-desc');
+
+    const curX = 95, curY = 82;
+    const negX = 305, negY = 118;
+    const posX = 430, posY = 66;
+    const outX = posX + beta * (posX - negX);
+    const outY = posY + beta * (posY - negY);
+
+    if (beta < 0.1) {
+      badge.className = 'tag tag-amber';
+      badge.textContent = `当前 β = ${beta.toFixed(2)}（纯正向模式 RECAP_Pos：58.0%）`;
+      desc.textContent = '当 β = 0 时只使用 w(I=+1)，虽然利用了正向标签，但没有显式借用 w(I=-1) 产生远离碰撞区的排斥力。';
+    } else if (beta <= 0.65) {
+      badge.className = 'tag tag-emerald';
+      badge.textContent = `当前 β = ${beta.toFixed(2)}（甜点引导区 RECAP_CFG：59.0%，比同轮纯 DAgger 高 +3 pp）`;
+      desc.textContent = '适度的正负差分向量 β·(w₊ − w₋) 把轨迹温和地往“远离撞倒方块”的安全侧多推了一小步，既不擦碰方块也不偏离目标！';
+    } else {
+      badge.className = 'tag tag-rose';
+      badge.textContent = `当前 β = ${beta.toFixed(2)}（引导过强区：动作外推过冲风险！）`;
+      desc.textContent = '警告：当 β 过大（> 0.8）时，外推点冲出了预训练动作分布流形，机械臂绕行幅度过大反而容易抓空！';
+    }
+
+    const svg = document.getElementById('cfg-svg');
+    svg.innerHTML = `
+      <defs>
+        <marker id="m-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#e11d48"/></marker>
+        <marker id="m-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#2563eb"/></marker>
+        <marker id="m-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#059669"/></marker>
+      </defs>
+      <ellipse cx="315" cy="126" rx="85" ry="20" fill="#ffe4e6" stroke="#fda4af" stroke-dasharray="4,3"/>
+      <text x="245" y="131" font-size="11.5" fill="#be123c" font-weight="700">学生惯犯失误区：擦碰撞倒红方块</text>
+      <ellipse cx="485" cy="48" rx="95" ry="24" fill="#ecfdf5" stroke="#6ee7b7"/>
+      <text x="415" y="52" font-size="11.5" fill="#047857" font-weight="700">安全绕开并稳抓区间</text>
+      <circle cx="${curX}" cy="${curY}" r="7" fill="#0f172a"/>
+      <text x="32" y="${curY+4}" font-size="12" font-weight="700" fill="#0f172a">当前状态</text>
+      <line x1="${curX}" y1="${curY}" x2="${negX}" y2="${negY}" stroke="#e11d48" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#m-red)"/>
+      <circle cx="${negX}" cy="${negY}" r="5" fill="#e11d48"/>
+      <text x="${negX+8}" y="${negY-4}" font-size="12" font-weight="700" fill="#e11d48">w₋ (I = -1)</text>
+      <line x1="${curX}" y1="${curY}" x2="${posX}" y2="${posY}" stroke="#2563eb" stroke-width="2.5" marker-end="url(#m-blue)"/>
+      <circle cx="${posX}" cy="${posY}" r="5.5" fill="#2563eb"/>
+      <text x="${posX-24}" y="${posY+18}" font-size="12" font-weight="700" fill="#1d4ed8">w₊ (I = +1)</text>
+      <line x1="${negX}" y1="${negY}" x2="${posX}" y2="${posY}" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="3,3"/>
+      <line x1="${posX}" y1="${posY}" x2="${outX}" y2="${outY}" stroke="#059669" stroke-width="3" marker-end="url(#m-green)"/>
+      <circle cx="${outX}" cy="${outY}" r="7" fill="${beta > 0.85 ? '#e11d48' : '#059669'}"/>
+      <text x="${Math.min(640, outX+10)}" y="${Math.max(18, outY+4)}" font-size="12.5" font-weight="800" fill="${beta > 0.85 ? '#e11d48' : '#047857'}">最终输出 ŵ</text>
+    `;
+  }
+
+  // --- Widget 3: 8-Step Flow ODE Canvas Visualizer ---
+  function drawFlowMode(mode) {
+    ['base', 'reinflow', 'dsrl'].forEach(k => {
+      const id = k === 'reinflow' ? 'btn-flow-rein' : 'btn-flow-' + k;
+      document.getElementById(id).classList.toggle('active', k === mode);
+    });
+    const cv = document.getElementById('flow-canvas');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const xStart = 90, xEnd = 740;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    for (let s = 0; s <= 8; s++) {
+      const x = xStart + (xEnd - xStart) * (s / 8);
+      ctx.beginPath(); ctx.moveTo(x, 22); ctx.lineTo(x, H - 28); ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11.5px sans-serif';
+      ctx.fillText(s === 0 ? 'τ=0 (起点)' : (s === 8 ? 'τ=1 (输出动作)' : `步${s}`), x - 16, H - 10);
+    }
+
+    ctx.fillStyle = '#ecfdf5';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(xEnd - 12, 52, 92, 46);
+    ctx.strokeRect(xEnd - 12, 52, 92, 46);
+    ctx.fillStyle = '#047857';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('0.22mm 成功窗', xEnd - 6, 72);
+    ctx.font = '11px sans-serif';
+    ctx.fillText('(扶正且不滑落)', xEnd - 6, 89);
+
+    ctx.fillStyle = '#fff1f2';
+    ctx.fillRect(xEnd - 12, 132, 92, 48);
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 11.5px sans-serif';
+    ctx.fillText('欠转/滑落失败区', xEnd - 6, 159);
+
+    ctx.strokeStyle = mode === 'reinflow' ? '#fecdd3' : '#dbeafe';
+    ctx.lineWidth = 1.2;
+    for (let s = 0; s < 8; s++) {
+      for (let r = 0; r < 5; r++) {
+        const vx = xStart + (xEnd - xStart) * ((s + 0.3) / 8);
+        const vy = 42 + r * 38;
+        const dy = mode === 'reinflow' ? (r < 2 ? 8 : 6) : (75 - vy) * 0.16;
+        ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(vx + 22, vy + dy); ctx.stroke();
+      }
+    }
+
+    let pts = [];
+    if (mode === 'base') {
+      const ys = [122, 121, 120, 118, 117, 116, 115, 115, 114];
+      for (let i = 0; i <= 8; i++) pts.push([xStart + (xEnd - xStart) * (i / 8), ys[i]]);
+      drawCurve(ctx, pts, '#475569', false);
+      document.getElementById('flow-caption').innerHTML =
+        '<strong>基线 <code>pivot_V2</code>（确定性起点 x₀ = 0）：</strong>流场本身学得很好，但在无遮挡高光（Clean）下从默认中点 x₀ = 0 出发会略微偏向保守模态，Clean 成功率停在 <code>75.0%</code>（总计 <code>83.33%</code>）。';
+    } else if (mode === 'reinflow') {
+      const noisyY = [122, 98, 114, 86, 102, 79, 92, 76, 78];
+      const detY   = [122, 126, 132, 138, 143, 147, 150, 153, 155];
+      let nPts = [], dPts = [];
+      for (let i = 0; i <= 8; i++) {
+        const x = xStart + (xEnd - xStart) * (i / 8);
+        nPts.push([x, noisyY[i]]);
+        dPts.push([x, detY[i]]);
+      }
+      drawCurve(ctx, nPts, '#f59e0b', true);
+      drawCurve(ctx, dPts, '#e11d48', false);
+      ctx.fillStyle = '#b45309'; ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('训练带步噪声轨迹 (90%+)', 310, 74);
+      ctx.fillStyle = '#e11d48';
+      ctx.fillText('测试关掉噪声 (ε=0) 确定性积分 → 偏离流形跌至 78.3%！', 290, 174);
+      document.getElementById('flow-caption').innerHTML =
+        '<strong>方法 7 <code>ReinFlow</code> 翻车根因：</strong>每步加噪微调改歪了速度场 v_θ；训练时有随机噪声顶着还能进绿框，正式考试关掉噪声（ε = 0）后，改歪的滑道直接把轨迹导进下方红色失败区（<code>78.33%</code>，倒退 5 个点）。';
+    } else {
+      ctx.beginPath();
+      ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 3]);
+      ctx.moveTo(xStart, 122); ctx.lineTo(xStart, 68); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#6d28d9'; ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('RL 领航员自适应偏置起点 x₀', 18, 42);
+
+      const dsrlY = [68, 69, 70, 71, 72, 73, 74, 74, 74];
+      for (let i = 0; i <= 8; i++) pts.push([xStart + (xEnd - xStart) * (i / 8), dsrlY[i]]);
+      drawCurve(ctx, pts, '#059669', false);
+      ctx.fillStyle = '#047857'; ctx.font = 'bold 12.5px sans-serif';
+      ctx.fillText('沿 100% 冻结原装流场丝滑积分 8 步 → 叠加 Q_obs 局部选优直冲 97.5%！', 225, 58);
+      document.getElementById('flow-caption').innerHTML =
+        '<strong>方法 8 <code>DSRL</code>（及 Wave-2 <code>OccDrop-DSRL + QBest8</code>）制胜机理：</strong>8 步流速度场 v_θ 100% 冻结不动，RL 只在 τ = 0 处选最优入口 x₀，后续 8 步积分天然保持原装多指耦合平滑性，单次推理达 <strong><code>95.00%</code></strong>，配合局部 Best-of-8 更是冲上 <strong><code>97.50%</code></strong>！';
+    }
+  }
+
+  function drawCurve(ctx, pts, color, dashed) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    if (dashed) ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    pts.forEach(([x, y], idx) => idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    pts.forEach(([x, y]) => {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  // --- Widget 4: Wave-2 Blind Sort 2x2 Observability x Controllability Lab ---
+  const SORT_CELLS = {
+    f3b: {
+      obs: '仅 GelSight 胶垫力场 (AUC = 0.581)',
+      ctrl: '纯流内 PCA 条件槽引导 (Δa = 0)',
+      sr: '61.67% (74/120)',
+      delta: '+7 / -1 (+5.0 pp, p = 0.070)',
+      split: '轻栓 66/66 (100%) ｜ 重栓 8/54 (14.8%)',
+      color: '#d97706',
+      cls: 'callout amber',
+      note: '<strong>格 1 诊断（可控但“看不清重量”）：</strong>因为完全在冻结 8 步流场内部调条件槽，轻栓保持 100% 零失误；但无滑移夹持下指肚胶垫根本分不清轻重（AUC=0.58），巧妇难为无米之炊，重栓只救回 8 局。'
+    },
+    f3c: {
+      obs: '仅 GelSight 胶垫力场 (AUC = 0.581)',
+      ctrl: '流条件引导 + 流外动作残差 (Δa ≠ 0)',
+      sr: '56.67% (68/120)',
+      delta: '+4 / -4 (0.0 pp, p = 1.000)',
+      split: '轻栓 64/66 (97.0%) ｜ 重栓 4/54 (7.4%)',
+      color: '#64748b',
+      cls: 'callout rose',
+      note: '<strong>格 2 诊断（既看不清重量，又在流场外乱加噪声）：</strong>既没有关节负载信号，又在流输出端硬叠动作残差，连原本稳过的轻栓都弄丢了 2 局，原地踏步。'
+    },
+    f3d: {
+      obs: '★ 补入关节伺服跟踪柔顺 e_z (AUC = 1.000)',
+      ctrl: '★ 纯流内条件槽 + x₀ 引导 (Δa ≡ 0)',
+      sr: '68.33% (82/120)',
+      delta: '★ +14 / -0 零回退 (+11.7 pp, p = 0.000122)',
+      split: '轻栓 66/66 (100%) ｜ 重栓翻 8 倍至 29.6% (Perturb 达 45%)',
+      color: '#059669',
+      cls: 'callout emerald',
+      note: '<strong>★ 格 3 完美印证双定律：</strong>① 补入机械臂自身的指令跟踪误差 e_z = q_cmd − q_meas（轻栓下垂 0.72mm vs 重栓 1.36mm，零特权信息！），瞬间擦亮眼睛；② 坚持 Δa ≡ 0，100% 让动作从原装冻结 8 步流网络里流出来，探索全程稳稳夹住不掉件，实现 <strong>120 局 +14 / -0 零回退显著跃升（p = 0.000122）</strong>！'
+    },
+    f3e: {
+      obs: '补入关节伺服跟踪柔顺 e_z (AUC = 1.000)',
+      ctrl: '✖ 流外强叠大幅动作残差 (|Δa_x| ≤ 2.4)',
+      sr: '55.83% (67/120)',
+      delta: '+1 / -2 (-0.8 pp, p = 1.000)',
+      split: '轻栓 65/66 (98.5%) ｜ 重栓跌回 2/54 (3.7%)',
+      color: '#e11d48',
+      cls: 'callout rose',
+      note: '<strong>格 4 极具警示意义（看清了重量，却毁于流外硬拉）：</strong>明明给了跟格 3 一模一样的完美重量信号，只因允许在流积分输出后直接硬加 ±17.8mm 横移与夹爪残差，随机探索时频繁把栓半空甩飞（Critic 误差飙升 3 倍），PPO 被吓得把输出缩回 0 保命！再次铁证：<strong>流形内引导完胜流形外硬叠残差！</strong>'
+    }
+  };
+
+  function selectSortCell(key) {
+    ['f3b', 'f3c', 'f3d', 'f3e'].forEach(k => {
+      document.getElementById('btn-w2-' + k).classList.toggle('active', k === key);
+    });
+    const d = SORT_CELLS[key];
+    document.getElementById('sort-2x2-panel').innerHTML = `
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-size:12px;color:#64748b;">传感器输入可观测性</div>
+        <div style="font-size:14px;font-weight:700;margin-top:4px;color:#0f172a;">${d.obs}</div>
+        <div style="font-size:12px;color:#64748b;margin-top:6px;">控制入口：${d.ctrl}</div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-size:12px;color:#64748b;">120 局配对盲测总成绩</div>
+        <div style="font-size:22px;font-weight:800;margin-top:4px;color:${d.color};">${d.sr}</div>
+        <div style="font-size:12.5px;font-weight:700;color:${d.color};margin-top:2px;">${d.delta}</div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-size:12px;color:#64748b;">轻栓 vs 重栓拆解明细</div>
+        <div style="font-size:14px;font-weight:700;margin-top:6px;color:#0f172a;">${d.split}</div>
+      </div>
+    `;
+    const exp = document.getElementById('sort-2x2-explain');
+    exp.className = d.cls;
+    exp.innerHTML = d.note;
+  }
+
+  // Scroll spy for sidebar TOC
+  const navLinks = Array.from(document.querySelectorAll('#toc a'));
+  const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  window.addEventListener('scroll', () => {
+    let cur = sections[0]?.id;
+    for (const sec of sections) {
+      if (sec.getBoundingClientRect().top <= 140) cur = sec.id;
+    }
+    navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + cur));
+  }, { passive: true });
+
+  // Init all interactive widgets on load
+  updatePbrsWidget();
+  updateCfgWidget();
+  drawFlowMode('dsrl');
+  selectSortCell('f3d');
+</script>
+</body>
+</html>

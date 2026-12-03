@@ -14,9 +14,28 @@ import (
 	"net"
 	"net/http"
 	"os"
-
+	"path"
 	"path/filepath"
+	"strings"
 )
+
+func learnDocsHandler(dir string) http.Handler {
+	allowed := map[string]bool{
+		".html": true, ".htm": true, ".css": true, ".js": true,
+		".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".webp": true,
+		".pdf": true, ".md": true,
+	}
+	fsHandler := http.StripPrefix("/learn-docs/", http.FileServer(http.Dir(dir)))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clean := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/learn-docs/"))
+		if clean == "/" || strings.Contains(clean, "..") || !allowed[strings.ToLower(path.Ext(clean))] {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		fsHandler.ServeHTTP(w, r)
+	})
+}
 
 func main() {
 	addr := flag.String("listen", "127.0.0.1:3020", "listen address")
@@ -68,6 +87,11 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.Protect(token, api.GzipMiddleware(a.Mux)))
 	api.MountPaseo(mux, token)
+	learnDocsDir := os.Getenv("DROVER_LEARN_DOCS_DIR")
+	if learnDocsDir == "" {
+		learnDocsDir = filepath.Join(filepath.Dir(*path), "learn_docs")
+	}
+	mux.Handle("/learn-docs/", learnDocsHandler(learnDocsDir))
 	mux.Handle("/sw.js", api.ServiceWorkerHandler(web.AssetPaths()))
 	mux.Handle("/", web.Handler())
 	if e = process.ServeListener(listener, mux, *parentPipe); e != nil {

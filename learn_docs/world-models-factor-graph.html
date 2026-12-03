@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>主流世界模型的因子图统一解析</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .fg-node { cursor: pointer; transition: filter 0.15s ease; }
+    .fg-node:hover { filter: brightness(1.12); }
+    .fg-edge { transition: stroke-opacity 0.15s ease, stroke-width 0.15s ease; }
+    svg text { user-select: none; }
+    .math-box {
+      font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+      line-height: 1.75;
+    }
+    .math-var { font-style: italic; }
+    .math-sub { font-size: 0.76em; vertical-align: sub; font-style: normal; }
+    .math-sup { font-size: 0.76em; vertical-align: super; font-style: normal; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-5xl mx-auto px-5 py-6 space-y-6">
+
+    <!-- Header -->
+    <header class="space-y-2 pb-4 border-b border-[var(--border)]">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h1 class="text-xl font-bold tracking-tight text-[var(--foreground)]">主流世界模型的因子图统一解析</h1>
+        <span class="text-xs px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]">
+          统一 PGM 二分因子图框架 · 8 大代表路线
+        </span>
+      </div>
+      <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+        沿用同一套变量节点（观测 <span class="math-var">o<sub>t</sub></span>、历史记忆 <span class="math-var">h<sub>t</sub></span>、潜状态 <span class="math-var">z<sub>t</sub></span>、动作 <span class="math-var">a<sub>t</sub></span>、目标 <span class="math-var">z<sub>g</sub></span>、奖励/价值 <span class="math-var">r<sub>t</sub>, V<sub>t</sub></span>）与因子节点（编码 ψ<sub>enc</sub>、观测 ψ<sub>rgb</sub>、动力学 ψ<sub>dyn</sub>、动作 ψ<sub>act</sub>、闭环 ψ<sub>cycle</sub>、奖励 ψ<sub>rew</sub>、批级超因子 Φ<sub>dist</sub>），将各大世界模型拆解到同一张广义能量因子图上进行结构对照。
+      </p>
+
+      <!-- Global Legend -->
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-xs text-[var(--muted-foreground)]">
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 15 15"><circle cx="7.5" cy="7.5" r="5.8" fill="var(--muted-foreground)" fill-opacity="0.26" stroke="var(--foreground)" stroke-width="1.4"/></svg>
+          已观测变量
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 15 15"><circle cx="7.5" cy="7.5" r="5.8" fill="var(--background)" stroke="var(--foreground)" stroke-width="1.4"/></svg>
+          隐变量
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 15 15"><circle cx="7.5" cy="7.5" r="5.8" fill="var(--background)" stroke="var(--chart-4)" stroke-width="1.4" stroke-dasharray="2.5 1.8"/></svg>
+          待规划 / 采样变量
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 15 15"><rect x="2" y="2" width="11" height="11" rx="1.8" fill="var(--chart-1)" fill-opacity="0.22" stroke="var(--chart-1)" stroke-width="1.4"/></svg>
+          普通因子节点
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 15 15"><rect x="1.5" y="1.5" width="12" height="12" rx="1.8" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.2"/><rect x="3.7" y="3.7" width="7.6" height="7.6" rx="1" fill="var(--chart-1)" fill-opacity="0.25" stroke="var(--chart-1)" stroke-width="1"/></svg>
+          冻结 / 确定性硬约束 δ
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 15 15"><rect x="1" y="1" width="13" height="13" rx="2.5" fill="none" stroke="var(--chart-3)" stroke-width="1.1" stroke-dasharray="2.5 2"/><rect x="3.2" y="3.2" width="8.6" height="8.6" rx="1.2" fill="var(--chart-3)" fill-opacity="0.22" stroke="var(--chart-3)" stroke-width="1.2"/></svg>
+          批级分布超因子 Φ<sub>dist</sub>
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <svg width="22" height="10" viewBox="0 0 22 10"><line x1="1" y1="5" x2="21" y2="5" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="4 2.5"/></svg>
+          stop-grad / 仅训练期
+        </span>
+      </div>
+    </header>
+
+    <!-- Model Cards Container (populated by JS) -->
+    <main id="cards-container" class="space-y-5"></main>
+
+    <!-- Master Comparison Table -->
+    <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-base font-bold text-[var(--foreground)]">全流派因子图横向总对照</h2>
+        <span class="text-xs text-[var(--muted-foreground)]">按“防塌缩锚点 / 观测边 / 动力学 / 动作推断 / 闭环边”五维对齐</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+              <th class="py-2.5 pr-3 font-semibold">模型 / 范式</th>
+              <th class="py-2.5 px-2.5 font-semibold">潜状态结构</th>
+              <th class="py-2.5 px-2.5 font-semibold">防塌缩锚点 Φ<sub>dist</sub></th>
+              <th class="py-2.5 px-2.5 font-semibold">自顶向下观测边 ψ<sub>rgb</sub></th>
+              <th class="py-2.5 px-2.5 font-semibold">动力学边 ψ<sub>dyn</sub></th>
+              <th class="py-2.5 px-2.5 font-semibold">动作推断 ψ<sub>act</sub></th>
+              <th class="py-2.5 pl-2.5 font-semibold">闭环/逆向边</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--card-border)]">
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">DreamerV3</td>
+              <td class="py-2.5 px-2.5">递归 h<sub>t</sub> + 离散 z<sub>t</sub></td>
+              <td class="py-2.5 px-2.5">离散瓶颈 + unimix KL</td>
+              <td class="py-2.5 px-2.5 font-medium">像素重建 MSE</td>
+              <td class="py-2.5 px-2.5">GRU + 先验转移</td>
+              <td class="py-2.5 px-2.5">想象空间 Actor-Critic</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">TD-MPC2</td>
+              <td class="py-2.5 px-2.5">单向量 z<sub>t</sub></td>
+              <td class="py-2.5 px-2.5 font-medium">SimNorm + EMA + 奖励/Q</td>
+              <td class="py-2.5 px-2.5 text-[var(--muted-foreground)]">无</td>
+              <td class="py-2.5 px-2.5">单步潜空间 L2</td>
+              <td class="py-2.5 px-2.5">策略先验 + 在线 MPPI</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">MuZero</td>
+              <td class="py-2.5 px-2.5">单向量 z<sub>t</sub></td>
+              <td class="py-2.5 px-2.5 font-medium">纯奖励 / 价值 / 策略监督</td>
+              <td class="py-2.5 px-2.5 text-[var(--muted-foreground)]">无</td>
+              <td class="py-2.5 px-2.5">无显式潜状态监督</td>
+              <td class="py-2.5 px-2.5">在线 MCTS</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">V-JEPA 2-AC / DINO-WM</td>
+              <td class="py-2.5 px-2.5">冻结空间 patch z<sub>t</sub></td>
+              <td class="py-2.5 px-2.5 font-medium">冻结编码器 δ(z − E*(o))</td>
+              <td class="py-2.5 px-2.5 text-[var(--muted-foreground)]">预训练隐式固化</td>
+              <td class="py-2.5 px-2.5">动作条件 ViT 自回归</td>
+              <td class="py-2.5 px-2.5">在线 CEM</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">Cosmos / Genie 2</td>
+              <td class="py-2.5 px-2.5">视频 VAE x<sub>t</sub> / 像素</td>
+              <td class="py-2.5 px-2.5">像素/VAE 空间本身</td>
+              <td class="py-2.5 px-2.5 font-medium">像素/VAE 扩散生成</td>
+              <td class="py-2.5 px-2.5">时空联合扩散 / Flow</td>
+              <td class="py-2.5 px-2.5 text-[var(--muted-foreground)]">无（或外接 IDM）</td>
+              <td class="py-2.5 pl-2.5">Genie 2 含无监督潜 ψ<sub>inv</sub></td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">UVA / WorldVLA</td>
+              <td class="py-2.5 px-2.5">共享多模态 h<sub>t</sub></td>
+              <td class="py-2.5 px-2.5">耦合视频生成监督</td>
+              <td class="py-2.5 px-2.5 font-medium">训练期视频扩散</td>
+              <td class="py-2.5 px-2.5">视-动联合扩散 / AR</td>
+              <td class="py-2.5 px-2.5 font-medium">动作扩散/Flow（推理跳过视频）</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">ManiGaussian / 3DGS</td>
+              <td class="py-2.5 px-2.5">3D 高斯/粒子集合 G<sub>t</sub></td>
+              <td class="py-2.5 px-2.5">3D 几何 + 多视角约束</td>
+              <td class="py-2.5 px-2.5 font-medium">可微物理渲染 δ(o − R(G))</td>
+              <td class="py-2.5 px-2.5">局部 SE(3) 形变/交互</td>
+              <td class="py-2.5 px-2.5">外接策略或轨迹优化</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)]">INTACT (I0)</td>
+              <td class="py-2.5 px-2.5">端到端连续 z<sub>t</sub></td>
+              <td class="py-2.5 px-2.5 font-medium">SIGReg + SADL</td>
+              <td class="py-2.5 px-2.5 text-[var(--muted-foreground)]">无</td>
+              <td class="py-2.5 px-2.5">多步潜空间前向</td>
+              <td class="py-2.5 px-2.5">摊销单峰高斯 Actor</td>
+              <td class="py-2.5 pl-2.5 text-[var(--muted-foreground)]">无</td>
+            </tr>
+            <tr class="bg-[var(--background)]">
+              <td class="py-2.5 pr-3 font-bold text-[var(--primary)]">FG-INTACT (P3C / M2)</td>
+              <td class="py-2.5 px-2.5 font-medium">端到端连续 z<sub>t</sub></td>
+              <td class="py-2.5 px-2.5 font-semibold">SIGReg/超球面 + SADL</td>
+              <td class="py-2.5 px-2.5 font-semibold">判别式 RGB InfoNCE</td>
+              <td class="py-2.5 px-2.5 font-medium">零和异方差精度前向</td>
+              <td class="py-2.5 px-2.5 font-semibold">摊销 CFM Action Head</td>
+              <td class="py-2.5 pl-2.5 font-semibold">双向 / Inv→Fwd 闭环</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3 Key Insights -->
+    <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+      <h2 class="text-base font-bold text-[var(--foreground)]">对当前路线的 3 条直接启示（含结构盲区）</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs leading-relaxed">
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">1. 清晰的生态位空位</div>
+          <p class="text-[var(--muted-foreground)]">
+            所有世界模型都要付“防塌缩税”：DreamerV3 / Cosmos / UVA 付的是高维像素生成税；V-JEPA 2-AC / DINO-WM 付的是冻结表征不可自适应 + CEM 慢的税；TD-MPC2 依赖密集奖励。FG-INTACT 卡在“无奖励离线数据 + 端到端可微表征 + 零像素带宽税 + 单次多模态动作解码”的空位上。
+          </p>
+        </div>
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">2. 相对 UVA 的解耦轻量化</div>
+          <p class="text-[var(--muted-foreground)]">
+            UVA 用视频扩散锚定表征、用动作扩散解决多模态，训练代价极高且推理期跳过视频分支。你们把这两件事解耦并轻量化：视觉接地交给判别式 RGB InfoNCE，多模态生成只放在低维动作头 CFM 上，是论文里极强的对比叙事。
+          </p>
+        </div>
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">3. 尚未补齐的两个结构盲区</div>
+          <p class="text-[var(--muted-foreground)]">
+            ① <b>缺显式历史记忆 h<sub>t</sub></b>：面对双臂交接遮挡或非马尔可夫长程任务，单步潜状态比带 GRU 的 RSSM 吃亏；② <b>缺局部空间/物体因子分解</b>：将多视角压成单个全局向量 z<sub>t</sub>，在物体增多或强布局随机化（demo_randomized）下存在容量瓶颈。
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const CAT = {
+      obs:   'var(--chart-1)',
+      dyn:   'var(--chart-2)',
+      dist:  'var(--chart-3)',
+      act:   'var(--chart-4)',
+      cycle: 'var(--chart-5)',
+      rew:   'var(--chart-6)',
+    };
+
+    const SECTIONS = [
+      {
+        id: 'dreamerv3',
+        idx: '01',
+        title: 'DreamerV3（RSSM 生成式状态空间模型）',
+        tag: 'MBRL 经典派 · 像素重建',
+        formula: 'p(o<sub>1:T</sub>, r<sub>1:T</sub>, z<sub>1:T</sub>, h<sub>1:T</sub> | a<sub>1:T−1</sub>) ∝ ∏<sub>t</sub> δ(h<sub>t</sub> − f<sub>GRU</sub>(h<sub>t−1</sub>, z<sub>t−1</sub>, a<sub>t−1</sub>)) · ψ<sub>dyn</sub>(h<sub>t</sub>, z<sub>t</sub>) · ψ<sub>rgb</sub>(h<sub>t</sub>, z<sub>t</sub>, o<sub>t</sub>) · ψ<sub>rew</sub>(h<sub>t</sub>, z<sub>t</sub>, r<sub>t</sub>)',
+        bullets: [
+          ['防塌缩机制', '离散类别瓶颈（32×32 one-hot）+ 1% unimix + free-bits KL，外加强像素重建边 ψ_rgb 兜底。'],
+          ['动作推断', '在冻结的世界模型中向前 rollout 想象轨迹，训练摊销 Actor-Critic（ψ_AC）。'],
+          ['核心代价', 'ψ_rgb 是无差别像素 MSE，背景光照与纹理噪声会占据 z_t 容量，在强视觉干扰下效率受限。']
+        ],
+        nodes: [
+          { id:'ot',  kind:'var', vtype:'obs',    x:115, y:36,  label:'o_t',    desc:'当前帧图像观测（同时用于编码与像素重建）。' },
+          { id:'rt',  kind:'var', vtype:'obs',    x:260, y:36,  label:'r_t',    desc:'环境标量奖励与终止标志。' },
+          { id:'ot1', kind:'var', vtype:'obs',    x:575, y:36,  label:'o_{t+1}',desc:'下一时刻图像观测。' },
+          { id:'zt',  kind:'var', vtype:'latent', x:115, y:158, label:'z_t',    desc:'32×32 离散 one-hot 潜变量。' },
+          { id:'ht',  kind:'var', vtype:'latent', x:260, y:158, label:'h_t',    desc:'GRU 确定性历史记忆状态，处理部分可观与遮挡。' },
+          { id:'ht1', kind:'var', vtype:'latent', x:455, y:158, label:'h_{t+1}',desc:'下一时刻确定性记忆状态。' },
+          { id:'zt1', kind:'var', vtype:'latent', x:575, y:158, label:'z_{t+1}',desc:'下一时刻离散潜变量。' },
+          { id:'at',  kind:'var', vtype:'infer',  x:360, y:228, label:'a_t',    desc:'想象空间 Actor 输出动作。' },
+          { id:'vt',  kind:'var', vtype:'latent', x:695, y:228, label:'V_t',    desc:'Critic 估计状态价值。' },
+          { id:'f_enc1', kind:'fac', cat:'obs',  x:82,  y:96,  label:'ψ_enc', desc:'后验编码 q(z_t | h_t, o_t)。' },
+          { id:'f_dec1', kind:'fac', cat:'obs',  x:150, y:96,  label:'ψ_rgb', desc:'像素重建边 MSE(o_t, Dec(h_t, z_t))。' },
+          { id:'f_rew',  kind:'fac', cat:'rew',  x:260, y:96,  label:'ψ_rew', desc:'奖励与继续标志预测因子。' },
+          { id:'f_kl1',  kind:'fac', cat:'dist', x:188, y:158, label:'Φ_KL',  desc:'unimix KL + free-bits 动态先验约束。' },
+          { id:'f_gru',  kind:'fac', cat:'dyn',  x:360, y:158, label:'δ_GRU', desc:'硬确定性转移 h_{t+1} = GRU(h_t, z_t, a_t)。', det:true },
+          { id:'f_kl2',  kind:'fac', cat:'dist', x:515, y:158, label:'Φ_KL',  desc:'t+1 时刻先验/后验 KL 约束。' },
+          { id:'f_dec2', kind:'fac', cat:'obs',  x:575, y:96,  label:'ψ_rgb', desc:'t+1 时刻观测重建与编码边。' },
+          { id:'f_ac',   kind:'fac', cat:'act',  x:575, y:228, label:'ψ_AC',  desc:'想象空间摊销 Actor-Critic 因子。' },
+        ],
+        edges: [
+          { a:'ot', b:'f_enc1' }, { a:'f_enc1', b:'zt' },
+          { a:'ot', b:'f_dec1' }, { a:'f_dec1', b:'zt' }, { a:'f_dec1', b:'ht' },
+          { a:'rt', b:'f_rew' },  { a:'f_rew', b:'ht' },  { a:'f_rew', b:'zt' },
+          { a:'zt', b:'f_kl1' },  { a:'f_kl1', b:'ht' },
+          { a:'ht', b:'f_gru' },  { a:'zt', b:'f_gru', curve:32 }, { a:'at', b:'f_gru' }, { a:'f_gru', b:'ht1' },
+          { a:'ht1', b:'f_kl2' }, { a:'f_kl2', b:'zt1' },
+          { a:'ot1', b:'f_dec2' },{ a:'f_dec2', b:'zt1' },
+          { a:'ht', b:'f_ac', curve:36 }, { a:'at', b:'f_ac' }, { a:'f_ac', b:'vt' },
+        ]
+      },
+      {
+        id: 'tdmpc2',
+        idx: '02',
+        title: 'TD-MPC2 / MuZero（奖励与价值锚定隐式世界模型）',
+        tag: '无像素重建 · 任务价值锚点',
+        formula: 'p(z<sub>1:T</sub>, r<sub>1:T</sub>, a<sub>1:T−1</sub> | o<sub>1:T</sub>) ∝ ∏<sub>t</sub> ψ<sub>enc</sub><sup>SimNorm</sup>(o<sub>t</sub>, z<sub>t</sub>) · ψ<sub>dyn</sub>(z<sub>t</sub>, a<sub>t</sub>, sg(z<sub>t+1</sub>)) · ψ<sub>rew</sub>(z<sub>t</sub>, a<sub>t</sub>, r<sub>t</sub>) · ψ<sub>val</sub>(z<sub>t</sub>, a<sub>t</sub>, Q<sub>t</sub>)',
+        bullets: [
+          ['防塌缩机制', 'TD-MPC2 用 SimNorm（逐样本单纯形硬约束）+ EMA target + 奖励/Q 值监督；MuZero 更极端，完全靠树搜索的 (r, V, π) 监督。'],
+          ['动作推断', 'TD-MPC2 采用“摊销策略先验 + 在线 MPPI 精修”的混合消息传递；MuZero 依赖在线 MCTS。'],
+          ['核心局限', '强依赖密集或可学习的奖励信号 r_t；在纯离线无奖励模仿操作任务上拿掉 ψ_rew/ψ_val 会立刻失去锚点而塌缩。']
+        ],
+        nodes: [
+          { id:'ot',  kind:'var', vtype:'obs',    x:150, y:36,  label:'o_t',    desc:'输入观测，不做像素重建。' },
+          { id:'rt',  kind:'var', vtype:'obs',    x:315, y:36,  label:'r_t',    desc:'任务奖励监督，核心表征锚点。' },
+          { id:'ot1', kind:'var', vtype:'obs',    x:475, y:36,  label:'o_{t+1}',desc:'下一帧观测（走 EMA 编码）。' },
+          { id:'zt',  kind:'var', vtype:'latent', x:150, y:158, label:'z_t',    desc:'SimNorm 单纯形潜状态。' },
+          { id:'zt1', kind:'var', vtype:'latent', x:475, y:158, label:'z_{t+1}',desc:'EMA 提供的单向动力学目标。' },
+          { id:'qt',  kind:'var', vtype:'latent', x:685, y:158, label:'Q_t',    desc:'集成 Q 价值估计。' },
+          { id:'at',  kind:'var', vtype:'infer',  x:315, y:228, label:'a_t',    desc:'在线 MPPI 优化得到的动作。' },
+          { id:'f_enc',  kind:'fac', cat:'obs',  x:150, y:96,  label:'ψ_enc',  desc:'在线观测编码器。' },
+          { id:'f_sn',   kind:'fac', cat:'dist', x:56,  y:158, label:'Φ_SN',   desc:'SimNorm 逐样本单纯形归一化硬约束。', det:true },
+          { id:'f_rew',  kind:'fac', cat:'rew',  x:315, y:96,  label:'ψ_rew',  desc:'奖励预测因子。' },
+          { id:'f_ema',  kind:'fac', cat:'obs',  x:475, y:96,  label:'ψ_EMA',  desc:'带 stop-grad 的动量目标编码器。' },
+          { id:'f_dyn',  kind:'fac', cat:'dyn',  x:315, y:158, label:'ψ_dyn',  desc:'潜空间前向动力学 L2 一致性因子。' },
+          { id:'f_val',  kind:'fac', cat:'rew',  x:585, y:158, label:'ψ_val',  desc:'TD Bellman 价值因子。' },
+          { id:'f_mppi', kind:'fac', cat:'act',  x:525, y:228, label:'ψ_MPPI', desc:'策略先验 + 在线 MPPI 轨迹优化。' },
+        ],
+        edges: [
+          { a:'ot',  b:'f_enc' }, { a:'f_enc', b:'zt' }, { a:'f_sn', b:'zt' },
+          { a:'rt',  b:'f_rew' }, { a:'f_rew', b:'zt' }, { a:'f_rew', b:'at', curve:-46 },
+          { a:'ot1', b:'f_ema', dashed:true }, { a:'f_ema', b:'zt1', dashed:true },
+          { a:'zt',  b:'f_dyn' }, { a:'f_dyn', b:'zt1', dashed:true }, { a:'at', b:'f_dyn' },
+          { a:'zt',  b:'f_val', curve:-36 }, { a:'at', b:'f_val', curve:26 }, { a:'f_val', b:'qt' },
+          { a:'zt',  b:'f_mppi', curve:28 }, { a:'qt', b:'f_mppi' }, { a:'f_mppi', b:'at' },
+        ]
+      },
+      {
+        id: 'vjepa2-dino',
+        idx: '03',
+        title: 'V-JEPA 2-AC / DINO-WM（冻结视觉基础模型 + 潜空间规划）',
+        tag: '两阶段解耦 · Dirac 硬约束',
+        formula: 'p(z<sub>1:T</sub>, a<sub>1:T−1</sub> | o<sub>1:T</sub>, o<sub>g</sub>) ∝ ∏<sub>t</sub> δ(z<sub>t</sub> − E*(o<sub>t</sub>)) · ∏<sub>t</sub> ψ<sub>dyn</sub>(z<sub>1:t</sub>, a<sub>1:t</sub>, z<sub>t+1</sub>) · ψ<sub>goal</sub>(z<sub>t+H</sub>, z<sub>g</sub>)',
+        bullets: [
+          ['防塌缩机制', '将预训练编码器（V-JEPA 2 / DINOv2）冻成 Dirac 硬约束 δ(z − E*(o))，动力学梯度完全不进入编码器，彻底杜绝塌缩。'],
+          ['动作推断', '无摊销 Actor 网络，推理期在冻结 patch 潜空间中用在线 CEM 最小化 Σ(E_dyn + E_goal)。'],
+          ['核心代价', '表征无法针对下游精细接触、形变做自适应微调；高维 patch token 导致在线 CEM 规划延迟高。']
+        ],
+        nodes: [
+          { id:'ot',  kind:'var', vtype:'obs',    x:145, y:36,  label:'o_t',    desc:'当前帧 RGB 观测。' },
+          { id:'ot1', kind:'var', vtype:'obs',    x:385, y:36,  label:'o_{t+1}',desc:'下一帧 RGB 观测。' },
+          { id:'og',  kind:'var', vtype:'obs',    x:625, y:36,  label:'o_g',    desc:'目标视觉观测。' },
+          { id:'zt',  kind:'var', vtype:'latent', x:145, y:158, label:'z_t',    desc:'冻结空间 patch token 特征。' },
+          { id:'zt1', kind:'var', vtype:'latent', x:385, y:158, label:'z_{t+1}',desc:'ViT 自回归预测的下一特征。' },
+          { id:'zg',  kind:'var', vtype:'latent', x:625, y:158, label:'z_g',    desc:'冻结目标特征。' },
+          { id:'at',  kind:'var', vtype:'infer',  x:265, y:228, label:'a_t',    desc:'在线 CEM 搜索得到的动作序列。' },
+          { id:'f_frz1', kind:'fac', cat:'obs',  x:145, y:96,  label:'δ(E*)',  desc:'冻结预训练视觉锚点，阻断梯度回传。', det:true },
+          { id:'f_frz2', kind:'fac', cat:'obs',  x:385, y:96,  label:'δ(E*)',  desc:'共享冻结编码器。', det:true },
+          { id:'f_frzg', kind:'fac', cat:'obs',  x:625, y:96,  label:'δ(E*)',  desc:'共享冻结目标编码。', det:true },
+          { id:'f_dyn',  kind:'fac', cat:'dyn',  x:265, y:158, label:'ψ_dyn',  desc:'动作条件 ViT 动力学（L1 / L2）。' },
+          { id:'f_goal', kind:'fac', cat:'act',  x:505, y:158, label:'ψ_goal', desc:'终端状态与目标的距离势能。' },
+        ],
+        edges: [
+          { a:'ot',  b:'f_frz1' }, { a:'f_frz1', b:'zt' },
+          { a:'ot1', b:'f_frz2' }, { a:'f_frz2', b:'zt1' },
+          { a:'og',  b:'f_frzg' }, { a:'f_frzg', b:'zg' },
+          { a:'zt',  b:'f_dyn' },  { a:'f_dyn', b:'zt1' }, { a:'at', b:'f_dyn' },
+          { a:'zt1', b:'f_goal' }, { a:'f_goal', b:'zg' },
+        ]
+      },
+      {
+        id: 'cosmos-genie',
+        idx: '04',
+        title: 'Cosmos / Genie 2 / DIAMOND（视频扩散世界模型）',
+        tag: '像素/VAE 空间 · 时空联合扩散',
+        formula: 'p(x<sub>t+1:t+H</sub> | x<sub>≤t</sub>, a<sub>t:t+H−1</sub>) ∝ exp(−E<sub>θ</sub>(x<sub>≤t</sub>, x<sub>t+1:t+H</sub>, a<sub>t:t+H−1</sub>)) &nbsp;（由时空 Flow / Diffusion 分数场隐式定义）',
+        bullets: [
+          ['防塌缩机制', '潜状态直接退化为冻结视频 VAE 潜码 x_t（或像素本身），天然零塌缩且天然支持多模态未来分布。'],
+          ['动作推断', '通常不含直接策略因子，作离线仿真器或配合外部 IDM 抽动作；Genie 2 额外用无监督逆动力学 ψ_inv 从帧间变化抽离散潜动作 ã。'],
+          ['核心瓶颈', '算力全部消耗在高维视觉像素/VAE 似然上，推理延迟极高，难以直接高频闭环控制。']
+        ],
+        nodes: [
+          { id:'oh',  kind:'var', vtype:'obs',    x:110, y:42,  label:'o_{≤t}', desc:'历史视频帧序列。' },
+          { id:'of',  kind:'var', vtype:'obs',    x:650, y:42,  label:'o_{>t}', desc:'未来生成的像素视频帧。' },
+          { id:'xh',  kind:'var', vtype:'latent', x:110, y:162, label:'x_{≤t}', desc:'历史视频 VAE 潜码。' },
+          { id:'xf',  kind:'var', vtype:'infer',  x:650, y:162, label:'x_{>t}', desc:'扩散/流采样生成的未来 VAE 潜码。' },
+          { id:'act', kind:'var', vtype:'obs',    x:380, y:228, label:'a / ã',  desc:'外部动作条件 a 或 Genie 2 离散潜动作 ã。' },
+          { id:'f_ve',   kind:'fac', cat:'obs',   x:110, y:102, label:'δ_VAE',  desc:'冻结时空 VAE 编码器。', det:true },
+          { id:'f_vd',   kind:'fac', cat:'obs',   x:650, y:102, label:'δ_VAE⁻¹',desc:'冻结时空 VAE 解码器。', det:true },
+          { id:'f_diff', kind:'fac', cat:'dyn',   x:380, y:142, label:'ψ_diff (Spacetime Flow/Diffusion)', desc:'时空联合高阶扩散/流匹配因子。', wide:true },
+          { id:'f_inv',  kind:'fac', cat:'cycle', x:565, y:228, label:'ψ_inv (Genie)', desc:'Genie 2 无监督潜动作逆动力学边（仅训练期）。' },
+        ],
+        edges: [
+          { a:'oh',  b:'f_ve' },   { a:'f_ve', b:'xh' },
+          { a:'of',  b:'f_vd' },   { a:'f_vd', b:'xf' },
+          { a:'xh',  b:'f_diff' }, { a:'f_diff', b:'xf' }, { a:'act', b:'f_diff' },
+          { a:'xh',  b:'f_inv', dashed:true, curve:42 }, { a:'xf', b:'f_inv', dashed:true }, { a:'f_inv', b:'act', dashed:true },
+        ]
+      },
+      {
+        id: 'uva-wam',
+        idx: '05',
+        title: 'UVA / WorldVLA（视-动统一生成模型 WAM）',
+        tag: '共享骨干 · 视动联合扩散',
+        formula: 'p(o<sub>t+1:t+H</sub>, a<sub>t:t+H−1</sub> | o<sub>≤t</sub>, l) ∝ ψ<sub>enc</sub>(o<sub>≤t</sub>, l, h<sub>t</sub>) · ψ<sub>joint-diff</sub>(h<sub>t</sub>, o<sub>t+1:t+H</sub>, a<sub>t:t+H−1</sub>)',
+        bullets: [
+          ['防塌缩机制', '训练期用视频生成分支 ψ_vid 作为极强的自顶向下观测锚点，强迫共享多模态骨干 h_t 记住物理因果与几何。'],
+          ['动作推断', '动作分支 ψ_act 用 Diffusion / Flow Matching 生成多模态动作块；推理期通常跳过视频分支（边际化）以保控制频率。'],
+          ['核心局限', '训练期仍需支付高维视频生成算力税；推理期丢掉视频分支后，实际上退化为前馈策略，失去在线潜空间推演与纠偏能力。']
+        ],
+        nodes: [
+          { id:'oh',  kind:'var', vtype:'obs',    x:95,  y:72,  label:'o_{≤t}', desc:'多视角历史图像序列。' },
+          { id:'ins', kind:'var', vtype:'obs',    x:95,  y:190, label:'l',      desc:'自然语言任务指令。' },
+          { id:'ht',  kind:'var', vtype:'latent', x:305, y:131, label:'h_t',    desc:'视-动共享多模态潜状态。' },
+          { id:'of',  kind:'var', vtype:'obs',    x:645, y:68,  label:'o_{>t}', desc:'未来视频帧（训练期锚点，推理期常跳过）。' },
+          { id:'af',  kind:'var', vtype:'infer',  x:645, y:194, label:'a_{t:H}',desc:'推理期实际执行的动作块。' },
+          { id:'f_enc', kind:'fac', cat:'obs', x:200, y:131, label:'ψ_enc', desc:'共享视觉-语言编码器。' },
+          { id:'f_vid', kind:'fac', cat:'dyn', x:475, y:68,  label:'ψ_vid (训练期)', desc:'视频扩散/自回归因子，推理期边际化跳过。', wide:true },
+          { id:'f_act', kind:'fac', cat:'act', x:475, y:194, label:'ψ_act (Flow/Diff)', desc:'动作扩散/流匹配头，表达多模态动作分布。', wide:true },
+        ],
+        edges: [
+          { a:'oh',  b:'f_enc' }, { a:'ins', b:'f_enc' }, { a:'f_enc', b:'ht' },
+          { a:'ht',  b:'f_vid', dashed:true }, { a:'f_vid', b:'of', dashed:true },
+          { a:'ht',  b:'f_act' }, { a:'f_act', b:'af' },
+        ]
+      },
+      {
+        id: '3dgs-wm',
+        idx: '06',
+        title: 'ManiGaussian / 3DGS-WM（3D 几何与物体分解世界模型）',
+        tag: '结构化粒子图 · 可微物理渲染',
+        formula: 'p(G<sub>1:T</sub>, o<sub>1:T</sub> | a<sub>1:T−1</sub>) ∝ ∏<sub>t</sub> δ(o<sub>t</sub> − R(G<sub>t</sub>, c<sub>t</sub>)) · ψ<sub>inter</sub>(G<sub>t</sub>, a<sub>t</sub>, G<sub>t+1</sub>)',
+        bullets: [
+          ['防塌缩机制', '把全局向量分解为 3D 高斯/粒子集合 G_t，用可微物理渲染方程 δ(o_t − R(G_t, c_t)) 与多视角几何一致性硬锚定，无需批级统计超因子。'],
+          ['动作推断', '外接策略网络或基于 3D 预测状态的轨迹优化。'],
+          ['核心局限', '强依赖标定相机、多视角或深度输入；面对强遮挡后新暴露物体的语义补全能力较弱。']
+        ],
+        nodes: [
+          { id:'ot',  kind:'var', vtype:'obs',    x:155, y:36,  label:'o_t',       desc:'标定多视角 RGB-D 观测。' },
+          { id:'ot1', kind:'var', vtype:'obs',    x:595, y:36,  label:'o_{t+1}',   desc:'下一帧多视角观测。' },
+          { id:'g1',  kind:'var', vtype:'latent', x:110, y:158, label:'g_t⁽¹⁾',    desc:'局部 3D 高斯/物体节点 1。' },
+          { id:'g2',  kind:'var', vtype:'latent', x:200, y:158, label:'g_t⁽²⁾',    desc:'局部 3D 高斯/物体节点 2。' },
+          { id:'g1n', kind:'var', vtype:'latent', x:550, y:158, label:'g_{t+1}⁽¹⁾',desc:'形变更新后节点 1。' },
+          { id:'g2n', kind:'var', vtype:'latent', x:640, y:158, label:'g_{t+1}⁽²⁾',desc:'形变更新后节点 2。' },
+          { id:'at',  kind:'var', vtype:'obs',    x:375, y:228, label:'a_t',       desc:'末端 SE(3) 动作。' },
+          { id:'f_r1',  kind:'fac', cat:'obs', x:155, y:96,  label:'δ(Render)',        desc:'可微 3D 渲染硬观测边。', det:true },
+          { id:'f_r2',  kind:'fac', cat:'obs', x:595, y:96,  label:'δ(Render)',        desc:'t+1 时刻可微 3D 渲染硬观测边。', det:true },
+          { id:'f_int', kind:'fac', cat:'dyn', x:375, y:158, label:'ψ_inter (SE3形变)',desc:'局部 3D 交互与形变动力学场。', wide:true },
+        ],
+        edges: [
+          { a:'ot',  b:'f_r1' },  { a:'f_r1', b:'g1' }, { a:'f_r1', b:'g2' },
+          { a:'ot1', b:'f_r2' },  { a:'f_r2', b:'g1n' }, { a:'f_r2', b:'g2n' },
+          { a:'g1',  b:'f_int' }, { a:'g2', b:'f_int' },
+          { a:'f_int', b:'g1n' }, { a:'f_int', b:'g2n' },
+          { a:'at',  b:'f_int' },
+        ]
+      },
+      {
+        id: 'fg-intact',
+        idx: '07',
+        title: '对照基准：你们的 FG-INTACT（P3C / M2 因子图完全体）',
+        tag: '端到端潜空间 · 判别式接地 + 闭环 + CFM',
+        formula: 'p(z<sub>1:T</sub>, a<sub>1:T−1</sub> | o<sub>1:T</sub>, o<sub>g</sub>) ∝ Φ<sub>dist</sub>({z<sub>t</sub>}) · ∏<sub>t</sub> ψ<sub>enc</sub>(o<sub>t</sub>, z<sub>t</sub>) · ψ<sub>rgb</sub><sup>InfoNCE</sup>(o<sub>t</sub>, z<sub>t</sub>) · ψ<sub>dyn</sub>(z<sub>t</sub>, a<sub>t</sub>, z<sub>t+1</sub>) · ψ<sub>cycle</sub>(z<sub>t</sub>, z<sub>t+1</sub>, a<sub>t</sub>) · ψ<sub>act</sub><sup>CFM</sup>(z<sub>t</sub>, z<sub>g</sub>, a<sub>t</sub>)',
+        bullets: [
+          ['防塌缩机制', '直接作用在 Z 上的刚性批级超因子 Φ_dist（SIGReg / 超球面 + SADL）+ 判别式 RGB InfoNCE 观测边 ψ_rgb，零像素重建税、无奖励依赖。'],
+          ['动作推断', '将 Flow Matching 放在低维动作条件分布 ψ_act（CFM Action Head），单次前向多模态采样，避免潜空间 Flow 开塌缩后门。'],
+          ['核心增量', '双向 / Inv→Fwd 闭环边 ψ_cycle 补齐环路消息传递，显著拉升有效秩与复杂双臂/OOD 闭环成功率。']
+        ],
+        nodes: [
+          { id:'ot',  kind:'var', vtype:'obs',    x:150, y:36,  label:'o_t',    desc:'当前多视角 RGB 观测。' },
+          { id:'ot1', kind:'var', vtype:'obs',    x:430, y:36,  label:'o_{t+1}',desc:'下一帧多视角 RGB 观测。' },
+          { id:'og',  kind:'var', vtype:'obs',    x:655, y:36,  label:'o_g',    desc:'目标图像观测。' },
+          { id:'zt',  kind:'var', vtype:'latent', x:150, y:156, label:'z_t',    desc:'端到端可微连续潜状态。' },
+          { id:'zt1', kind:'var', vtype:'latent', x:430, y:156, label:'z_{t+1}',desc:'下一时刻连续潜状态。' },
+          { id:'zg',  kind:'var', vtype:'latent', x:655, y:156, label:'z_g',    desc:'目标潜状态。' },
+          { id:'at',  kind:'var', vtype:'infer',  x:290, y:224, label:'a_t',    desc:'CFM Action Head 采样输出的多模态动作。' },
+          { id:'f_enc1', kind:'fac', cat:'obs',   x:112, y:96,  label:'ψ_enc',  desc:'视觉编码因子。' },
+          { id:'f_rgb1', kind:'fac', cat:'obs',   x:188, y:96,  label:'ψ_rgb',  desc:'判别式多角色扰动 RGB InfoNCE 观测锚点。' },
+          { id:'f_enc2', kind:'fac', cat:'obs',   x:392, y:96,  label:'ψ_enc',  desc:'共享编码因子。' },
+          { id:'f_rgb2', kind:'fac', cat:'obs',   x:468, y:96,  label:'ψ_rgb',  desc:'t+1 对称 RGB InfoNCE 锚点。' },
+          { id:'f_encg', kind:'fac', cat:'obs',   x:655, y:96,  label:'ψ_enc',  desc:'共享目标编码。' },
+          { id:'f_dist', kind:'fac', cat:'dist',  x:52,  y:156, label:'Φ_dist', desc:'批级刚性分布锚点（SIGReg/超球面 + SADL）。', batch:true },
+          { id:'f_dyn',  kind:'fac', cat:'dyn',   x:290, y:156, label:'ψ_dyn',  desc:'零和约束异方差精度加权前向动力学。' },
+          { id:'f_cyc',  kind:'fac', cat:'cycle', x:290, y:96,  label:'ψ_cyc',  desc:'双向 Fwd↔Inv 闭环一致性因子。' },
+          { id:'f_act',  kind:'fac', cat:'act',   x:535, y:224, label:'ψ_act',  desc:'条件流匹配 CFM Action Head。' },
+        ],
+        edges: [
+          { a:'ot',  b:'f_enc1' }, { a:'f_enc1', b:'zt' },
+          { a:'ot',  b:'f_rgb1' }, { a:'f_rgb1', b:'zt' },
+          { a:'ot1', b:'f_enc2' }, { a:'f_enc2', b:'zt1' },
+          { a:'ot1', b:'f_rgb2' }, { a:'f_rgb2', b:'zt1' },
+          { a:'og',  b:'f_encg' }, { a:'f_encg', b:'zg' },
+          { a:'f_dist', b:'zt' },
+          { a:'zt',  b:'f_dyn' },  { a:'f_dyn', b:'zt1' }, { a:'at', b:'f_dyn' },
+          { a:'zt',  b:'f_cyc' },  { a:'f_cyc', b:'zt1' }, { a:'f_cyc', b:'at', curve:48 },
+          { a:'zt',  b:'f_act', curve:32 }, { a:'zg', b:'f_act' }, { a:'f_act', b:'at' },
+        ]
+      }
+    ];
+
+    const NS = 'http://www.w3.org/2000/svg';
+    function el(tag, attrs = {}, parent = null) {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      if (parent) parent.appendChild(node);
+      return node;
+    }
+
+    function renderRichLabel(parent, x, y, text, fontSize, fill, weight = '600') {
+      const t = el('text', {
+        x, y,
+        'text-anchor': 'middle',
+        'dominant-baseline': 'central',
+        'font-size': fontSize,
+        'font-weight': weight,
+        fill
+      }, parent);
+      const parts = text.split(/(_\{[^}]+\}|_[A-Za-z0-9]+)/g);
+      parts.forEach(p => {
+        if (!p) return;
+        if (p.startsWith('_{') && p.endsWith('}')) {
+          const ts = el('tspan', { dy: '3.5', 'font-size': Math.max(9, fontSize - 3) }, t);
+          ts.textContent = p.slice(2, -1);
+          const reset = el('tspan', { dy: '-3.5' }, t);
+          reset.textContent = '';
+        } else if (p.startsWith('_')) {
+          const ts = el('tspan', { dy: '3.5', 'font-size': Math.max(9, fontSize - 3) }, t);
+          ts.textContent = p.slice(1);
+          const reset = el('tspan', { dy: '-3.5' }, t);
+          reset.textContent = '';
+        } else {
+          const ts = el('tspan', {}, t);
+          ts.textContent = p;
+        }
+      });
+      return t;
+    }
+
+    function drawFactorGraph(svg, sec, tipEl) {
+      const nodeMap = Object.fromEntries(sec.nodes.map(n => [n.id, n]));
+
+      if (sec.id === '3dgs-wm') {
+        el('rect', { x:72, y:126, width:166, height:64, rx:12, fill:'none', stroke:'var(--border)', 'stroke-dasharray':'4 3', 'stroke-width':1.2 }, svg);
+        renderRichLabel(svg, 155, 199, 'G_t (3D 粒子集合)', 11, 'var(--muted-foreground)', '500');
+        el('rect', { x:512, y:126, width:166, height:64, rx:12, fill:'none', stroke:'var(--border)', 'stroke-dasharray':'4 3', 'stroke-width':1.2 }, svg);
+        renderRichLabel(svg, 595, 199, 'G_{t+1}', 11, 'var(--muted-foreground)', '500');
+      }
+      if (sec.id === 'uva-wam') {
+        el('rect', { x:378, y:36, width:318, height:64, rx:10, fill:'none', stroke:'var(--border)', 'stroke-dasharray':'4 3', 'stroke-width':1.2 }, svg);
+        renderRichLabel(svg, 537, 26, '训练期视觉锚点（推理期跳过 / 边际化）', 11, 'var(--muted-foreground)', '500');
+      }
+
+      const edgeGroup = el('g', {}, svg);
+      sec.edges.forEach(e => {
+        const A = nodeMap[e.a], B = nodeMap[e.b];
+        let d;
+        if (e.curve) {
+          const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+          const dx = B.x - A.x, dy = B.y - A.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const cx = mx + (-dy / len) * e.curve;
+          const cy = my + (dx / len) * e.curve;
+          d = `M ${A.x} ${A.y} Q ${cx} ${cy} ${B.x} ${B.y}`;
+        } else {
+          d = `M ${A.x} ${A.y} L ${B.x} ${B.y}`;
+        }
+        el('path', {
+          d,
+          fill: 'none',
+          stroke: e.dashed ? 'var(--muted-foreground)' : 'var(--foreground)',
+          'stroke-opacity': e.dashed ? '0.65' : '0.42',
+          'stroke-width': e.dashed ? '1.6' : '1.8',
+          'stroke-dasharray': e.dashed ? '5 4' : 'none',
+          class: 'fg-edge',
+          'data-a': e.a,
+          'data-b': e.b
+        }, edgeGroup);
+      });
+
+      const nodeGroup = el('g', {}, svg);
+      sec.nodes.forEach(n => {
+        const g = el('g', { class: 'fg-node' }, nodeGroup);
+        if (n.kind === 'var') {
+          const r = 21;
+          if (n.vtype === 'obs') {
+            el('circle', { cx:n.x, cy:n.y, r, fill:'var(--background)' }, g);
+            el('circle', { cx:n.x, cy:n.y, r, fill:'var(--muted-foreground)', 'fill-opacity':'0.22', stroke:'var(--foreground)', 'stroke-width':'1.8' }, g);
+          } else if (n.vtype === 'infer') {
+            el('circle', { cx:n.x, cy:n.y, r, fill:'var(--background)', stroke:'var(--chart-4)', 'stroke-width':'2', 'stroke-dasharray':'4.5 2.5' }, g);
+          } else {
+            el('circle', { cx:n.x, cy:n.y, r, fill:'var(--background)', stroke:'var(--foreground)', 'stroke-width':'1.8' }, g);
+          }
+          renderRichLabel(g, n.x, n.y, n.label, 12.5, 'var(--foreground)', '600');
+        } else {
+          const color = CAT[n.cat] || 'var(--chart-1)';
+          const w = n.wide ? Math.max(118, n.label.length * 7.2 + 20) : 56;
+          const h = 30;
+          const x0 = n.x - w / 2, y0 = n.y - h / 2;
+          if (n.batch) {
+            el('rect', { x:x0-4, y:y0-4, width:w+8, height:h+8, rx:7, fill:'none', stroke:color, 'stroke-width':'1.2', 'stroke-dasharray':'3 2.5', 'stroke-opacity':'0.85' }, g);
+          }
+          el('rect', { x:x0, y:y0, width:w, height:h, rx:4, fill:'var(--background)' }, g);
+          el('rect', { x:x0, y:y0, width:w, height:h, rx:4, fill:color, 'fill-opacity':'0.18', stroke:color, 'stroke-width':'1.8' }, g);
+          if (n.det) {
+            el('rect', { x:x0+3.5, y:y0+3.5, width:w-7, height:h-7, rx:2, fill:'none', stroke:color, 'stroke-width':'1.1', 'stroke-opacity':'0.85' }, g);
+          }
+          renderRichLabel(g, n.x, n.y, n.label, 12, 'var(--foreground)', '600');
+        }
+
+        const onEnter = () => {
+          tipEl.textContent = `${n.label.replace(/[{}]/g, '')}：${n.desc}`;
+          edgeGroup.querySelectorAll('.fg-edge').forEach(p => {
+            const hit = p.getAttribute('data-a') === n.id || p.getAttribute('data-b') === n.id;
+            p.setAttribute('stroke-opacity', hit ? '0.95' : '0.16');
+            p.setAttribute('stroke-width', hit ? '2.6' : '1.4');
+          });
+        };
+        const onLeave = () => {
+          tipEl.textContent = '悬停或点击图中任意节点，可高亮相邻边并查看节点说明';
+          edgeGroup.querySelectorAll('.fg-edge').forEach(p => {
+            const isDashed = p.getAttribute('stroke-dasharray') !== 'none';
+            p.setAttribute('stroke-opacity', isDashed ? '0.65' : '0.42');
+            p.setAttribute('stroke-width', isDashed ? '1.6' : '1.8');
+          });
+        };
+        g.addEventListener('mouseenter', onEnter);
+        g.addEventListener('click', onEnter);
+        g.addEventListener('mouseleave', onLeave);
+      });
+    }
+
+    const container = document.getElementById('cards-container');
+    SECTIONS.forEach(sec => {
+      const card = document.createElement('section');
+      card.className = 'rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3.5';
+
+      card.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">${sec.idx}</span>
+            <h2 class="text-base font-bold text-[var(--foreground)]">${sec.title}</h2>
+          </div>
+          <span class="text-xs px-2.5 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">${sec.tag}</span>
+        </div>
+
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] overflow-hidden">
+          <svg viewBox="0 0 760 258" class="w-full block"></svg>
+          <div class="tip-bar px-3.5 py-1.5 border-t border-[var(--card-border)] text-xs text-[var(--muted-foreground)]">
+            悬停或点击图中任意节点，可高亮相邻边并查看节点说明
+          </div>
+        </div>
+
+        <div class="math-box text-sm px-3.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-[var(--foreground)] overflow-x-auto">
+          ${sec.formula}
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs leading-relaxed">
+          ${sec.bullets.map(([k, v]) => `
+            <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3">
+              <div class="font-semibold text-[var(--foreground)] mb-1">${k}</div>
+              <div class="text-[var(--muted-foreground)]">${v}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      container.appendChild(card);
+      drawFactorGraph(card.querySelector('svg'), sec, card.querySelector('.tip-bar'));
+    });
+  </script>
+</body>
+</html>

@@ -124,6 +124,11 @@ function parseMeta(raw: unknown): Record<string, any> {
   return {};
 }
 
+function isOpenableUrl(u: unknown): boolean {
+  const s = String(u || "").trim();
+  return /^https?:\/\//.test(s) || s.startsWith("/learn-docs/");
+}
+
 function nextStatus(cur: string): string {
   if (cur === "to_learn") return "learning";
   if (cur === "learning") return "learned";
@@ -275,7 +280,7 @@ export default function LearnView() {
       } else if (k === "p") {
         e.preventDefault();
         setPaseoOpen(true);
-      } else if (k === "o" && /^https?:\/\//.test(activeItem.url || "")) {
+      } else if (k === "o" && isOpenableUrl(activeItem.url)) {
         e.preventDefault();
         window.open(activeItem.url, "_blank", "noopener,noreferrer");
       }
@@ -476,15 +481,15 @@ export default function LearnView() {
                   >
                     <Send size={12} /> Paseo 精读
                   </button>
-                  {/^https?:\/\//.test(r.url || "") && (
+                  {isOpenableUrl(r.url) && (
                     <a
                       className="cardActBtn"
                       href={r.url}
                       target="_blank"
                       rel="noreferrer"
-                      title="打开原文链接"
+                      title={String(r.url).startsWith("/learn-docs/") ? "在新标签页打开互动图解 HTML" : "打开原文链接"}
                     >
-                      <ExternalLink size={12} /> 原文
+                      <ExternalLink size={12} /> {String(r.url).startsWith("/learn-docs/") ? "打开图解" : "原文"}
                     </a>
                   )}
                   {r._status !== "archived" && (
@@ -563,16 +568,16 @@ export default function LearnView() {
 
             {activeItem.summary && <blockquote>{activeItem.summary}</blockquote>}
 
-            {(/^https?:\/\//.test(activeItem.url || "") || extraUrls.length > 0) && (
+            {(isOpenableUrl(activeItem.url) || extraUrls.length > 0) && (
               <div className="learnLinkRow">
-                {/^https?:\/\//.test(activeItem.url || "") && (
+                {isOpenableUrl(activeItem.url) && (
                   <a
                     className="extLink"
                     href={activeItem.url}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    <span>打开主链接</span>
+                    <span>{String(activeItem.url).startsWith("/learn-docs/") ? "打开互动图解 HTML 页面" : "打开主链接"}</span>
                     <ExternalLink size={12} />
                   </a>
                 )}

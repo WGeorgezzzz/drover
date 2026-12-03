@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>从贝叶斯与因子图看 MBRL：SuperMimic / SuperTrack / Dreamer / TD-MPC / ACP</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --teal: #0d9488;
+    --teal-soft: #f0fdfa;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --rose: #e11d48;
+    --rose-soft: #fff1f2;
+    --radius: 12px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.04);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.72;
+    font-size: 15.5px;
+  }
+
+  /* Layout */
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    max-width: 1380px;
+    margin: 0 auto;
+    gap: 28px;
+    padding: 24px 24px 80px;
+  }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; padding: 16px 14px 60px; }
+    .sidebar { position: static !important; height: auto !important; }
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 16px;
+    box-shadow: var(--shadow);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 12px 8px;
+  }
+  .nav-list { list-style: none; padding: 0; margin: 0; }
+  .nav-list li { margin-bottom: 4px; }
+  .nav-list a {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--ink-2);
+    text-decoration: none;
+    font-size: 14px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-list a:hover, .nav-list a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  /* Main */
+  main { min-width: 0; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 58%, #1e3a5f 100%);
+    color: #f8fafc;
+    border-radius: 16px;
+    padding: 32px 34px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+  .hero-eyebrow {
+    display: inline-flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.12);
+    color: #e2e8f0;
+    border: 1px solid rgba(255,255,255,0.16);
+  }
+  .hero h1 {
+    margin: 0 0 10px;
+    font-size: 27px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+  .hero p {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 15px;
+    max-width: 820px;
+  }
+
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 26px 30px;
+    margin-bottom: 22px;
+    box-shadow: var(--shadow);
+  }
+  @media (max-width: 640px) {
+    section { padding: 20px 16px; }
+    .hero { padding: 24px 18px; }
+  }
+
+  h2 {
+    margin: 0 0 14px;
+    font-size: 21px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  h2 .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  h3 {
+    margin: 20px 0 8px;
+    font-size: 16.5px;
+    color: var(--ink);
+  }
+  p { margin: 8px 0 12px; color: var(--ink-2); }
+  ul, ol { margin: 8px 0 14px; padding-left: 22px; color: var(--ink-2); }
+  li { margin-bottom: 6px; }
+
+  /* Callouts */
+  .callout {
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 14px 0;
+    border-left: 4px solid var(--accent);
+    background: var(--accent-soft);
+    font-size: 14.5px;
+  }
+  .callout.teal { border-left-color: var(--teal); background: var(--teal-soft); }
+  .callout.amber { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.purple { border-left-color: var(--purple); background: var(--purple-soft); }
+  .callout.rose { border-left-color: var(--rose); background: var(--rose-soft); }
+  .callout strong.label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--ink);
+    font-size: 14px;
+  }
+
+  /* Math styling (offline-safe) */
+  .math {
+    font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+    font-style: italic;
+    font-size: 1.04em;
+    color: #0f172a;
+    padding: 0 2px;
+  }
+  .math .rm { font-style: normal; }
+  .eq-block {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 14px 0;
+    overflow-x: auto;
+    font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+    font-size: 16px;
+    color: #0f172a;
+    text-align: center;
+  }
+  code {
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 5px;
+    color: #0f172a;
+  }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; margin: 14px 0; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    min-width: 640px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface-2);
+    color: var(--ink);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  tr:hover td { background: #f8fafc; }
+
+  /* Cards grid */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 14px 0;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 14px 0;
+  }
+  @media (max-width: 780px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    background: #fcfdff;
+  }
+  .card-title {
+    font-weight: 700;
+    font-size: 15px;
+    margin-bottom: 6px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .tag-blue { background: var(--accent-soft); color: var(--accent); }
+  .tag-teal { background: var(--teal-soft); color: var(--teal); }
+  .tag-amber { background: var(--amber-soft); color: var(--amber); }
+  .tag-purple { background: var(--purple-soft); color: var(--purple); }
+  .tag-rose { background: var(--rose-soft); color: var(--rose); }
+
+  /* Interactive Tabs */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 14px 0 12px;
+  }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--ink-2);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .tab-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* SVG Diagram Container */
+  .diagram-box {
+    background: #fbfdff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    overflow-x: auto;
+  }
+  .diagram-caption {
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 8px;
+  }
+
+  /* Stage stepper */
+  .stages {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 14px 0;
+  }
+  @media (max-width: 820px) {
+    .stages { grid-template-columns: 1fr; }
+  }
+  .stage-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 15px;
+    background: var(--surface);
+    position: relative;
+  }
+  .stage-num {
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--purple);
+    margin-bottom: 4px;
+  }
+
+  a.ext { color: var(--accent); text-decoration: none; border-bottom: 1px dashed rgba(37,99,235,0.4); }
+  a.ext:hover { border-bottom-style: solid; }
+  .muted { color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-title">目录导航</div>
+    <ul class="nav-list" id="toc">
+      <li><a href="#bridge">1. 贝叶斯/因子图 ↔ MBRL 翻译字典</a></li>
+      <li><a href="#graph">2. 一张因子图看懂五种方法</a></li>
+      <li><a href="#supermimic">3. SuperMimic 与 Related Work</a></li>
+      <li><a href="#supertrack">4. SuperTrack（直系前身）</a></li>
+      <li><a href="#dreamer">5. Dreamer 系列（动态贝叶斯）</a></li>
+      <li><a href="#tdmpc">6. TD-MPC 系列（滑窗+终端因子）</a></li>
+      <li><a href="#acp">7. ACP：注意力接触规划</a></li>
+      <li><a href="#compare">8. 全景对比与阅读路线</a></li>
+    </ul>
+    <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+    <div class="muted" style="padding:0 8px;line-height:1.55;">
+      <strong>定位：</strong>面向熟悉 <b>SLAM / 因子图 / 贝叶斯滤波与平滑</b> 的读者，将微信群推荐的 MBRL 与人形运控材料映射到概率图与优化语言。
+    </div>
+  </aside>
+
+  <main>
+    <div class="hero">
+      <div class="hero-eyebrow">
+        <span class="pill">Bayesian Inference</span>
+        <span class="pill">Factor Graphs</span>
+        <span class="pill">Model-Based RL</span>
+        <span class="pill">Humanoid WBC</span>
+      </div>
+      <h1>从贝叶斯与因子图看 MBRL：SuperMimic、SuperTrack、Dreamer、TD-MPC 与 ACP</h1>
+      <p>
+        如果你熟悉卡尔曼滤波、RTS 平滑、GTSAM / 滑窗因子图与 MAP 优化，那么 Model-Based RL（MBRL）和人形机器人全身控制其实没有任何“神秘魔法”：它本质上是在<strong>带控制变量与奖励因子的时序因子图</strong>上，做<strong>模型辨识（学因子）</strong>与<strong>摊销推理 / 轨迹优化（求策略或最优动作）</strong>。
+      </p>
+    </div>
+
+    <!-- SECTION 1 -->
+    <section id="bridge">
+      <h2><span class="sec-num">1</span>贝叶斯 / 因子图 ↔ MBRL 翻译字典</h2>
+      <p>
+        在 <em>Control as Inference</em>（Levine 2018）框架下，给每个时间步引入一个二值“最优性观测变量” <span class="math">O<sub>t</sub> = 1</span>，定义其似然为
+        <span class="math">p(O<sub>t</sub> = 1 | s<sub>t</sub>, a<sub>t</sub>) = exp(r(s<sub>t</sub>, a<sub>t</sub>) / α)</span>。
+        于是，求累积奖励最大化（带熵正则）的 RL 问题，就严格等价于在一个时序概率图上求后验分布 <span class="math">p(s<sub>0:T</sub>, a<sub>0:T</sub> | O<sub>0:T</sub> = 1)</span> 或 MAP 轨迹：
+      </p>
+      <div class="eq-block">
+        −log p(s<sub>0:T</sub>, a<sub>0:T</sub> | O<sub>0:T</sub>=1) &nbsp;=&nbsp;
+        −log p(s<sub>0</sub>) &nbsp;+&nbsp;
+        ∑<sub>t</sub> [ −log p(s<sub>t+1</sub> | s<sub>t</sub>, a<sub>t</sub>) &nbsp;−&nbsp; r(s<sub>t</sub>, a<sub>t</sub>)/α ]
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>贝叶斯 / 因子图 / 状态估计概念</th>
+              <th>RL / MBRL 对应概念</th>
+              <th>直觉与数学对应</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>运动/过程模型因子</strong><br><span class="math">f<sub>dyn</sub>(x<sub>t</sub>, u<sub>t</sub>, x<sub>t+1</sub>) = −log p(x<sub>t+1</sub>|x<sub>t</sub>, u<sub>t</sub>)</span></td>
+              <td><strong>World Model（世界模型）</strong><br><span class="math">ŝ<sub>t+1</sub> = f<sub>ψ</sub>(s<sub>t</sub>, a<sub>t</sub>)</span></td>
+              <td>传统 SLAM/控制靠解析运动学/动力学写死这个因子；MBRL 用神经网络从仿真/真机数据中<strong>学习这个因子</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>观测因子</strong><br><span class="math">f<sub>obs</sub>(x<sub>t</sub>, z<sub>t</sub>) = −log p(z<sub>t</sub>|x<sub>t</sub>)</span></td>
+              <td><strong>Observation Model / Encoder-Decoder</strong></td>
+              <td>Dreamer 的 RSSM 就是非线性卡尔曼滤波：<span class="math">p(z<sub>t</sub>|h<sub>t</sub>)</span> 是预测先验，<span class="math">q(z<sub>t</sub>|h<sub>t</sub>, o<sub>t</sub>)</span> 是观测更新后验。</td>
+            </tr>
+            <tr>
+              <td><strong>目标/先验/残差因子</strong><br><span class="math">f<sub>goal</sub>(x<sub>t</sub>, u<sub>t</sub>)</span></td>
+              <td><strong>Reward / Tracking Loss</strong><br><span class="math">r(s<sub>t</sub>, a<sub>t</sub>)</span></td>
+              <td>动作追踪里参考轨迹 <span class="math">s<sub>t</sub><sup>ref</sup></span> 就是每个时间步挂上去的一元测量因子（Unary Factor）。</td>
+            </tr>
+            <tr>
+              <td><strong>后向消息传递 / Schur 补边缘化</strong><br>RTS Smoother / Riccati 后向递推</td>
+              <td><strong>价值函数 <span class="math">V(s<sub>t</sub>), Q(s<sub>t</sub>, a<sub>t</sub>)</span></strong><br>Bellman Backup</td>
+              <td><strong>极其关键：</strong><span class="math">V(s<sub>t</sub>)</span> 就是把 <span class="math">t</span> 之后的未来子图全部边缘化后，传回到节点 <span class="math">s<sub>t</sub></span> 的<strong>后向消息 <span class="math">log β(s<sub>t</sub>)</span></strong>！</td>
+            </tr>
+            <tr>
+              <td><strong>滑窗优化的边缘化先验</strong><br>Fixed-Lag Smoother（挂在窗口左端）</td>
+              <td><strong>终端价值函数 <span class="math">Q(s<sub>t+H</sub>, a<sub>t+H</sub>)</span></strong><br>（挂在规划窗口右端）</td>
+              <td>SLAM 把<strong>过去</strong>边缘化成左端先验因子；TD-MPC / Dreamer 把<strong>无穷未来</strong>用 TD 近似边缘化成右端终端因子。</td>
+            </tr>
+            <tr>
+              <td><strong>沿因子图链式求导（Gauss-Newton / Adjoint）</strong></td>
+              <td><strong>BPTT（Backprop Through Time）</strong></td>
+              <td>只要动力学因子 <span class="math">f<sub>ψ</sub></span> 可微，就能沿时间链直接回传一阶解析梯度 <span class="math">∂L/∂a<sub>t</sub></span>（SuperTrack / SuperMimic）。</td>
+            </tr>
+            <tr>
+              <td><strong>重要性采样 / 粒子滤波（SMC）</strong></td>
+              <td><strong>MPPI / CEM 在线采样规划</strong></td>
+              <td>不对因子图求导，而是采一批轨迹按 <span class="math">exp(J/λ)</span> 加权求后验均值（TD-MPC 在线阶段）。</td>
+            </tr>
+            <tr>
+              <td><strong>摊销变分推理（Amortized VI）</strong><br><span class="math">q<sub>θ</sub>(a<sub>t</sub> | s<sub>t</sub>)</span></td>
+              <td><strong>策略网络 <span class="math">π<sub>θ</sub>(a<sub>t</sub> | s<sub>t</sub>)</span></strong></td>
+              <td>在线跑因子图优化太慢（50Hz 吃紧），所以离线把“从状态到最优动作的映射”蒸馏进神经网络，部署时单次前向推理。</td>
+            </tr>
+            <tr>
+              <td><strong>混合离散-连续因子图（Hybrid FG / MINLP）</strong></td>
+              <td><strong>接触规划 + 全身控制（ACP）</strong></td>
+              <td>先用高层模块决定离散接触模式与落脚点（分支定界/模式选择），再用底层连续策略求解关节轨迹。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECTION 2 -->
+    <section id="graph">
+      <h2><span class="sec-num">2</span>一张因子图看懂五种方法的位置</h2>
+      <p>
+        点击下方标签，高亮查看每种方法在同一个时序因子图上<strong>学了哪些因子、怎么算梯度、怎么处理长程未来</strong>：
+      </p>
+
+      <div class="tabs" id="fg-tabs">
+        <button class="tab-btn active" data-mode="all">全景结构</button>
+        <button class="tab-btn" data-mode="supermimic">SuperMimic / SuperTrack</button>
+        <button class="tab-btn" data-mode="dreamer">Dreamer 系列</button>
+        <button class="tab-btn" data-mode="tdmpc">TD-MPC 系列</button>
+        <button class="tab-btn" data-mode="acp">ACP（接触规划）</button>
+      </div>
+
+      <div class="diagram-box">
+        <svg id="fg-svg" viewBox="0 0 920 330" width="100%" style="max-width:920px;display:block;margin:0 auto;">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+            <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+            </marker>
+            <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+            </marker>
+          </defs>
+
+          <!-- High-level ACP layer -->
+          <g id="layer-acp" opacity="1">
+            <rect x="40" y="14" width="840" height="58" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-dasharray="6 4"/>
+            <text x="58" y="36" font-size="12.5" font-weight="700" fill="#6d28d9">高层模式 / 接触规划因子（ACP：LiDAR 高度图 + 目标 → 9 部位接触点 c_t:t+H）</text>
+            <rect x="195" y="42" width="140" height="22" rx="5" fill="#7c3aed"/>
+            <text x="265" y="57" text-anchor="middle" font-size="11.5" fill="#fff" font-weight="600">Contact Plan c_t</text>
+            <rect x="445" y="42" width="140" height="22" rx="5" fill="#7c3aed"/>
+            <text x="515" y="57" text-anchor="middle" font-size="11.5" fill="#fff" font-weight="600">Contact Plan c_{t+1}</text>
+            <line x1="265" y1="64" x2="265" y2="108" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-purple)"/>
+            <line x1="515" y1="64" x2="515" y2="108" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-purple)"/>
+          </g>
+
+          <!-- Main State-Action-Dynamics Chain -->
+          <!-- State nodes -->
+          <g id="layer-core">
+            <!-- s_t -->
+            <circle cx="115" cy="145" r="26" fill="#eff6ff" stroke="#2563eb" stroke-width="2.2"/>
+            <text x="115" y="149" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a8a">s_t / z_t</text>
+
+            <!-- f_dyn 1 -->
+            <rect x="235" y="128" width="60" height="34" rx="6" fill="#0d9488"/>
+            <text x="265" y="149" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">f_dyn</text>
+
+            <!-- s_{t+1} -->
+            <circle cx="385" cy="145" r="26" fill="#eff6ff" stroke="#2563eb" stroke-width="2.2"/>
+            <text x="385" y="149" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e3a8a">s_{t+1}</text>
+
+            <!-- f_dyn 2 -->
+            <rect x="485" y="128" width="60" height="34" rx="6" fill="#0d9488"/>
+            <text x="515" y="149" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">f_dyn</text>
+
+            <!-- s_{t+H} -->
+            <circle cx="665" cy="145" r="28" fill="#eff6ff" stroke="#2563eb" stroke-width="2.2"/>
+            <text x="665" y="149" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e3a8a">s_{t+H}</text>
+
+            <!-- Links along state chain -->
+            <line x1="141" y1="145" x2="233" y2="145" stroke="#64748b" stroke-width="2"/>
+            <line x1="295" y1="145" x2="357" y2="145" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+            <line x1="411" y1="145" x2="483" y2="145" stroke="#64748b" stroke-width="2"/>
+            <line x1="545" y1="145" x2="635" y2="145" stroke="#64748b" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+            <text x="590" y="137" text-anchor="middle" font-size="12" fill="#64748b">H 步展开</text>
+
+            <!-- Actions a_t, a_{t+1} -->
+            <circle cx="265" cy="235" r="22" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+            <text x="265" y="239" text-anchor="middle" font-size="13.5" font-weight="700" fill="#92400e">a_t</text>
+            <line x1="265" y1="213" x2="265" y2="164" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow)"/>
+            <!-- Policy arrow s_t -> a_t -->
+            <path d="M 132 167 Q 175 235 241 235" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+            <text x="175" y="220" font-size="11.5" font-weight="600" fill="#2563eb">π_θ(a|s)</text>
+
+            <circle cx="515" cy="235" r="22" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+            <text x="515" y="239" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">a_{t+1}</text>
+            <line x1="515" y1="213" x2="515" y2="164" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow)"/>
+            <path d="M 402 167 Q 445 235 491 235" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+
+            <!-- Reward / Tracking Unary Factors -->
+            <rect x="85" y="276" width="60" height="24" rx="5" fill="#e11d48"/>
+            <text x="115" y="292" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">r_t / ref</text>
+            <line x1="115" y1="171" x2="115" y2="276" stroke="#e11d48" stroke-width="1.6"/>
+
+            <rect x="355" y="276" width="60" height="24" rx="5" fill="#e11d48"/>
+            <text x="385" y="292" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">r_{t+1}</text>
+            <line x1="385" y1="171" x2="385" y2="276" stroke="#e11d48" stroke-width="1.6"/>
+          </g>
+
+          <!-- Observation / RSSM layer (Dreamer) -->
+          <g id="layer-obs">
+            <rect x="44" y="196" width="54" height="22" rx="5" fill="#0284c7"/>
+            <text x="71" y="211" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">o_t 观测</text>
+            <line x1="71" y1="196" x2="98" y2="166" stroke="#0284c7" stroke-width="1.6"/>
+          </g>
+
+          <!-- Terminal Value / Marginalization Prior (TD-MPC & Dreamer) -->
+          <g id="layer-terminal">
+            <rect x="748" y="114" width="136" height="62" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="2"/>
+            <text x="816" y="138" text-anchor="middle" font-size="12.5" font-weight="700" fill="#be123c">终端价值因子</text>
+            <text x="816" y="156" text-anchor="middle" font-size="12" fill="#9f1239">V(s_{t+H}) / Q(z,a)</text>
+            <text x="816" y="170" text-anchor="middle" font-size="10.5" fill="#64748b">≈ 未来子图的边缘化先验</text>
+            <line x1="693" y1="145" x2="746" y2="145" stroke="#e11d48" stroke-width="2" marker-end="url(#arrow)"/>
+          </g>
+
+          <!-- BPTT backward gradient arc -->
+          <g id="layer-bptt">
+            <path d="M 655 112 Q 390 76 125 112" fill="none" stroke="#0d9488" stroke-width="2.2" stroke-dasharray="6 3" marker-end="url(#arrow)"/>
+            <text x="390" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e">BPTT 解析梯度反传 ∂J/∂θ（经由可微世界模型 f_dyn）</text>
+          </g>
+        </svg>
+        <div class="diagram-caption" id="fg-caption">
+          全景图：状态变量 <code>s_t/z_t</code> 与动作 <code>a_t</code> 通过动力学因子 <code>f_dyn</code> 连接；<code>r_t</code> 是即时奖励/追踪残差因子；右端 <code>V/Q</code> 是未来无穷子图的近似边缘化先验；顶部 ACP 提供离散-几何接触模式约束。
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="supermimic">
+      <h2><span class="sec-num">3</span>SuperMimic 与 Related Work 全景（徐灵昀推荐）</h2>
+      <p>
+        <strong>论文：</strong><em>SuperMimic: Scaling Humanoid Whole-Body Control with One Differentiable World Model</em>（Qiayuan Liao, Yiyang Shao, Pieter Abbeel, Koushil Sreenath 等，UC Berkeley，CoRL 2026 最佳论文 / Oral，arXiv:2610.28480）。
+      </p>
+
+      <h3>为什么值得直接看它的 Related Work？</h3>
+      <p>
+        人形全身动作追踪（Whole-Body Motion Tracking）要解决的问题很明确：给定人类动捕参考轨迹 <span class="math">s<sub>t:t+H</sub><sup>ref</sup></span>，让真实物理仿真（乃至真机 Unitree G1）里的 20~30+ 自由度人形机器人稳健地做出来。它的 Related Work 恰好把机器人全身控制的三条技术路线划清了界限：
+      </p>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-title">路线 A：Model-Free RL <span class="tag tag-rose">黑盒仿真</span></div>
+          <p class="muted" style="margin:4px 0 8px;">DeepMimic → PHC → MaskedMimic / OmniH2O / SONIC</p>
+          <p style="font-size:14px;">
+            把刚体物理引擎当不可微黑盒，用 PPO（零阶似然比梯度）暴力试错。
+            <br><strong>因子图视角：</strong>完全不利用 <span class="math">f<sub>dyn</sub></span> 的局部一阶导数，高维动作空间下方差极大。SONIC 训大规模动作集需要 <strong>128 卡跑 7 天</strong>。
+          </p>
+        </div>
+        <div class="card">
+          <div class="card-title">路线 B：可微物理引擎 <span class="tag tag-amber">解析接触导数</span></div>
+          <p class="muted" style="margin:4px 0 8px;">SHAC / DiffMimic / ∇Mimic / DynaMimic</p>
+          <p style="font-size:14px;">
+            直接对物理仿真器（Warp / Genesis 等）求解析 Jacobian <span class="math">∂s<sub>t+1</sub>/∂a<sub>t</sub></span>。
+            <br><strong>因子图视角：</strong>直接拿真实物理引擎的精确线性化，但刚体碰撞与库仑摩擦锥切换导致<strong>梯度剧烈跳变、局部极值多</strong>，长程 BPTT 极易发散。
+          </p>
+        </div>
+        <div class="card">
+          <div class="card-title">路线 C：可微世界模型 <span class="tag tag-teal">SuperTrack → SuperMimic</span></div>
+          <p class="muted" style="margin:4px 0 8px;">单神经网络代理共享动力学 + 短程 BPTT</p>
+          <p style="font-size:14px;">
+            用<strong>一个神经网络</strong>拟合刚体仿真器的状态转移 <span class="math">f<sub>ψ</sub>(s<sub>t</sub>, a<sub>t</sub>)</span>，天然把硬接触平滑化，再用短程 BPTT 反传解析梯度训策略。
+            <br><strong>结果：</strong>12.9 万+ 动作，<strong>单卡约 3 小时</strong>超越百卡基线（GPU-hours 降 1000×+）。
+          </p>
+        </div>
+      </div>
+
+      <h3>SuperMimic 的核心机制（EM / 交替迭代平滑视角）</h3>
+      <ol>
+        <li><strong>共享动力学先验：</strong>129,514 条动作（走路、跳舞、下蹲、后空翻）外观千差万别，但它们共享<strong>完全相同的机器人刚体动力学与接触物理</strong>，因此只需要拟合<strong>一个</strong>全局世界模型因子 <span class="math">f<sub>ψ</sub></span>。</li>
+        <li><strong>交替联合循环（类似 EM）：</strong>
+          <ul>
+            <li><strong>数据收集与因子校准（E-like / SysID）：</strong>用当前策略在真实刚体仿真器中 rollout，记录真实转移 <span class="math">(s<sub>t</sub>, a<sub>t</sub>, s<sub>t+1</sub>)</span>，监督更新可微世界模型 <span class="math">f<sub>ψ</sub></span>（减少 Model Bias）。</li>
+            <li><strong>可微图上的策略优化（M-like / BPTT）：</strong>冻结 <span class="math">f<sub>ψ</sub></span>，从真实状态出发在世界模型里做短程想象 rollout，计算与参考动作的追踪残差，直接通过 <span class="math">f<sub>ψ</sub></span> 做 BPTT 反传解析梯度更新策略 <span class="math">π<sub>θ</sub></span>。</li>
+          </ul>
+        </li>
+        <li><strong>Failure-Focused Resets：</strong>重点在容易摔倒/失败的片段初始化，相当于在因子图优化里对残差最大的困难区域做自适应重采样。</li>
+      </ol>
+
+      <div class="callout amber">
+        <strong class="label">中肯看待局限性（为什么还需要 TD-MPC 和 ACP？）</strong>
+        SuperMimic 的强项是<strong>有参考轨迹的短程高频追踪</strong>（参考轨迹直接提供了密集的中间一元因子）。它本身不解决两个问题：① <strong>没有参考轨迹时怎么长程规划</strong>（例如面对陌生高墙、梯子，不知道该把手脚放哪）；② <strong>世界模型分布外（OOD）误差</strong>（一旦策略探索到没见过的极端接触状态，<span class="math">f<sub>ψ</sub></span> 的梯度可能把策略带偏，这也是社区在讨论“追踪强但泛化受限”的原因）。
+      </div>
+    </section>
+
+    <!-- SECTION 4 -->
+    <section id="supertrack">
+      <h2><span class="sec-num">4</span>SuperTrack：SuperMimic 的直系前身（翁颢洋推荐）</h2>
+      <p>
+        <strong>论文：</strong><em>SuperTrack: Motion Tracking for Physically Simulated Characters using Supervised Learning</em>（Levi Fussell, Kevin Bergamin, Daniel Holden，SIGGRAPH Asia / ACM TOG 2021）。
+      </p>
+      <ul>
+        <li><strong>核心思路：</strong>把无模型 RL 的“物理引擎仿真 + 策略梯度”彻底替换为<strong>两段监督学习</strong>：
+          <ol>
+            <li>用物理引擎产生的数据，监督训练一个<strong>可微 World Model</strong> 预测下一帧角色状态（位移、朝向、关节速度等）；</li>
+            <li>把策略（输出 PD 控制目标）与冻结的 World Model 串联展开 <span class="math">H</span> 步，直接最小化预测轨迹与动捕参考轨迹的追踪误差，用 <strong>BPTT 解析梯度</strong>训练策略。</li>
+          </ol>
+        </li>
+        <li><strong>因子图视角：</strong>SuperTrack 是最纯粹的“<strong>局部平滑动力学代理 + 密集参考一元因子 + 一阶梯度摊销</strong>”。因为参考轨迹本身已经把长程路径规划完了，所以它甚至不需要学价值函数 <span class="math">V(s)</span> 就能训出非常自然的物理追踪。</li>
+        <li><strong>为什么先看它：</strong>论文短小清晰、数学直白，没有复杂的工程封装；看懂 SuperTrack 的世界模型输入输出表示（局部坐标系归一化、残差预测 <span class="math">Δs</span>、多步 rollout 误差抑制）后，再看 SuperMimic 就会瞬间明白哪些是核心范式继承，哪些是为真机人形与 12.9 万动作规模化做的新增设计。</li>
+      </ul>
+    </section>
+
+    <!-- SECTION 5 -->
+    <section id="dreamer">
+      <h2><span class="sec-num">5</span>Dreamer 系列（v1 / v2 / v3）：最纯正的动态贝叶斯网络（翁颢洋推荐）</h2>
+      <p>
+        <strong>代表作：</strong>Danijar Hafner 等，Dreamer (ICLR 2020) → DreamerV2 (ICLR 2021) → DreamerV3 (Nature 2025)。如果你熟悉<strong>隐马尔可夫模型（HMM）、非线性卡尔曼滤波与变分推断（VI）</strong>，Dreamer 是所有 MBRL 里数学语言最亲切的一脉。
+      </p>
+
+      <h3>RSSM（Recurrent State-Space Model）= 神经网络版卡尔曼滤波</h3>
+      <p>Dreamer 把隐状态拆成确定性记忆 <span class="math">h<sub>t</sub></span>（GRU 递推）和随机隐变量 <span class="math">z<sub>t</sub></span>（v1 是高斯，v2/v3 改为离散 Categorical 向量，避免多峰平均模糊）：</p>
+      <div class="eq-block">
+        <b>预测步（Prior）:</b> &nbsp; p<sub>φ</sub>(z<sub>t</sub> | h<sub>t</sub>) &nbsp;&nbsp;&nbsp;&nbsp;
+        <b>更新步（Posterior）:</b> &nbsp; q<sub>φ</sub>(z<sub>t</sub> | h<sub>t</sub>, o<sub>t</sub>) &nbsp;&nbsp;&nbsp;&nbsp;
+        <b>观测重构:</b> &nbsp; p<sub>φ</sub>(o<sub>t</sub>, r<sub>t</sub> | h<sub>t</sub>, z<sub>t</sub>)
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">1. 世界模型学习 = 最大化时序 ELBO</div>
+          <p style="font-size:14px;">
+            损失函数由<strong>重构似然</strong>（图像/本体观测 + 奖励 + 终止标志）与 <strong>KL 散度</strong> <span class="math">KL(q(z<sub>t</sub>|h<sub>t</sub>,o<sub>t</sub>) || p(z<sub>t</sub>|h<sub>t</sub>))</span> 组成。
+            <br>KL 项的物理含义非常直观：逼迫“不看观测的动力学预测 Prior”去对齐“看了观测的滤波后验 Posterior”（配合 KL Balancing / Free Bits 防止后验坍缩）。
+          </p>
+        </div>
+        <div class="card">
+          <div class="card-title">2. 想象训练 = 隐空间短程展开 + 终端 Critic</div>
+          <p style="font-size:14px;">
+            训策略时<strong>完全不进真实仿真器</strong>：从当前后验 <span class="math">(h<sub>t</sub>, z<sub>t</sub>)</span> 出发，只用 Prior 往前想象 <span class="math">H=15</span> 步；末端接 <strong>Critic <span class="math">V<sub>ξ</sub></span></strong>（<span class="math">λ</span>-return）充当未来子图的边缘化先验，再用 Straight-Through / Reinforce 更新 Actor。
+          </p>
+        </div>
+      </div>
+
+      <div class="callout teal">
+        <strong class="label">Dreamer vs SuperMimic 的核心分水岭</strong>
+        Dreamer 是为<strong>部分可观测（POMDP，如像素输入）+ 通用稀疏奖励任务</strong>设计的，因此必须维护完整的生成式观测重构 <span class="math">p(o<sub>t</sub>|h<sub>t</sub>, z<sub>t</sub>)</span> 和隐空间滤波；而在高频人形机器人全身控制里，本体状态基本全可观测，重构像素既浪费容量又拖慢速度——SuperMimic 直接在物理状态空间建确定性/低噪动力学模型，换来了极高的运动学精度和吞吐量。
+      </div>
+    </section>
+
+    <!-- SECTION 6 -->
+    <section id="tdmpc">
+      <h2><span class="sec-num">6</span>TD-MPC 系列（TD-MPC / TD-MPC2）：滑窗优化 + 终端价值因子（徐博添推荐）</h2>
+      <p>
+        <strong>代表作：</strong>Nicklas Hansen, Xiaolong Wang 等，TD-MPC (ICML 2022) → TD-MPC2 (ICLR 2024)。它把 <strong>Model-Based 在线规划（MPC）</strong> 和 <strong>Model-Free 价值学习（TD）</strong> 结合得最像 SLAM 里的滑窗优化。
+      </p>
+
+      <h3>三大核心思想（因子图视角一一对应）</h3>
+      <ol>
+        <li><strong>放弃像素重构，学“任务导向隐空间”（Implicit World Model）：</strong>
+          不解码 <span class="math">o<sub>t</sub></span>！只用三个损失塑形隐表示 <span class="math">z<sub>t</sub> = h(s<sub>t</sub>)</span>：
+          <ul>
+            <li><strong>Latent Consistency（动力学一致性）：</strong><span class="math">‖ d(z<sub>t</sub>, a<sub>t</sub>) − sg(h(s<sub>t+1</sub>)) ‖²</span>（用 EMA target encoder 防止表征坍缩）。</li>
+            <li><strong>Reward 预测：</strong><span class="math">R(z<sub>t</sub>, a<sub>t</sub>)</span>。</li>
+            <li><strong>TD 终端价值学习：</strong><span class="math">Q(z<sub>t</sub>, a<sub>t</sub>)</span> 通过 Bellman 残差学习无穷远未来回报。</li>
+          </ul>
+        </li>
+        <li><strong>在线规划 = 滑窗因子图 + 右端边缘化先验：</strong>
+          部署时，在隐空间展开有限时域 <span class="math">H</span>（通常 <span class="math">H=3~5</span>），最大化：
+          <div class="eq-block">
+            J(a<sub>t:t+H−1</sub>) &nbsp;=&nbsp; ∑<sub>k=0</sub><sup>H−1</sup> γ<sup>k</sup> R(z<sub>t+k</sub>, a<sub>t+k</sub>) &nbsp;+&nbsp; γ<sup>H</sup> Q(z<sub>t+H</sub>, a<sub>t+H</sub>)
+          </div>
+          这在数学上与 SLAM 的 <strong>Fixed-Lag Smoother</strong> 镜像对称：SLAM 把窗口左端之外的<strong>历史</strong>通过 Schur 补边缘化成一个高斯先验因子；TD-MPC 把窗口右端之外的<strong>未来</strong>通过 TD 学习近似边缘化成终端因子 <span class="math">Q(z<sub>t+H</sub>, a<sub>t+H</sub>)</span>。
+        </li>
+        <li><strong>MPPI 采样求解（无需对动力学求导）+ 策略先验热启动：</strong>
+          用学到的策略 <span class="math">π<sub>θ</sub>(z)</span> 生成一批“好提案轨迹”，再叠加高斯探索轨迹，经世界模型前向 rollout 算总分 <span class="math">J</span>，按指数权重 <span class="math">w<sub>i</sub> ∝ exp(J<sub>i</sub> / τ)</span> 加权更新动作均值与方差（迭代几轮）。
+          <br><strong>优势：</strong>不依赖平滑梯度，不怕局部尖峰；<strong>代价：</strong>推理时需要在线做多轮 rollout，高频 50Hz 人形真机部署的延迟压力远大于纯前馈策略。
+        </li>
+      </ol>
+      <p class="muted">
+        <strong>TD-MPC2 的关键工程改进：</strong>引入 <code>SimNorm</code>（将隐向量投影到多个单纯形上，抑制发散与方差爆炸）、离散两热（two-hot）对数对称变换拟合跨数量级奖励/Q 值，使其能在一个网络里联合训练 80+ 连续控制任务。
+      </p>
+    </section>
+
+    <!-- SECTION 7 -->
+    <section id="acp">
+      <h2><span class="sec-num">7</span>ACP：Attention-based Contact Planning（群里高频热词）</h2>
+      <p>
+        <strong>论文：</strong><em>Humanoid Mobility via Attention-based Contacts</em>（Junzhe He, Kehan Wen, Chong Zhang, Marco Hutter 等，ETH Zurich / Apple / NVIDIA / NUS，2026）。
+      </p>
+
+      <h3>它到底在解决什么痛点？（混合离散-连续因子图视角）</h3>
+      <p>
+        当人形机器人面对<strong>非结构化 3D 地形</strong>（爬梯子、翻越矮墙、走稀疏梅花桩、跌倒撑地起身）时，<strong>部署现场没有人类动捕参考轨迹</strong>。如果把这个问题写成因子图优化：
+      </p>
+      <ul>
+        <li><strong>纯 Model-Free RL 为什么很难从零学出来？</strong>手、肘、膝、脚、骨盆 9 个部位与三维地形的接触组合是指数级的（离散模式爆炸），随机探索几乎碰不到“先左手抓梯级、再右脚蹬墙”这种长程稀疏成功序列。</li>
+        <li><strong>纯 Motion Tracking（如标准 SuperMimic）为什么不够？</strong>它要求输入参考动作；一旦地形高度、间距稍微变化，固定动作参考就撞墙或踩空。</li>
+      </ul>
+
+      <div class="callout purple">
+        <strong class="label">ACP 的核心破局：把“接触计划（Contact Plan）”抽成中间隐变量</strong>
+        ACP 不要求高层直接输出全身 30 个关节的精细轨迹（太难），也不让底层直接盲目看地图找路（探索不动），而是引入一个物理语义极强的中间接口：<strong>未来 1.5 秒内 9 个身体部位（双手、双肘、双膝、双脚、骨盆）的接触位置与时序（<span class="math">9 × 3</span> 接触计划）</strong>。
+        <br>从因子图视角看，这相当于把混合离散-连续问题做<strong>分层分解</strong>：上层 Attention 网络根据地形做<strong>接触模式与几何落脚点推理</strong>，下层控制器在给定接触因子的条件下求解<strong>连续全身动力学</strong>。部署时<strong>机载 50Hz 运行，完全不需要参考动作</strong>。
+      </div>
+
+      <h3>三阶段训练流水线（对应群里 <code>InstinctLab</code> 的 stage1 / stage2 / stage3）</h3>
+      <div class="stages">
+        <div class="stage-card">
+          <div class="stage-num">Stage 1 · 底层原语</div>
+          <div class="card-title">Contact-Conditioned Tracker</div>
+          <p style="font-size:13.8px;">
+            用动捕数据提取身体-环境接触，训练底层全身控制器：<strong>不再死抠每一毫秒每个关节角，而是以“满足 9 部位接触状态”为核心条件</strong>。配合 CSI（课程状态初始化，从片段尾部往回扩）稳定学出起身、攀爬等高难动作。
+          </p>
+        </div>
+        <div class="stage-card">
+          <div class="stage-num">Stage 2 · 联合训练</div>
+          <div class="card-title">Co-Training Contact Planner</div>
+          <p style="font-size:13.8px;">
+            引入 <strong>Attention-Based Map Encoding (AME)</strong>：以本体状态和目标为 Query，去 attend 局部 LiDAR 高度图的关键几何特征（梯级、墙沿、落脚点），监督预测接触计划；同时让底层 Tracker 适配 Planner 动态输出的接触。
+          </p>
+        </div>
+        <div class="stage-card">
+          <div class="stage-num">Stage 3 · 分布外自举</div>
+          <div class="card-title">Goal-Reaching RL + Hindsight</div>
+          <p style="font-size:13.8px;">
+            把机器人放到程序化生成的<strong>分布外复杂地形</strong>做目标到达探索。对跑通的轨迹提取事后真实有效接触（<strong>Hindsight Contact Labels</strong>）回灌给 Planner 缓冲区，形成“<strong>提议 → 执行 → 事后重标 → 再训练</strong>”的 EM 式自举闭环。
+          </p>
+        </div>
+      </div>
+
+      <h3>为什么群里都在讨论 <code>ACP + SuperMimic</code>？</h3>
+      <p>
+        这对应今天群里转发的 <code>project-instinct/InstinctLab (integrate/ACP-SuperMimic)</code> 与 <code>InstinctMJ (acp)</code> 分支：
+      </p>
+      <ul>
+        <li><strong>ACP</strong> 提供了极强的<strong>地形感知与多部位接触规划范式</strong>（解决了“无参考动作怎么自主翻越复杂地形”），但它的多阶段 RL 训练如果用传统 PPO，算力与调参成本依然很高；</li>
+        <li><strong>SuperMimic</strong> 提供了<strong>可微世界模型 + 解析梯度</strong>的极速全身控制训练引擎；</li>
+        <li><strong>两者合体的直觉：</strong>用 ACP 解决高层“手脚该撑哪”的几何/离散决策，用 SuperMimic 的可微世界模型加速底层全身接触控制与策略优化（不过群里也提到，真机部署时高度图感知、自碰撞与 sim2real 延迟仍有很多工程坑，所以也称“ACP 可能是通往端到端的中间态”）。</li>
+      </ul>
+    </section>
+
+    <!-- SECTION 8 -->
+    <section id="compare">
+      <h2><span class="sec-num">8</span>全景对比表 & 针对你的阅读路线</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>方法</th>
+              <th>世界模型 / 因子形态</th>
+              <th>策略/动作求解方式</th>
+              <th>长程未来如何处理</th>
+              <th>适用前提</th>
+              <th>核心优势与局限</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>SuperTrack</strong><br><span class="muted">SIGGRAPH Asia 21</span></td>
+              <td>状态空间确定性神经网络动力学</td>
+              <td>短程展开 + BPTT 解析梯度（摊销到策略）</td>
+              <td>依赖外部密集参考轨迹（无显式 Critic）</td>
+              <td>全可观测物理状态 + 动捕参考</td>
+              <td>极简直观、样本效率高；仅限仿真角色跟踪，无自主规划。</td>
+            </tr>
+            <tr>
+              <td><strong>SuperMimic</strong><br><span class="muted">CoRL 2026 Best Paper</span></td>
+              <td>单全局可微世界模型（共享刚体动力学）</td>
+              <td>真仿真校准模型 + 短程想象 BPTT + Failure Reset</td>
+              <td>依赖参考轨迹（追踪密集一元因子）</td>
+              <td>大规模动捕集 + 人形真机（如 G1）</td>
+              <td>单卡 3 小时训 12.9 万动作（1000× 提速）、可 Sim2Real；无参考时不会自主规划，受限于模型分布外精度。</td>
+            </tr>
+            <tr>
+              <td><strong>Dreamer v1–v3</strong><br><span class="muted">ICLR 20/21, Nature 25</span></td>
+              <td>RSSM（确定性 <span class="math">h</span> + 离散随机 <span class="math">z</span>），含观测重构 ELBO</td>
+              <td>隐空间想象 rollout + Actor-Critic</td>
+              <td>末端 Critic <span class="math">V(z<sub>t+H</sub>)</span>（<span class="math">λ</span>-return）</td>
+              <td>POMDP / 像素视觉 / 通用稀疏奖励</td>
+              <td>概率图语义最完整、跨领域通用；像素重构在高频本体运控中显得笨重。</td>
+            </tr>
+            <tr>
+              <td><strong>TD-MPC / v2</strong><br><span class="muted">ICML 22 / ICLR 24</span></td>
+              <td>无重构 Implicit Latent Dynamics + Reward</td>
+              <td>在线 MPPI 采样规划 + 策略先验热启动</td>
+              <td>TD 学习的终端 <span class="math">Q(z<sub>t+H</sub>, a)</span>（右端边缘化先验）</td>
+              <td>连续控制 / 多任务 / 无需高频 50Hz 极低延迟</td>
+              <td>避开梯度爆炸、规划精度高；在线迭代采样算力开销大，难直接跑高频真机人形。</td>
+            </tr>
+            <tr>
+              <td><strong>ACP</strong><br><span class="muted">ETH / Apple / NV 26</span></td>
+              <td>高层 Attention 接触规划器 + 底层接触条件控制器</td>
+              <td>3 阶段：Tracker 预训练 → 联合训练 → Hindsight 自举 RL</td>
+              <td>1.5s 接触规划窗口 + Goal-Reaching RL</td>
+              <td>LiDAR 高度图 + 非结构化 3D 复杂地形</td>
+              <td>部署无需参考动作、50Hz 机载能爬梯/翻墙；强依赖高程图感知质量与多阶段工程流水线。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>针对你的最优阅读顺序（跳过已熟的基础，直击增量）</h3>
+      <ol>
+        <li><strong>快速扫过 CMU 16-831（今天群里推的链接）：</strong>如果你已熟贝叶斯与最优控制，<code>Lecture 5/7/8</code>（MDP/DP/Q-Learning）扫一眼术语即可；重点看 <strong><code>Lecture 9/10</code>（Policy Gradient & Actor-Critic，理解为什么零阶方差大）</strong> 和 <strong><code>Lecture 12/15</code>（Model-Based Control & Deep MBRL）</strong>。</li>
+        <li><strong>第一篇精读：SuperTrack（2021）+ SuperMimic Related Work & Method（2026）：</strong>两篇连着看，直接把“可微动力学代理 + BPTT”这条线打通，重点关注世界模型如何处理局部坐标系、多步误差累积和 Sim2Real。</li>
+        <li><strong>第二篇对比读：TD-MPC2 + DreamerV3（只看框架与目标函数）：</strong>
+          <ul>
+            <li>看 <strong>DreamerV3</strong> 重点看它怎么用 <code>RSSM + KL Balancing</code> 处理观测不确定性（和你熟悉的贝叶斯滤波对照）；</li>
+            <li>看 <strong>TD-MPC2</strong> 重点看它怎么用 <code>Implicit Latent + Terminal Q + MPPI</code> 解决长程截断与非光滑梯度问题（和你熟悉的滑窗因子图边缘化对照）。</li>
+          </ul>
+        </li>
+        <li><strong>最后读 ACP（2026）：</strong>重点看 <strong>Contact Interface（<span class="math">9 × 3</span> 表示）</strong>、<strong>AME 注意力地图编码</strong> 和 <strong>Stage 3 的 Hindsight Contact Bootstrapping</strong>，再回头看群里 <code>InstinctLab</code> 的 <code>ACP-SuperMimic</code> 分支就完全通透了。</li>
+      </ol>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Interactive factor graph highlighting
+  const modes = {
+    all: {
+      acp: 1, core: 1, obs: 1, terminal: 1, bptt: 1,
+      caption: '全景图：状态变量 s_t/z_t 与动作 a_t 通过动力学因子 f_dyn 连接；r_t 是即时奖励/追踪残差因子；右端 V/Q 是未来无穷子图的近似边缘化先验；顶部 ACP 提供离散-几何接触模式约束。'
+    },
+    supermimic: {
+      acp: 0.16, core: 1, obs: 0.16, terminal: 0.18, bptt: 1,
+      caption: 'SuperMimic / SuperTrack：直接在全可观测物理状态空间学单个可微 f_dyn，挂上密集参考轨迹残差 r_t/ref，做 H 步短程展开并用 BPTT 解析梯度直接更新策略 π_θ（无需像素重构，也不强依赖终端 Q）。'
+    },
+    dreamer: {
+      acp: 0.16, core: 1, obs: 1, terminal: 1, bptt: 0.85,
+      caption: 'Dreamer 系列：完整动态贝叶斯网络（RSSM）——用观测 o_t 做后验滤波 q(z_t|h_t,o_t)，用先验 p(z_t|h_t) 在隐空间想象 H 步，末端接 Critic V(z_{t+H}) 截断未来。'
+    },
+    tdmpc: {
+      acp: 0.16, core: 1, obs: 0.2, terminal: 1, bptt: 0.16,
+      caption: 'TD-MPC 系列：去掉像素观测重构（隐式动力学 f_dyn），也不用 BPTT 反传；在线用策略 π_θ 热启动 + MPPI 采样规划 H 步，靠右端 TD 学习的终端因子 Q(z_{t+H}, a) 充当未来边缘化先验。'
+    },
+    acp: {
+      acp: 1, core: 1, obs: 0.55, terminal: 0.55, bptt: 0.35,
+      caption: 'ACP（Attention-based Contact Planning）：在顶部引入 LiDAR 高度图驱动的 Attention Contact Planner，先推理出未来 1.5s 的 9 部位接触计划 c_t 作为中间条件因子，再由底层全身控制器执行（可与 SuperMimic 结合加速底层训练）。'
+    }
+  };
+
+  document.querySelectorAll('#fg-tabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#fg-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = modes[btn.dataset.mode];
+      document.getElementById('layer-acp').setAttribute('opacity', m.acp);
+      document.getElementById('layer-core').setAttribute('opacity', m.core);
+      document.getElementById('layer-obs').setAttribute('opacity', m.obs);
+      document.getElementById('layer-terminal').setAttribute('opacity', m.terminal);
+      document.getElementById('layer-bptt').setAttribute('opacity', m.bptt);
+      document.getElementById('fg-caption').textContent = m.caption;
+    });
+  });
+
+  // Active TOC highlight on scroll
+  const sections = document.querySelectorAll('main section');
+  const navLinks = document.querySelectorAll('#toc a');
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id));
+      }
+    });
+  }, { rootMargin: '-20% 0px -65% 0px' });
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>
