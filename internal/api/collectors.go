@@ -93,6 +93,7 @@ var collectorFiles = map[string]string{
 	"infohub":  "infohub_refresh.py",
 	"intact":   "intact_sheet_sync.py",
 	"research": "research_sync.py",
+	"learn":    "learn_sync.py",
 }
 
 func collectorPlan() ([]collectorConfig, error) {

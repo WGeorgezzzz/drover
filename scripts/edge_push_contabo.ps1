@@ -67,11 +67,22 @@ try {
     # Clean up any stale tunnel left over from a previous interrupted run (safe under mutex)
     Stop-DroverTunnel $null $tunnelSpec
 
-    # 1. Sync AGENTS.md mirror cleanly to Contabo ~/embodied/AGENTS.md
-    $agentsFile = if ($env:DROVER_AGENTS_MD) { $env:DROVER_AGENTS_MD } else { Join-Path (Split-Path -Parent $root) 'AGENTS.md' }
+    # 1. Sync AGENTS.md, PROJECT_INDEX.md, and _docs/ops_rules.md cleanly to Contabo ~/embodied/
+    $wsRootEarly = Split-Path -Parent $root
+    $agentsFile = if ($env:DROVER_AGENTS_MD) { $env:DROVER_AGENTS_MD } else { Join-Path $wsRootEarly 'AGENTS.md' }
     if (Test-Path -LiteralPath $agentsFile) {
         & scp -q -o BatchMode=yes -o ConnectTimeout=8 $agentsFile "${remote}:/home/drover/embodied/AGENTS.md" 2>$null
     }
+    $indexFile = Join-Path $wsRootEarly 'PROJECT_INDEX.md'
+    if (Test-Path -LiteralPath $indexFile) {
+        & scp -q -o BatchMode=yes -o ConnectTimeout=8 $indexFile "${remote}:/home/drover/embodied/PROJECT_INDEX.md" 2>$null
+    }
+    $opsRules = Join-Path $wsRootEarly '_docs\ops_rules.md'
+    if (Test-Path -LiteralPath $opsRules) {
+        & ssh -o BatchMode=yes -o ConnectTimeout=8 $remote "mkdir -p /home/drover/embodied/_docs && chown drover:drover /home/drover/embodied/_docs" 2>$null
+        & scp -q -o BatchMode=yes -o ConnectTimeout=8 $opsRules "${remote}:/home/drover/embodied/_docs/ops_rules.md" 2>$null
+    }
+    & ssh -o BatchMode=yes -o ConnectTimeout=8 $remote "chown drover:drover /home/drover/embodied/AGENTS.md /home/drover/embodied/PROJECT_INDEX.md /home/drover/embodied/_docs/ops_rules.md 2>/dev/null || true" 2>$null
 
     # 2. Open short-lived encrypted SSH tunnel via headless conhost.exe
     $sshExe = (Get-Command ssh -ErrorAction SilentlyContinue).Source
@@ -113,12 +124,14 @@ try {
     $wsRoot = Split-Path -Parent $root
     $campDir = Join-Path $wsRoot 'docs\research_campaigns'
     $outW = & $ihPy (Join-Path $root 'collectors\wechat_edge_push.py') --remote $remote --infohub-root $ihRoot 2>&1 | Out-String
+    $outLearn = & $ihPy (Join-Path $root 'collectors\learn_wechat_sync.py') --addr $addr --infohub-root $ihRoot 2>&1 | Out-String
     $outAI = & $py (Join-Path $root 'collectors\local_ai_edge_push.py') --remote $remote 2>&1 | Out-String
     $outRes = & $py (Join-Path $root 'collectors\research_sync.py') --addr $addr --scan-root $wsRoot --campaigns-dir $campDir 2>&1 | Out-String
     $out1 = & $py (Join-Path $root 'collectors\infohub_sync.py') --addr $addr --hub-db (Join-Path $root 'logs\_skip_local_hub.db') 2>&1 | Out-String
     $out2 = & $py (Join-Path $root 'collectors\cockpit_sync.py') --addr $addr 2>&1 | Out-String
     $out3 = & $py (Join-Path $root 'collectors\quota_collect.py') --addr $addr 2>&1 | Out-String
-    Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | research=" + ($outRes.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' '))
+    $outHealth = & $py (Join-Path $root 'collectors\sync_health_check.py') --remote $remote --notify 2>&1 | Out-String
+    Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | learn=" + ($outLearn.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | research=" + ($outRes.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' ') + " | health=" + ($outHealth.Trim() -replace "`r?`n", ' '))
 } finally {
     Stop-DroverTunnel $sshProc $tunnelSpec
     $mutex.ReleaseMutex()

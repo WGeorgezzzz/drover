@@ -32,7 +32,7 @@ func Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isSPA := false
 		switch r.URL.Path {
-		case "/", "/inbox", "/board", "/tasks", "/research", "/fleet":
+		case "/", "/inbox", "/learn", "/board", "/tasks", "/research", "/fleet":
 			r.URL.Path = "/"
 			isSPA = true
 		default:

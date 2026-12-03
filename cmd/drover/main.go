@@ -56,7 +56,7 @@ func (c client) call(method, path string, b row) (json.RawMessage, error) {
 }
 func command(c client, args []string) (json.RawMessage, error) {
 	if len(args) == 0 {
-		return nil, fmt.Errorf("usage: drover status | session | task | inbox | ablation | host")
+		return nil, fmt.Errorf("usage: drover status | session | task | inbox | learn | ablation | host")
 	}
 	if args[0] == "status" {
 		return c.call("GET", "health", nil)
@@ -145,6 +145,22 @@ func command(c client, args []string) (json.RawMessage, error) {
 			b["source_key"] = fmt.Sprintf("cli:%x", sha256.Sum256(raw))
 		}
 		return c.call("POST", "ingest", row{"items": []row{b}})
+	case "learn list":
+		return c.call("GET", "learn", nil)
+	case "learn add":
+		if b["source"] == nil {
+			b["source"] = "manual"
+		}
+		if b["source_key"] == nil {
+			keySeed := strings.TrimSpace(fmt.Sprint(b["url"]))
+			if keySeed == "" || keySeed == "<nil>" {
+				keySeed = fmt.Sprint(b["title"])
+			}
+			b["source_key"] = fmt.Sprintf("learn-cli:%x", sha256.Sum256([]byte(keySeed)))
+		}
+		return c.call("POST", "learn/ingest", row{"items": []row{b}})
+	case "learn update":
+		return c.call("PATCH", "learn/"+id, b)
 	case "ablation log":
 		if b["arms"] != nil || b["studies"] != nil {
 			return c.call("POST", "ablation/sync", b)

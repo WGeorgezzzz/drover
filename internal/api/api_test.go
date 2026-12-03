@@ -151,3 +151,96 @@ func TestArtifactRange(t *testing.T) {
 		}
 	}
 }
+
+func TestLearnIngestAndSearch(t *testing.T) {
+	f := setup(t)
+	res := f.req("POST", "/learn/ingest", Row{
+		"items": []any{
+			Row{
+				"source":      "wechat",
+				"source_key":  "arxiv:2505.00001",
+				"category":    "rl",
+				"gap_focus":   "MBRL·BPTT",
+				"priority":    "P0",
+				"title":       "SuperMimic: Physics-Based Humanoid Control",
+				"summary":     "分层 RL 动作跟踪框架",
+				"notes":       "徐灵昀推荐：重点看 residual action 与跟踪奖励设计",
+				"url":         "https://arxiv.org/abs/2505.00001",
+				"channel":     "机器人强化学习与运动控制",
+				"sender":      "徐灵昀",
+				"tags":        []string{"RL", "Humanoid"},
+				"occurred_at": "2026-11-26T10:00:00Z",
+			},
+			Row{
+				"source":     "manual",
+				"source_key": "url:pub.cba.mit.edu/863.26/site",
+				"category":   "control",
+				"gap_focus":  "硬件·制造",
+				"priority":   "P0",
+				"title":      "MIT MAS.863 How To Make (Almost) Anything",
+				"summary":    "麻省理工《制造万物》硬件快速原型全栈课程",
+				"meta":       Row{"curated": true},
+			},
+		},
+	}, 200)
+	if int(res["inserted"].(float64)) != 2 {
+		t.Fatalf("expected 2 inserted, got %v", res)
+	}
+	ids := res["ids"].([]any)
+	firstID := ids[0].(string)
+
+	// Mark first item as learning and edit notes
+	f.req("PATCH", "/learn/"+firstID, Row{
+		"status": "learning",
+		"notes":  "个人精读笔记：已复现奖励函数部分",
+	}, 200)
+
+	// Re-ingest same source_keys: status & longer notes preserved, curated skipped
+	res2 := f.req("POST", "/learn/ingest", Row{
+		"items": []any{
+			Row{
+				"source":     "wechat",
+				"source_key": "arxiv:2505.00001",
+				"status":     "to_learn",
+				"title":      "SuperMimic Updated Title",
+				"notes":      "short",
+			},
+			Row{
+				"source":     "manual",
+				"source_key": "url:pub.cba.mit.edu/863.26/site",
+				"title":      "Should Not Overwrite Curated",
+			},
+		},
+	}, 200)
+	if int(res2["updated"].(float64)) != 1 || int(res2["skipped"].(float64)) != 1 {
+		t.Fatalf("unexpected re-ingest result: %v", res2)
+	}
+	got := f.req("GET", "/learn/"+firstID, nil, 200)
+	if got.S("status") != "learning" || got.S("notes") != "个人精读笔记：已复现奖励函数部分" {
+		t.Fatalf("user progress overwritten: %v", got)
+	}
+
+	// Verify health count includes to_learn + learning = 2
+	health := f.req("GET", "/health", nil, 200)
+	counts := health["counts"].(map[string]any)
+	if int(counts["to_learn"].(float64)) != 2 {
+		t.Fatalf("expected to_learn=2, got %v", counts["to_learn"])
+	}
+
+	// Verify FTS search on /learn?q= and /search?q=
+	r, _ := http.NewRequest("GET", f.server.URL+prefix+"/learn?q=SuperMimic", nil)
+	resp, err := f.server.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var listRes struct {
+		Data []Row `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(listRes.Data) != 1 || listRes.Data[0].S("id") != firstID {
+		t.Fatalf("expected 1 FTS hit for SuperMimic, got %v", listRes.Data)
+	}
+}

@@ -740,7 +740,7 @@ export function CommandPalette({ close }: { close: () => void }) {
           autoFocus
           value={q}
           onChange={(e) => set(e.target.value)}
-          placeholder="主线、任务、信息或研究…"
+          placeholder="主线、任务、学习、信息或研究…"
         />
       </label>
       {!q && <CollectButton />}
@@ -759,6 +759,7 @@ export function CommandPalette({ close }: { close: () => void }) {
                         tasks: "/tasks",
                         tracks: "/board",
                         inbox_items: "/inbox",
+                        learning_items: "/learn",
                         ablation_studies: "/research",
                       } as Record<string, string>
                     )[r.kind] || "/",
@@ -771,6 +772,7 @@ export function CommandPalette({ close }: { close: () => void }) {
             ))
         : Object.entries({
             "/": "打开 Paseo 工作台",
+            "/learn": "打开待学清单",
             "/tasks?new=1": "新建待办任务",
             "/fleet": "查看算力与模型额度",
           }).map(([p, l]) => (

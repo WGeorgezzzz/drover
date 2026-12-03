@@ -297,7 +297,7 @@ func New(s *store.Store, h *hub.Hub, path, token string, roots []string) *Server
 func (s *Server) routes() {
 	s.route("GET "+prefix+"/providers", func(r *http.Request, b Row) (any, error) { return runner.Discover(), nil })
 	s.route("GET "+prefix+"/health", func(r *http.Request, b Row) (any, error) {
-		rows, e := store.List(s.S.DB, "SELECT (SELECT count(*) FROM sessions WHERE status IN ('running','needs_approval')) active_sessions,(SELECT count(*) FROM approvals WHERE status='pending') pending_approvals,CASE WHEN (SELECT count(*) FROM inbox_items WHERE ai_organized=1)>0 THEN (SELECT count(*) FROM inbox_items WHERE triage_status='unread' AND ai_organized=1) ELSE (SELECT count(*) FROM inbox_items WHERE triage_status='unread') END unread_inbox,(SELECT count(*) FROM tasks WHERE ball_owner='me' AND status NOT IN ('done','cancelled')) tasks_ball_me,(SELECT count(*) FROM ablation_arms WHERE status='running') running_arms")
+		rows, e := store.List(s.S.DB, "SELECT (SELECT count(*) FROM sessions WHERE status IN ('running','needs_approval')) active_sessions,(SELECT count(*) FROM approvals WHERE status='pending') pending_approvals,CASE WHEN (SELECT count(*) FROM inbox_items WHERE ai_organized=1)>0 THEN (SELECT count(*) FROM inbox_items WHERE triage_status='unread' AND ai_organized=1) ELSE (SELECT count(*) FROM inbox_items WHERE triage_status='unread') END unread_inbox,(SELECT count(*) FROM tasks WHERE ball_owner='me' AND status NOT IN ('done','cancelled')) tasks_ball_me,(SELECT count(*) FROM learning_items WHERE status IN ('to_learn','learning')) to_learn,(SELECT count(*) FROM ablation_arms WHERE status='running') running_arms")
 		if e != nil {
 			return nil, e
 		}
@@ -316,7 +316,7 @@ func (s *Server) routes() {
 		if q == "" {
 			return out, nil
 		}
-		for _, t := range []string{"sessions", "tasks", "tracks", "inbox_items", "ablation_studies"} {
+		for _, t := range []string{"sessions", "tasks", "tracks", "inbox_items", "learning_items", "ablation_studies"} {
 			col := "title"
 			if t == "ablation_studies" {
 				col = "dataset_task"
@@ -325,6 +325,9 @@ func (s *Server) routes() {
 			args := []any{t, "%" + q + "%"}
 			if t == "inbox_items" {
 				query += " OR rowid IN (SELECT rowid FROM inbox_fts WHERE inbox_fts MATCH ?)"
+				args = append(args, phrase(q))
+			} else if t == "learning_items" {
+				query += " OR rowid IN (SELECT rowid FROM learning_fts WHERE learning_fts MATCH ?)"
 				args = append(args, phrase(q))
 			}
 			rows, e := store.List(s.S.DB, query+" LIMIT 20", args...)
@@ -357,14 +360,24 @@ func (s *Server) listing(path, t, extra, filters, order string) {
 				query += " AND (rowid IN (SELECT rowid FROM inbox_fts WHERE inbox_fts MATCH ?) OR title LIKE ? OR body LIKE ?)"
 				args = append(args, phrase(v), "%"+v+"%", "%"+v+"%")
 			}
+		} else if t == "learning_items" {
+			if v := r.URL.Query().Get("q"); v != "" {
+				query += " AND (rowid IN (SELECT rowid FROM learning_fts WHERE learning_fts MATCH ?) OR title LIKE ? OR summary LIKE ? OR notes LIKE ? OR channel LIKE ? OR sender LIKE ?)"
+				like := "%" + v + "%"
+				args = append(args, phrase(v), like, like, like, like, like)
+			}
 		}
 		if order != "" {
 			query += " ORDER BY " + order
 		}
-		if t == "inbox_items" {
+		if t == "inbox_items" || t == "learning_items" {
 			n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			if n <= 0 || n > 2000 {
-				n = 250
+				if t == "learning_items" {
+					n = 400
+				} else {
+					n = 250
+				}
 			}
 			query += " LIMIT ?"
 			args = append(args, n)

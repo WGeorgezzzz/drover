@@ -3,6 +3,7 @@
   { "name": "quota", "args": [] },
   { "name": "cockpit", "args": [] },
   { "name": "infohub", "args": [] },
+  { "name": "learn", "args": [], "interval_minutes": 30 },
   { "name": "intact", "args": [] },
   { "name": "ark", "args": [] }
 ]

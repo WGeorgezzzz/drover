@@ -43,7 +43,7 @@ type Store struct {
 
 func New(db *sql.DB) (*Store, error) {
 	s := &Store{db, map[string]map[string]bool{}}
-	for _, t := range strings.Fields("hosts workspaces schedules tracks sessions session_messages session_queue approvals tasks inbox_items ablation_studies ablation_arms quota_snapshots") {
+	for _, t := range strings.Fields("hosts workspaces schedules tracks sessions session_messages session_queue approvals tasks inbox_items learning_items ablation_studies ablation_arms quota_snapshots") {
 		rows, e := List(db, "SELECT name FROM pragma_table_info(?)", t)
 		if e != nil {
 			return nil, e

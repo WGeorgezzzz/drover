@@ -261,3 +261,54 @@ CREATE TABLE IF NOT EXISTS quota_snapshots (
 );
 
 CREATE INDEX IF NOT EXISTS idx_quota_provider ON quota_snapshots(provider, captured_at DESC);
+
+CREATE TABLE IF NOT EXISTS learning_items (
+    id              TEXT PRIMARY KEY,
+    source          TEXT NOT NULL DEFAULT 'manual',        -- shanqiao | wechat | feishu | local_ai | manual | web
+    source_key      TEXT NOT NULL UNIQUE,                  -- idempotent dedup key (url / arxiv / source:channel:id)
+    category        TEXT NOT NULL DEFAULT 'emerging',      -- foundation | rl | control | emerging | hardware | tool
+    gap_focus       TEXT NOT NULL DEFAULT '',              -- fine-grained gap tag (e.g. 'RL骨架', 'MBRL·BPTT', '运控·控制论', 'ACP·Contact')
+    status          TEXT NOT NULL DEFAULT 'to_learn',      -- to_learn | learning | learned | archived
+    priority        TEXT NOT NULL DEFAULT 'P1',            -- P0 | P1 | P2
+    title           TEXT NOT NULL,
+    summary         TEXT NOT NULL DEFAULT '',              -- concise takeaway / why worth learning
+    notes           TEXT NOT NULL DEFAULT '',              -- full context, group critiques, personal study notes
+    url             TEXT NOT NULL DEFAULT '',
+    channel         TEXT NOT NULL DEFAULT '',              -- group/chat/source name
+    sender          TEXT NOT NULL DEFAULT '',              -- recommender name (e.g. 徐灵昀, 王樵之George, 孙俊涵)
+    tags_json       TEXT NOT NULL DEFAULT '[]',
+    meta_json       TEXT NOT NULL DEFAULT '{}',            -- {extra_urls, groups, mention_count, arxiv_id, curated, user_edited}
+    occurred_at     TEXT NOT NULL,
+    ingested_at     TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_learning_status_cat ON learning_items(status, category, priority, occurred_at DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS learning_fts USING fts5(
+    title,
+    summary,
+    notes,
+    gap_focus,
+    channel,
+    sender,
+    content='learning_items',
+    content_rowid='rowid'
+);
+
+CREATE TRIGGER IF NOT EXISTS learning_ai AFTER INSERT ON learning_items BEGIN
+    INSERT INTO learning_fts(rowid, title, summary, notes, gap_focus, channel, sender)
+    VALUES (new.rowid, new.title, new.summary, new.notes, new.gap_focus, new.channel, new.sender);
+END;
+
+CREATE TRIGGER IF NOT EXISTS learning_ad AFTER DELETE ON learning_items BEGIN
+    INSERT INTO learning_fts(learning_fts, rowid, title, summary, notes, gap_focus, channel, sender)
+    VALUES ('delete', old.rowid, old.title, old.summary, old.notes, old.gap_focus, old.channel, old.sender);
+END;
+
+CREATE TRIGGER IF NOT EXISTS learning_au AFTER UPDATE ON learning_items BEGIN
+    INSERT INTO learning_fts(learning_fts, rowid, title, summary, notes, gap_focus, channel, sender)
+    VALUES ('delete', old.rowid, old.title, old.summary, old.notes, old.gap_focus, old.channel, old.sender);
+    INSERT INTO learning_fts(rowid, title, summary, notes, gap_focus, channel, sender)
+    VALUES (new.rowid, new.title, new.summary, new.notes, new.gap_focus, new.channel, new.sender);
+END;

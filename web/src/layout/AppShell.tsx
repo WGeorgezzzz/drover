@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
+  BookOpen,
   ExternalLink,
   FlaskConical,
   Inbox,
@@ -24,6 +25,7 @@ import {
 const InboxView = lazy(() => import("../views/InboxView"));
 const BoardView = lazy(() => import("../views/BoardView"));
 const TasksView = lazy(() => import("../views/TasksView"));
+const LearnView = lazy(() => import("../views/LearnView"));
 const ResearchView = lazy(() => import("../views/ResearchView"));
 const FleetView = lazy(() => import("../views/FleetView"));
 
@@ -51,6 +53,12 @@ const pages = [
     label: "任务",
     title: "任务与待办",
     icon: ListTodo,
+  },
+  {
+    url: "/learn",
+    label: "学习",
+    title: "待学清单",
+    icon: BookOpen,
   },
   {
     url: "/research",
@@ -86,7 +94,7 @@ export default function AppShell() {
   }, [page.url, paseoMounted, isPhone]);
 
   const health = useData<{
-      counts?: { unread_inbox?: number; tasks_ball_me?: number };
+      counts?: { unread_inbox?: number; tasks_ball_me?: number; to_learn?: number };
     } | null>("health", null),
     paseo = useData<{
       available?: boolean;
@@ -157,6 +165,7 @@ export default function AppShell() {
 
   const unreadInboxCount = health?.counts?.unread_inbox ?? 0;
   const openTasksCount = health?.counts?.tasks_ball_me ?? 0;
+  const toLearnCount = health?.counts?.to_learn ?? 0;
   const activePageIdx = Math.max(0, pages.findIndex((p) => p.url === page.url));
 
   return (
@@ -213,6 +222,9 @@ export default function AppShell() {
               )}
               {url === "/tasks" && openTasksCount > 0 && (
                 <sup>{openTasksCount}</sup>
+              )}
+              {url === "/learn" && toLearnCount > 0 && (
+                <sup>{toLearnCount}</sup>
               )}
             </a>
           ))}
@@ -345,6 +357,8 @@ export default function AppShell() {
                 <BoardView />
               ) : page.url === "/tasks" ? (
                 <TasksView />
+              ) : page.url === "/learn" ? (
+                <LearnView />
               ) : page.url === "/research" ? (
                 <ResearchView />
               ) : (

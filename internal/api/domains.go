@@ -59,6 +59,12 @@ func (s *Server) domainRoutes() {
 	s.crud("inbox", "inbox_items", "inbox.updated", "triage_status topic digest kind priority ai_organized tags_json meta_json", false, false)
 	s.route("POST "+prefix+"/ingest", s.ingest)
 	s.route("POST "+prefix+"/inbox/{id}/convert-task", s.convert)
+	s.listing("learn", "learning_items", "", "source category status priority sender channel", "CASE status WHEN 'learning' THEN 0 WHEN 'to_learn' THEN 1 WHEN 'learned' THEN 2 ELSE 3 END, priority, occurred_at DESC")
+	s.route("GET "+prefix+"/learn/{id}", func(r *http.Request, b Row) (any, error) {
+		return store.Get(s.S.DB, "learning_items", r.PathValue("id"))
+	})
+	s.crud("learn", "learning_items", "learn.updated", "source source_key category gap_focus status priority title summary notes url channel sender tags_json meta_json occurred_at", true, true)
+	s.route("POST "+prefix+"/learn/ingest", s.learnIngest)
 	for _, kind := range []string{"tasks", "ablation/arms"} {
 		s.route("POST "+prefix+"/"+kind+"/{id}/dispatch", func(r *http.Request, b Row) (any, error) {
 			var row Row
@@ -143,6 +149,69 @@ func (s *Server) ingest(r *http.Request, b Row) (any, error) {
 		s.H.Event("inbox.updated", Row{"inserted": inserted, "updated": updated})
 	}
 	return Row{"inserted": inserted, "updated": updated}, e
+}
+func (s *Server) learnIngest(r *http.Request, b Row) (any, error) {
+	inserted, updated, skipped := 0, 0, 0
+	ids := []string{}
+	items, ok := b["items"].([]any)
+	if !ok {
+		return nil, errors.New("items must be an array")
+	}
+	force := b["force"] == true
+	e := s.S.Tx(func(tx *sql.Tx) error {
+		for _, item := range items {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return errors.New("invalid learning item")
+			}
+			v := Row(m).Pick("source", "source_key", "category", "gap_focus", "status", "priority", "title", "summary", "notes", "url", "channel", "sender", "tags_json", "tags", "meta_json", "meta", "occurred_at")
+			if err := required(v, "source_key", "title"); err != nil {
+				return err
+			}
+			if v.S("source") == "" {
+				v["source"] = "manual"
+			}
+			if strings.TrimSpace(v.S("occurred_at")) == "" {
+				delete(v, "occurred_at")
+			}
+			var id, oldStatus, oldNotes, oldMeta string
+			e := tx.QueryRow("SELECT id,status,notes,meta_json FROM learning_items WHERE source_key=?", v["source_key"]).Scan(&id, &oldStatus, &oldNotes, &oldMeta)
+			if e == sql.ErrNoRows {
+				inserted++
+				row, err := s.S.Write(tx, "learning_items", "", v)
+				if err != nil {
+					return err
+				}
+				ids = append(ids, row.S("id"))
+				continue
+			} else if e != nil {
+				return e
+			}
+			ids = append(ids, id)
+			// Existing record: never overwrite user progress (learning/learned/archived), personal notes, or curated edits unless force=true.
+			if !force {
+				if oldStatus != "" && oldStatus != "to_learn" {
+					delete(v, "status")
+				}
+				if strings.Contains(oldMeta, `"curated":true`) || strings.Contains(oldMeta, `"user_edited":true`) {
+					skipped++
+					continue
+				}
+				if strings.TrimSpace(oldNotes) != "" && len(strings.TrimSpace(v.S("notes"))) <= len(strings.TrimSpace(oldNotes)) {
+					delete(v, "notes")
+				}
+			}
+			updated++
+			if _, e = s.S.Write(tx, "learning_items", id, v); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+	if e == nil {
+		s.H.Event("learn.updated", Row{"inserted": inserted, "updated": updated, "skipped": skipped})
+	}
+	return Row{"inserted": inserted, "updated": updated, "skipped": skipped, "ids": ids}, e
 }
 func (s *Server) convert(r *http.Request, b Row) (any, error) {
 	var task, session Row

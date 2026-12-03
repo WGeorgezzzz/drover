@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
+  BookOpen,
   CheckSquare,
   ExternalLink,
   LayoutGrid,
@@ -218,6 +219,9 @@ export default function InboxView() {
       } else if (k === "p") {
         e.preventDefault();
         setPaseoOpen(true);
+      } else if (k === "l") {
+        e.preventDefault();
+        void saveToLearn(item);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -230,6 +234,48 @@ export default function InboxView() {
         priority: target._prio === "P3" ? "P2" : target._prio,
       });
       go("/tasks", t.id);
+    });
+
+  const saveToLearn = (target: any) =>
+    act(async () => {
+      const text = `${target.title || ""} ${target.digest || ""} ${target.channel || ""}`.toLowerCase();
+      let category = "emerging";
+      let gapFocus = "待归类学习";
+      if (/\b(rl|ppo|grpo|sac|mbrl|bptt|td-?mpc|dreamer|mdp|bellman|reinforcement)\b|强化学习|策略优化/.test(text)) {
+        category = "rl";
+        gapFocus = "强化学习与策略优化";
+      } else if (/\b(wbc|mpc|ik|kinematics|dynamics|mujoco|isaac|sim2real|locomotion|humanoid|torque|actuator|cad|pcb)\b|运控|运动控制|全身控制|硬件|灵巧手/.test(text)) {
+        category = "control";
+        gapFocus = "运控、仿真与硬件";
+      } else if (/\b(diffusion|flow matching|transformer|linear algebra|probability|math|course|mit|lecture|textbook|paper)\b|基础|数学|教材|课程/.test(text)) {
+        category = "foundation";
+        gapFocus = "基础理论与课程";
+      } else if (/\b(claude|codex|mcp|skill|harness|benchmark|eval|agent sdk|openclaw|tool)\b|工程|工具|框架/.test(text)) {
+        category = "tool";
+        gapFocus = "工程实践与工具";
+      }
+      const bodyText = (fullItem && fullItem.id === target.id ? fullItem.body : target.body) || "";
+      const res = await api("learn/ingest", "POST", {
+        items: [
+          {
+            source: target.source || "manual",
+            source_key: `inbox:${target.id}`,
+            title: target.title || "未命名学习项",
+            summary: target.digest || bodyText.slice(0, 260),
+            notes: bodyText,
+            url: target.url || "",
+            category,
+            gap_focus: gapFocus,
+            priority: target._prio === "P3" ? "P2" : target._prio || "P1",
+            channel: target.channel || target.topic || "",
+            sender: target.sender || "",
+            occurred_at: target.occurred_at || "",
+            tags: target._tags || [],
+          },
+        ],
+      });
+      const firstId = res?.ids?.[0] || "";
+      go("/learn", firstId);
     });
 
   const archiveItem = (target: any) =>
@@ -355,6 +401,13 @@ export default function InboxView() {
                     </button>
                     <button
                       className="cardActBtn"
+                      onClick={() => saveToLearn(r)}
+                      title="收入学习待学清单"
+                    >
+                      <BookOpen size={12} /> 存学习
+                    </button>
+                    <button
+                      className="cardActBtn"
                       onClick={() => {
                         select(r.id);
                         setPaseoOpen(true);
@@ -456,11 +509,15 @@ export default function InboxView() {
               <Button className="primary" onClick={() => setPaseoOpen(true)}>
                 派发到 Paseo
               </Button>
+              <Button onClick={() => saveToLearn(item)}>
+                <BookOpen size={13} /> 存入学习栏
+              </Button>
               <Button onClick={() => convertToTask(item)}>转为待办任务</Button>
               <Button onClick={() => archiveItem(item)}>归档</Button>
             </div>
             <div className="triageShortcutBar">
               <span><kbd>j</kbd>/<kbd>k</kbd> 切换</span>
+              <span><kbd>l</kbd> 存学习</span>
               <span><kbd>e</kbd> 归档</span>
               <span><kbd>t</kbd> 转任务</span>
               <span><kbd>p</kbd> 派发 Paseo</span>
