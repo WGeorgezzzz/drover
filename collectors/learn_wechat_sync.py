@@ -59,7 +59,8 @@ TECH_GROUP_NAME_RE = re.compile(
 )
 
 SKIP_GROUP_NAME_RE = re.compile(
-    r"(物业|业主|快递|拼单|外卖|团购|相亲|校友水群|家庭|家人|亲戚|租房|二手|闲置|吃喝玩乐旅游|招聘|HR|行政)",
+    r"(物业|业主|快递|拼单|外卖|团购|相亲|校友水群|家庭|家人|亲戚|租房|二手|闲置|吃喝玩乐旅游|招聘|HR|行政|"
+    r"客户|宁德|柏拉蒂|聚天合|力高|Siemens|visit|美签|交付|周会|例会|Ombre-Brain)",
     re.I,
 )
 
@@ -182,20 +183,21 @@ def extract_record_fields(rec: dict) -> tuple[str, str, str, list[str], str, boo
 
     primary_url = ""
     for u in urls:
-        if lc.has_learning_domain(u) and not lc.is_noise(full_text, u):
+        if lc.has_strong_learning_domain(u) and not lc.is_noise(full_text, u):
             primary_url = lc.canonical_url(u)
             break
-    if not primary_url and urls and not lc.is_noise(full_text, urls[0]):
-        primary_url = lc.canonical_url(urls[0])
+    if not primary_url:
+        for u in urls:
+            if lc.has_learning_domain(u) and not lc.is_noise(full_text, u):
+                primary_url = lc.canonical_url(u)
+                break
 
     if not title:
         lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
         title = lines[0] if lines else ""
         if primary_url and title.startswith(primary_url):
             title = title[len(primary_url):].strip(" -—:：")
-    if not title and primary_url:
-        title = primary_url.removeprefix("https://").removeprefix("http://")
-
+        title = lc.URL_RE.sub("", title).strip(" -—:：|")
     return lc.scrub_text(title)[:120], lc.scrub_text(desc)[:360], primary_url, urls, lc.scrub_text(full_text), is_real_card
 
 
@@ -244,6 +246,7 @@ def collect_wechat_learning(
             candidate_chats.append(u)
 
     by_key: dict[str, dict] = {}
+    covered_keys = lc.load_curated_covered_keys()
     newest = since
 
     def merge_item(item: dict) -> None:
@@ -295,53 +298,34 @@ def collect_wechat_learning(
             is_xly = (sender_id == XLY_ID or sender_name == "徐灵昀")
 
             title, desc, primary_url, all_urls, full_text, is_real_card = extract_record_fields(rec)
-            if not title or len(title) < 4:
+            if not title or lc.is_noise(full_text, primary_url):
                 continue
-            if lc.is_noise(full_text, primary_url):
+            if lc.is_bare_or_broken_title(title, primary_url, full_text):
                 continue
 
+            has_strong = bool(primary_url and lc.has_strong_learning_domain(primary_url))
             has_domain = bool(primary_url and lc.has_learning_domain(primary_url))
             has_signal = bool(lc.LEARNING_SIGNAL_RE.search(full_text))
 
-            # Qualification gates
+            # High-precision qualification gates (never ingest local filename cards or casual gossip)
             if is_shanqiao:
-                # Everything shared with ShanqiaoQ that has a URL, shared card/file, or substantive learning note
-                if not (primary_url or is_real_card or (has_signal and len(full_text) >= 24)):
+                if not (has_strong or (has_domain and has_signal) or (has_signal and len(full_text) >= 80 and not is_real_card)):
                     continue
             elif is_xly:
-                # All links, shared cards/files, or substantive technical opinions from XLY (skip casual short replies)
-                if not (primary_url or is_real_card or (has_signal and len(full_text) >= 45)):
+                if not (has_strong or (has_domain and has_signal) or (has_signal and len(full_text) >= 80)):
                     continue
             elif is_core_group:
-                if has_domain:
-                    u_low = primary_url.lower()
-                    auto_ok = any(
-                        d in u_low
-                        for d in (
-                            "arxiv.org", "openreview.net", "github.com", "huggingface.co",
-                            "mit.edu", "stanford.edu", "berkeley.edu", "cmu.edu",
-                            "distill.pub", "spinningup.openai.com", "deepmind.google",
-                        )
-                    )
-                    if not (auto_ok or has_signal):
-                        continue
-                elif base_type == 49 and (title.lower().endswith((".pdf", ".md", ".pptx")) and has_signal):
-                    pass
-                elif has_signal and len(full_text) >= 160 and any(k in full_text for k in ("总结", "原理", "本质", "路线", "教程", "论文", "复现", "核心", "推荐")):
-                    pass
-                else:
+                if not (has_strong and has_signal):
                     continue
             else:
-                # Other DMs: only high-confidence academic/repo/course links or explicit learning signal + URL
-                if not (has_domain and (
-                    any(d in primary_url.lower() for d in ("arxiv.org", "github.com", "huggingface.co", "mit.edu", "stanford.edu", "openreview.net"))
-                    or has_signal
-                )):
+                if not (has_strong and has_signal):
                     continue
 
             summary = desc or full_text[:320]
             fallback_hash = hashlib.sha1(f"wx:{chat_id}:{rec.get('server_id') or rec.get('local_id')}:{title}".encode("utf-8")).hexdigest()[:16]
             source_key, arxiv_id = lc.make_source_key(primary_url, f"wx:{fallback_hash}")
+            if source_key in covered_keys:
+                continue
             source = "shanqiao" if is_shanqiao else "wechat"
             cls = lc.classify_item(title, summary, full_text, primary_url, cname, sender_name)
 

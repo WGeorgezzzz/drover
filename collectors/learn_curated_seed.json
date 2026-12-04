@@ -1,272 +1,39 @@
 [
   {
-    "source": "manual",
-    "source_key": "learndoc:robot-shell-id-md-guide",
-    "category": "control",
-    "gap_focus": "硬件·机器人外壳ID与MD",
-    "priority": "P0",
-    "title": "【互动图解 HTML】工业机器人外壳（ID 外观 + MD 拆件 + DFM 工艺）全流程与审图指南",
-    "summary": "基于 RPW-H5（YITA-LB-000）实战一次打通机器人外壳软件栈（Rhino A 面 / SolidWorks B 面 / Blender / KeyShot）、6 步从骨架 STEP 到装机流程，内置小批量制造工艺选型器（1–5 / 10–100 / 500+ 台成本账）与 PM 10 条审图防坑自检清单。",
-    "notes": "本地原文件：D:\\embodied\\docs\\工业机器人外壳_ID曲面与MD结构拆件设计指南_20261204.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 为什么要分 ID（A 面）与 MD（B 面）？结构与外观分离铁律\n1. 行业软件栈全对比：AI/PS、Rhino+GH、SolidWorks/Creo、Blender、KeyShot\n2. 工业机器人外壳 6 步标准落地流程（冻结黑盒包络 → ID 概念 → A 面动态校核 → MD 拆件 → DFM 打样 → 72h 烤机复盘）\n3. 实战锚点：YITA-LB-000（RPW-H5）真实骨架 6 条硬红线（≤640mm 宽、45° 防夹、≤1kg/臂限重、背部背包风道、锂电 ESD/IP54）\n4. 互动选型器：1–5 台 SLA/SLS vs 10–100 台硅胶复模/吸塑/钣金 vs 500+ 注塑钢模\n5. 互动清单：PM / 负责人外壳审图 10 条防坑红线（可勾选打分）\n6. 2–4 周最小可行学习路线（必学审图控外包 vs 选学亲手建模）",
-    "url": "/learn-docs/robot-shell-id-md-guide.html",
-    "channel": "自建互动图解",
-    "sender": "本地学习文档",
-    "tags": [
-      "硬件制造",
-      "工业设计ID",
-      "外壳MD",
-      "互动HTML",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true,
-      "local_path": "D:/embodied/docs/工业机器人外壳_ID曲面与MD结构拆件设计指南_20261204.html"
-    },
-    "occurred_at": "2026-12-04T13:50:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "url:protolabs.com/resources/design-tips",
-    "category": "control",
-    "gap_focus": "硬件·外壳DFM与制造工艺",
-    "priority": "P1",
-    "title": "Protolabs & Xometry 工业外壳 DFM 设计手册（3D打印 / 硅胶复模 / 吸塑钣金 / 注塑）",
-    "summary": "工业硬件最权威的免费 DFM 工程指南：系统补齐壁厚、加强筋、脱模斜度、热熔螺母柱、公差与美工缝、SLA/SLS 尼龙、硅胶复模（Urethane Casting）及钣金/注塑成本与结构红线。",
-    "notes": "配合 RPW-H5（YITA-LB-000）第一版小批量外壳打样必读：\n1. 第 1 优先读 3D Printing（SLA/SLS 最小壁厚与防变形）与 Urethane Casting（10–100 台硅胶复模工艺）\n2. 第 2 优先读 Sheet Metal（内部承重支架/转接钣金）与 Injection Molding（壁厚均匀、脱模斜度、防缩水筋位）\n3. 补充工业产线准入 4 红线：IP54、ESD 防静电、UL94 V-0 阻燃、新能源车间禁裸露铜/锌/镍。\n\nXometry 配套工程手册：https://www.xometry.com/resources/design-guides/",
-    "url": "https://www.protolabs.com/resources/design-tips/",
-    "channel": "工程手册",
-    "sender": "用户指定",
-    "tags": [
-      "硬件制造",
-      "外壳MD",
-      "DFM工艺",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://www.xometry.com/resources/design-guides/"
-      ]
-    },
-    "occurred_at": "2026-12-04T13:49:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "url:my.solidworks.com/training",
-    "category": "control",
-    "gap_focus": "硬件·CAD审图与SolidWorks",
-    "priority": "P1",
-    "title": "SolidWorks 装配体审图、剖面测量与外壳拆件基础（对接 YITA 骨架必备）",
-    "summary": "针对产品与工程负责人的最小 SolidWorks / eDrawings / FreeCAD 实战技能：打开 STEP 装配体、切剖面看壁厚与间隙、测距与运动干涉检查、理解抽壳/止口/螺柱与工程出图。",
-    "notes": "YITA 合作方原文件即为 SolidWorks 2025（如 YITA-LB-000.STEP）。\n推荐按以下顺序实操（1 周内掌握即可高效审图）：\n1. 必学（审图）：打开 STEP → 隐藏/透明外罩 → X/Y/Z 剖面视图 → 测量两面最小间隙 → 干涉检查（Interference Detection）\n2. 选学（改小件/打样）：草图 → 拉伸/放样 → 抽壳（Shell 2.5–3.5mm）→ 装配配合 → 导出 STL 给 3D 打印机试装。\n如暂不装 SolidWorks，可用免费 eDrawings Viewer 或 FreeCAD 直接看 STEP 并测量。",
-    "url": "https://my.solidworks.com/training",
-    "channel": "官方教程",
-    "sender": "用户指定",
-    "tags": [
-      "硬件制造",
-      "SolidWorks",
-      "CAD审图",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-12-04T13:48:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "url:blender.org/support/tutorials",
-    "category": "control",
-    "gap_focus": "硬件·Blender外壳概念与渲染",
-    "priority": "P2",
-    "title": "Blender 工业产品外壳体量建模与 Cycles CMF 渲染速通（衔接 GLB/STL 仿真链）",
-    "summary": "选学高性价比技能：直接导入 YITA-LB-000 的 GLB/STL 骨架做外壳概念体量建模（Box Modeling + Mirror + Subdivision）、贴真实哑光漆/氧化铝材质渲染，并无缝打通 RoboHome / OVRTX 仿真管线。",
-    "notes": "适用定位：不想硬啃 Rhino/Alias 专业曲面，但希望自己能快速围绕真实机器人骨架（如 yita_lb_000_full.glb）搭出外观体量、出高清 CMF 评审图并直接送进仿真场景验证。\n重点挑学：网格多边形建模基础、Modifier（Mirror/Subdivision/Bevel/Solidify）、Principled BSDF 工业材质与 Cycles 棚拍布光。",
-    "url": "https://www.blender.org/support/tutorials/",
-    "channel": "官方教程",
-    "sender": "用户指定",
-    "tags": [
-      "工业设计ID",
-      "Blender",
-      "渲染",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-12-04T13:47:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "learndoc:isaac-sim-assets-real2sim-guide",
-    "category": "control",
-    "gap_focus": "仿真资产·Real2Sim与物理层",
-    "priority": "P0",
-    "title": "【互动图解 HTML】Isaac Sim 3D 仿真资产、物理层与 Real2Sim 三路线全解",
-    "summary": "一次打通视觉层（CAD/PBR Mesh、3DGS、NuRec）与物理层（Collider、Static Collider、RigidBody、Articulation）的解耦关系，理清 CAD→Mesh→PBR、材质/纹理、USD vs .blend 封装分工，并附彭云客厅四路 476 帧消融数据、12× 抖动热力图与互动选型器。",
-    "notes": "本地原文件：D:\\embodied\\docs\\IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 为什么概念这么多？一张图打通“视觉层 × 物理层”解耦\n1. 视觉层三派对比：CAD/PBR Mesh vs 3DGS vs NuRec\n2. 物理层与碰撞壳（Collider）：Visual/Collision 分离与 Static Collider → RigidBody → Articulation\n3. 概念串联：CAD → Mesh → PBR 与纹理（Texture）/材质（Material）关系\n4. 封装生态：USD（运行时总装）vs .blend（设计源文件）及跨软件材质坑\n5. 彭云客厅 476 帧实测消融：Route 0 / 1 / 2 / 3 定量表 + 四路对比图 + 12× 抖动热力图\n6. 互动选型决策器 & Isaac PathTracing / Pass-2 阴影避坑清单",
-    "url": "/learn-docs/isaac-sim-assets-real2sim-guide.html",
-    "channel": "自建互动图解",
-    "sender": "本地学习文档",
-    "tags": [
-      "仿真",
-      "Real2Sim",
-      "Isaac Sim",
-      "互动HTML",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true,
-      "local_path": "D:/embodied/docs/IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html"
-    },
-    "occurred_at": "2026-12-04T10:30:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "learndoc:intact-rl-guide",
-    "category": "rl",
-    "gap_focus": "RL初学者图解·INTACT全体系",
-    "priority": "P0",
-    "title": "【互动图解 HTML】从零看懂 INTACT 强化学习与在线纠偏全体系（初学者指南）",
-    "summary": "专属交互式图解页面：从零讲透 BC 为什么卡死、6 个 RL 核心概念人话词典、视觉/BN 冻结铁律、黑盒 RL / 回滚 DAgger / PI RECAP、Direct MP vs 8 步流策略（DSRL vs ReinFlow）与 SUGARv2/WM-HOI 横向对比。",
-    "notes": "本地原文件：D:\\embodied\\docs\\INTACT_强化学习与纠偏方法全解析_初学者指南_20261129.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 整套强化消融进度总览\n1. 零基础直觉：BC 为什么会卡死，RL 多做了什么？\n2. 6 个核心概念“人话词典”\n3. 第一铁律：为什么不冻视觉与 BatchNorm 会把 INTACT 训崩\n4. 纠偏与离线强化家族：黑盒 RL、回滚 DAgger、PI RECAP\n5. 闭环策略梯度（上）：Direct MP 动作头怎么强化\n6. 闭环策略梯度（下）：8 步 Flow Matching 对决（DSRL 大胜 vs ReinFlow 翻车）\n7. 横向视野：SUGARv2 / WM-HOI 对比与合体思路",
-    "url": "/learn-docs/intact-rl-guide.html",
-    "channel": "自建互动图解",
-    "sender": "本地学习文档",
-    "tags": [
-      "RL",
-      "互动HTML",
-      "补缺口",
-      "INTACT"
-    ],
-    "meta": {
-      "curated": true,
-      "local_path": "D:/embodied/docs/INTACT_强化学习与纠偏方法全解析_初学者指南_20261129.html"
-    },
-    "occurred_at": "2026-11-29T05:25:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "learndoc:mbrl-factor-graph-guide",
-    "category": "rl",
-    "gap_focus": "MBRL·贝叶斯与因子图",
-    "priority": "P0",
-    "title": "【互动图解 HTML】从贝叶斯与因子图看 MBRL：SuperMimic / SuperTrack / Dreamer / TD-MPC / ACP",
-    "summary": "用统一贝叶斯/因子图视角一次串通五种核心 MBRL 与运控方法：SuperMimic（徐灵昀推）、SuperTrack & Dreamer v1-v3（翁颢洋推）、TD-MPC/TD-MPC2（徐博添推）与 ACP。",
-    "notes": "本地原文件：D:\\embodied\\docs\\mbrl_supermimic_acp_factor_graph_guide.html\n已托管至 Drover，点击「打开互动图解 HTML 页面」可直接在浏览器阅读。\n\n章节目录：\n1. 贝叶斯 / 因子图 ↔ MBRL 翻译字典\n2. 一张因子图看懂五种方法的位置\n3. SuperMimic 与 Related Work 全景\n4. SuperTrack（SuperMimic 直系前身）\n5. Dreamer 系列（动态贝叶斯网络）\n6. TD-MPC / TD-MPC2（滑窗优化 + 终端价值因子）\n7. ACP（Attention-based Contact Planning）\n8. 全景对比表与阅读路线",
-    "url": "/learn-docs/mbrl-factor-graph-guide.html",
-    "channel": "自建互动图解",
-    "sender": "本地学习文档",
-    "tags": [
-      "RL",
-      "世界模型",
-      "互动HTML",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true,
-      "local_path": "D:/embodied/docs/mbrl_supermimic_acp_factor_graph_guide.html"
-    },
-    "occurred_at": "2026-11-25T23:11:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "learndoc:world-models-factor-graph",
-    "category": "emerging",
-    "gap_focus": "世界模型·因子图统一解析",
-    "priority": "P0",
-    "title": "【互动图解 HTML】主流世界模型的因子图统一解析",
-    "summary": "从因子图视角横向拆解主流世界模型流派的结构差异，并提炼对当前具身路线的 3 条直接启示与结构盲区。",
-    "notes": "原文件：world_models_factor_graph_report.html\n已托管至 Drover，点击「打开互动图解 HTML 页面」即可在线阅读。",
-    "url": "/learn-docs/world-models-factor-graph.html",
-    "channel": "自建互动图解",
-    "sender": "本地学习文档",
-    "tags": [
-      "世界模型",
-      "互动HTML",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-25T22:00:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "learndoc:bfm-zero-wbc-guide",
-    "category": "control",
-    "gap_focus": "WBC·公式与源码手册",
-    "priority": "P0",
-    "title": "【互动图解 HTML】BFM-Zero · 从任务向量到全身控制 | 公式与源码学习手册",
-    "summary": "系统拆解 BFM-Zero 如何从任务向量映射到人形全身控制（WBC），含完整公式推导与源码逐段对照。",
-    "notes": "原文件：BFM_Zero_Deep_Learning_CN.html\n已托管至 Drover，点击「打开互动图解 HTML 页面」即可在线阅读。",
-    "url": "/learn-docs/bfm-zero-wbc-guide.html",
-    "channel": "自建互动图解",
-    "sender": "本地学习文档",
-    "tags": [
-      "运控",
-      "RL",
-      "互动HTML",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-09-26T16:50:00Z"
-  },
-  {
-    "source": "manual",
-    "source_key": "url:pub.cba.mit.edu/863.26/site",
-    "category": "control",
-    "gap_focus": "硬件·制造全栈",
-    "priority": "P0",
-    "title": "MIT MAS.863《制造万物》How To Make (Almost) Anything",
-    "summary": "MIT CBA（Neil Gershenfeld）机电与数字制造全栈课程：CAD/CAM、激光/CNC、PCB 制板与嵌入式、3D 打印/模具铸造、传感与执行器、整机设计。",
-    "notes": "补齐硬件与机电原型通识缺口，辅助本体/灵巧手/治具研发与跨硬件评审。\n推荐按周挑读：CAD/CAM、PCB 设计与嵌入式编程、输入/输出传感器与执行器、CNC 与模具铸造、Machine Design。\n历届归档与学生项目库：https://fab.cba.mit.edu/",
-    "url": "https://pub.cba.mit.edu/863.26/site/",
-    "channel": "MIT 公开课",
-    "sender": "用户指定",
-    "tags": [
-      "课程/教材",
-      "硬件制造",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://fab.cba.mit.edu/"
-      ]
-    },
-    "occurred_at": "2026-11-28T01:45:00Z"
-  },
-  {
     "source": "wechat",
-    "source_key": "url:16-831-s24.github.io/lectures",
-    "category": "rl",
-    "gap_focus": "RL骨架",
+    "source_key": "arxiv:2502.16982",
+    "category": "foundation",
+    "gap_focus": "数学与优化基础",
     "priority": "P0",
-    "title": "CMU 16-831 RL 课程精选 7 讲（徐灵昀圈出精读）",
-    "summary": "最省时间的 RL 系统补课入口：L5 MDP、L7 Value/Policy Iteration、L8 Q-Learning、L9 Policy Gradient、L10 Actor-Critic、L12 Model-Based Control、L15 Deep MBRL。",
-    "notes": "徐灵昀 11-25 推荐，直接圈出 7 节精读顺序：\n1. L5 (MDP)\n2. L7 (Value/Policy Iteration)\n3. L8 (Q-Learning)\n4. L9 (Policy Gradient)\n5. L10 (Actor-Critic)\n6. L12 (Model-Based Control)\n7. L15 (Deep MBRL)\n\n另回复孙俊涵：想学 MBRL 可顺着 SuperMimic 的 related work 往下读。",
-    "url": "https://16-831-s24.github.io/lectures",
+    "title": "Muon 优化器原理与实践（苏剑林博客 + 原论文）",
+    "summary": "徐灵昀评为“近两年 LLM 算法为数不多有共识的突破”；SuperMimic 与 PartyMimic 均采用且消融涨点。",
+    "notes": "徐灵昀 11-22 推荐：理解为何正交化动量更新（Newton-Schulz）在 Transformer 与 MBRL 策略网络上普遍优于 AdamW。\n苏剑林深度解析：https://spaces.ac.cn/archives/11917",
+    "url": "https://arxiv.org/abs/2502.16982",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
     "tags": [
       "徐灵昀推荐",
-      "RL",
-      "课程/教材",
-      "补缺口"
+      "优化器",
+      "Muon",
+      "数理基础"
     ],
     "meta": {
-      "curated": true
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "苏剑林博客",
+          "url": "https://spaces.ac.cn/archives/11917"
+        }
+      ],
+      "arxiv_id": "2502.16982"
     },
-    "occurred_at": "2026-11-25T10:00:00Z"
+    "occurred_at": "2026-11-22T12:00:00Z"
   },
   {
     "source": "wechat",
     "source_key": "url:wenhaochai.com/blogs/scaling-generative-models-101.html",
     "category": "foundation",
-    "gap_focus": "生成模型与数学基础",
+    "gap_focus": "生成模型与动作先验",
     "priority": "P0",
     "title": "Scaling Generative Models 101（Diffusion Tricks Handbook）",
     "summary": "系统梳理 Diffusion / Flow 训练的核心工程与数学 tricks（CFG、EMA、Muon/AdamW 等），徐灵昀强调“trick 并不 trivial”。",
@@ -277,7 +44,7 @@
     "tags": [
       "徐灵昀推荐",
       "扩散/流匹配",
-      "基础"
+      "生成模型"
     ],
     "meta": {
       "curated": true
@@ -286,259 +53,281 @@
   },
   {
     "source": "wechat",
-    "source_key": "arxiv:2502.16982",
-    "category": "foundation",
-    "gap_focus": "优化器与数理基础",
-    "priority": "P0",
-    "title": "Muon 优化器原理与实践（苏剑林博客 + 原论文）",
-    "summary": "徐灵昀评为“近两年 LLM 算法为数不多有共识的突破”；SuperMimic 与 PartyMimic 均采用且消融涨点。",
-    "notes": "徐灵昀 11-22 推荐：理解为何正交化动量更新（Newton-Schulz）在 Transformer 与 MBRL 策略网络上普遍优于 AdamW。\n苏剑林深度解析：https://spaces.ac.cn/archives/11917",
-    "url": "https://arxiv.org/abs/2502.16982",
-    "channel": "RoboParty Lab-吃喝玩乐",
-    "sender": "徐灵昀",
-    "tags": [
-      "徐灵昀推荐",
-      "论文",
-      "优化器"
-    ],
-    "meta": {
-      "curated": true,
-      "arxiv_id": "2502.16982",
-      "extra_urls": [
-        "https://spaces.ac.cn/archives/11917"
-      ]
-    },
-    "occurred_at": "2026-11-22T12:00:00Z"
-  },
-  {
-    "source": "wechat",
     "source_key": "arxiv:2610.39451",
     "category": "foundation",
-    "gap_focus": "动作平滑·Movement Primitives",
+    "gap_focus": "生成模型与动作先验",
     "priority": "P0",
-    "title": "Smooth Action Chunking via Movement Primitives",
-    "summary": "徐灵昀标为「知识待办」，junhan 真机已用上；指出 robot learning 不能只靠摁采数据摁拟合，动作空间数学先验显著提升表现。",
-    "notes": "徐灵昀 11-21 分享：与手头频域/变换域 MP 消融直接相关。关注其如何将 Movement Primitives 嵌入 action chunking 消除跳变、提升高频真机执行平滑度。",
+    "title": "动作连续化与先验：Smooth Action Chunking（MP）+ ODEAction",
+    "summary": "从离散 Action Chunk 迈向数学先验与连续 ODE 演化：徐灵昀标「知识待办」、junhan 真机已落地，直接呼应 INTACT 频域/MP 消融。",
+    "notes": "【1】Smooth Action Chunking via Movement Primitives（arXiv:2610.39451）\n徐灵昀 11-21 分享：与手头频域/变换域 MP 消融直接相关。关注其如何将 Movement Primitives 嵌入 action chunking 消除跳变、提升高频真机执行平滑度。\n\n【2】ODEAction：From Predicting Chunks to Evolving Actions（山樵Q）\n山樵Q N19（11-14）。同期可对照 B站 ODE Policy（https://b23.tv/w79sajQ）及 ICLR 2026 Oral《潜空间傅里叶变换》（https://b23.tv/lMW6vze）。",
     "url": "https://arxiv.org/abs/2610.39451",
-    "channel": "RoboParty Lab-吃喝玩乐",
+    "channel": "RoboParty Lab-吃喝玩乐 / 山樵Q",
     "sender": "徐灵昀",
     "tags": [
       "徐灵昀推荐",
-      "论文",
-      "动作平滑"
+      "山樵Q",
+      "MovementPrimitives",
+      "ODE",
+      "动作先验"
     ],
     "meta": {
       "curated": true,
+      "extra_urls": [
+        {
+          "label": "ODEAction 笔记",
+          "url": "https://www.xiaohongshu.com/discovery/item/6af6bcfc000000002b03aec2"
+        },
+        {
+          "label": "ODEAction B站①",
+          "url": "https://b23.tv/w79sajQ"
+        },
+        {
+          "label": "ODEAction B站②",
+          "url": "https://b23.tv/lMW6vze"
+        }
+      ],
       "arxiv_id": "2610.39451"
     },
     "occurred_at": "2026-11-21T10:00:00Z"
   },
   {
-    "source": "wechat",
-    "source_key": "url:xiaohongshu.com/discovery/item/6adaaa2b000000002c012cf2",
-    "category": "control",
-    "gap_focus": "人形学习课程",
-    "priority": "P0",
-    "title": "CMU 27 Spring: Humanoid Learning（Guanya Shi 新课）+ 石冠亚访谈",
-    "summary": "Guanya Shi 开设的人形机器人学习系统课程（讲义与作业将开源），配合访谈《选人形机器人，因为它难控》。",
-    "notes": "徐灵昀 10-23 / 09-21 分享。\n石冠亚访谈：https://www.xiaohongshu.com/discovery/item/6aae24e70000000026031f10",
-    "url": "https://www.xiaohongshu.com/discovery/item/6adaaa2b000000002c012cf2",
-    "channel": "Humanoid Party OS",
-    "sender": "徐灵昀",
-    "tags": [
-      "徐灵昀推荐",
-      "课程/教材",
-      "运控"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://www.xiaohongshu.com/discovery/item/6aae24e70000000026031f10"
-      ]
-    },
-    "occurred_at": "2026-10-23T10:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "arxiv:2610.35862",
-    "category": "control",
-    "gap_focus": "人形力控·WBC",
-    "priority": "P0",
-    "title": "Learning Force-Reactive Humanoid Loco-Manipulation",
-    "summary": "Guanya Shi 组高层/底层策略协同训练代表作，实现力响应的人形全身移动操作。",
-    "notes": "徐灵昀 11-02 分享，直接对接人形力控与高层/底层协同接口设计。",
-    "url": "https://arxiv.org/abs/2610.35862",
-    "channel": "Humanoid Party OS",
-    "sender": "徐灵昀",
-    "tags": [
-      "徐灵昀推荐",
-      "运控",
-      "论文"
-    ],
-    "meta": {
-      "curated": true,
-      "arxiv_id": "2610.35862"
-    },
-    "occurred_at": "2026-11-02T10:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "gh:robfiras/loco-mujoco",
-    "category": "control",
-    "gap_focus": "仿真·人形Benchmark",
+    "source": "shanqiao",
+    "source_key": "curated:foundation-math-opt-theory",
+    "category": "foundation",
+    "gap_focus": "数学与优化基础",
     "priority": "P1",
-    "title": "LocoMuJoCo + Zen：人形模仿与 RL 仿真基准",
-    "summary": "已整合 SuperMimic/PPO/GAIL/AMP/多卡/retarget/高度图/sim2sim 与真机导出；徐灵昀建议提 PR 接入 RP1 并跑 INTACT。",
-    "notes": "徐灵昀 11-25 拆解 changelog。\n配套论文 arXiv:2611.26293：https://arxiv.org/abs/2611.26293",
-    "url": "https://github.com/robfiras/loco-mujoco",
-    "channel": "Humanoid Party OS",
-    "sender": "徐灵昀",
+    "title": "数理与优化进阶：《无梯度优化》专著 + 大模型数学工具 + Loop Transformer",
+    "summary": "系统补齐零阶优化/采样规划（CEM/MPPI/CMA-ES）、缩放律/NTK/优化几何，以及 GLM-5.4 层复用（Loop Transformer）与扩散模型的结构类比。",
+    "notes": "【1】《无梯度优化》（Derivative-Free Optimization）专著\n山樵Q N15（11-09）。对理解采样型 MPC / 零阶强化学习算法极有帮助。\n\n【2】大模型的理论基础与关键数学工具\n山樵Q N22（11-15），同时转发至 paper加油干群。\n\n【3】Loop Transformer：GLM-5.4 层复用与 Diffusion 类比（2026-11-30 群内讨论）\n孙俊涵从 RSI 群转发，叶雷指出递归层复用（Loop）在迭代细化结构上与 Diffusion 相近。",
+    "url": "https://zhuanlan.zhihu.com/p/1930426075978106540",
+    "channel": "山樵Q / 技术群",
+    "sender": "山樵Q",
     "tags": [
-      "徐灵昀推荐",
-      "仿真",
-      "开源",
-      "运控"
+      "山樵Q",
+      "优化理论",
+      "数学基础",
+      "LoopTransformer"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://arxiv.org/abs/2611.26293"
+        {
+          "label": "大模型数学工具知乎",
+          "url": "https://www.zhihu.com/question/2015477375933096972/answer/2104953678079735429"
+        },
+        {
+          "label": "Loop Transformer X 讨论",
+          "url": "https://x.com/zyjOrz/status/2126117012351123480"
+        }
       ]
     },
-    "occurred_at": "2026-11-25T14:00:00Z"
+    "occurred_at": "2026-11-30T10:00:00Z"
   },
   {
     "source": "wechat",
-    "source_key": "arxiv:2310.17596",
-    "category": "emerging",
-    "gap_focus": "数据扩增·人机复用",
+    "source_key": "curated:xly-visual-embed-20261126",
+    "category": "foundation",
+    "gap_focus": "生成模型与动作先验",
     "priority": "P1",
-    "title": "MimicGen：基于子任务分段的自动化轨迹扩增",
-    "summary": "按 subtask/object 拆 segment → 换坐标系生成新控制目标 → 位置线性插值 + 旋转 SLERP 衔接；徐灵昀提出思考复用到人形六点式 + tracker。",
-    "notes": "徐灵昀 11-24 复盘经典工作。\nGitHub：https://github.com/NVlabs/mimicgen",
-    "url": "https://arxiv.org/abs/2310.17596",
-    "channel": "RoboParty Lab-吃喝玩乐",
+    "title": "20 种视觉编码器 24 项双臂任务评测 + Robota-Embed 评估",
+    "summary": "徐灵昀提醒：只看任务成功率 SR 太粗暴，表征设计必须做特征可视化和深度探测。",
+    "notes": "徐灵昀 11-26 分享（群内另附 Robota-Embed评估.md/.pdf）。",
+    "url": "https://mp.weixin.qq.com/s?__biz=MzkyMDMxOTAwMw%3D%3D&mid=2247487618&idx=1&sn=7d545f428a865dcd33303a9b06483970",
+    "channel": "Qwen Embedding Benchmark",
     "sender": "徐灵昀",
     "tags": [
       "徐灵昀推荐",
-      "论文",
-      "开源"
+      "视觉表征",
+      "Embedding",
+      "特征探测"
+    ],
+    "meta": {
+      "curated": true
+    },
+    "occurred_at": "2026-11-26T11:00:00Z"
+  },
+  {
+    "source": "shanqiao",
+    "source_key": "curated:sq-n04-posttrain-pipeline",
+    "category": "foundation",
+    "gap_focus": "后训练与科研写作",
+    "priority": "P1",
+    "title": "大模型后训练全流程 + 顶会论文写作（Introduction 评估与配图示例库）",
+    "summary": "补齐 SFT/RLHF/RLVR/奖励建模与三万字 LLM 训练方法，配套顶会 Introduction 自查清单与论文配图图库（投稿前自查用）。",
+    "notes": "【1】后训练详细 Pipeline 公开 + 三万字 LLM 训练方法\n山樵Q N04（11-04）。\n关联旧档《三万字学习 LLM 训练方法》：https://mp.weixin.qq.com/s?__biz=Mzg5Mzg3ODEwNA%3D%3D&mid=2247509326&idx=1&sn=db87cec5b03cc2c3581c96e59bd38cdc\n\n【2】如何仅从 Introduction 看出一篇文献的水平？\n山樵Q N06（11-05）。\n\n【3】顶会论文配图示例集（王哲雄分享）\n收录顶会高质量结构图与方法图案例，画 RoboRAS / INTACT 论文架构图时直接参考配色与布局。",
+    "url": "https://mp.weixin.qq.com/s?__biz=MzIzMjc5OTcyOQ%3D%3D&mid=2247484818&idx=1&sn=a9e687a21b4963105210afebdb6b92ba",
+    "channel": "山樵Q / 团队分享",
+    "sender": "山樵Q",
+    "tags": [
+      "山樵Q",
+      "后训练",
+      "科研写作",
+      "论文配图"
     ],
     "meta": {
       "curated": true,
-      "arxiv_id": "2310.17596",
       "extra_urls": [
-        "https://github.com/NVlabs/mimicgen"
+        {
+          "label": "三万字 LLM 训练方法",
+          "url": "https://mp.weixin.qq.com/s?__biz=Mzg5Mzg3ODEwNA%3D%3D&mid=2247509326&idx=1&sn=db87cec5b03cc2c3581c96e59bd38cdc"
+        },
+        {
+          "label": "Introduction 写作自查",
+          "url": "https://www.zhihu.com/question/551747204/answer/2034074411893003184"
+        },
+        {
+          "label": "顶会论文配图示例集",
+          "url": "https://qwdwqfwq.github.io/topconf-paper-figure-gallery/"
+        }
       ]
     },
-    "occurred_at": "2026-11-24T11:00:00Z"
+    "occurred_at": "2026-11-30T08:00:00Z"
   },
   {
-    "source": "wechat",
-    "source_key": "gh:nvlabs/dextrah",
+    "source": "manual",
+    "source_key": "learndoc:intact-rl-guide",
     "category": "rl",
-    "gap_focus": "灵巧手RL·DAgger蒸馏",
-    "priority": "P1",
-    "title": "DEXTRAH（NVIDIA）：RGB RL 灵巧手抓取与 Teacher-Student 造数",
-    "summary": "本质是朴素 RL + DAgger（state→RGB 蒸馏），只开训练管线未开权重，适合跑 teacher learning 造灵巧手数据。",
-    "notes": "徐灵昀 11-21 点评：真机稳扎稳打很多时候仍回到 SERL / 朴素 RL + DAgger。\n项目主页：https://dextrah-rgb.github.io/",
-    "url": "https://github.com/NVlabs/DEXTRAH",
+    "gap_focus": "RL骨架与课程",
+    "priority": "P0",
+    "title": "【互动图解 HTML】从零看懂 INTACT 强化学习与在线纠偏全体系（初学者指南）",
+    "summary": "专属交互式图解页面：从零讲透 BC 为什么卡死、6 个 RL 核心概念人话词典、视觉/BN 冻结铁律、黑盒 RL / 回滚 DAgger / PI RECAP、Direct MP vs 8 步流策略（DSRL vs ReinFlow）与 SUGARv2/WM-HOI 横向对比。",
+    "notes": "本地原文件：D:\\embodied\\docs\\INTACT_强化学习与纠偏方法全解析_初学者指南_20261129.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 整套强化消融进度总览\n1. 零基础直觉：BC 为什么会卡死，RL 多做了什么？\n2. 6 个核心概念“人话词典”\n3. 第一铁律：为什么不冻视觉与 BatchNorm 会把 INTACT 训崩\n4. 纠偏与离线强化家族：黑盒 RL、回滚 DAgger、PI RECAP\n5. 闭环策略梯度（上）：Direct MP 动作头怎么强化\n6. 闭环策略梯度（下）：8 步 Flow Matching 对决（DSRL 大胜 vs ReinFlow 翻车）\n7. 横向视野：SUGARv2 / WM-HOI 对比与合体思路",
+    "url": "/learn-docs/intact-rl-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": [
+      "互动HTML",
+      "RL",
+      "INTACT",
+      "DAgger",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/INTACT_强化学习与纠偏方法全解析_初学者指南_20261129.html"
+    },
+    "occurred_at": "2026-11-29T05:25:00Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "url:16-831-s24.github.io/lectures",
+    "category": "rl",
+    "gap_focus": "RL骨架与课程",
+    "priority": "P0",
+    "title": "CMU 16-831 RL 课程精选 7 讲（徐灵昀圈出）+ Yichuan Wang RL 教程",
+    "summary": "最省时间的 RL 系统补课主线（MDP→Q-Learning→PG→Actor-Critic→MPC/MBRL），配套从 REINFORCE 到 Score Centering 的现代策略梯度脉络。",
+    "notes": "【1】CMU 16-831 精选 7 讲（徐灵昀圈出精读）\n徐灵昀 11-25 推荐，直接圈出 7 节精读顺序：\n1. L5 (MDP)\n2. L7 (Value/Policy Iteration)\n3. L8 (Q-Learning)\n4. L9 (Policy Gradient)\n5. L10 (Actor-Critic)\n6. L12 (Model-Based Control)\n7. L15 (Deep MBRL)\n\n另回复孙俊涵：想学 MBRL 可顺着 SuperMimic 的 related work 往下读。\n\n【2】Yichuan Wang 强化学习教程：从 REINFORCE 到 Score Centering（孙俊涵推荐，2026-12-01）\n梳理策略梯度从经典 REINFORCE 到现代 Score Centering 的演化逻辑与悬而未决的理论问题。",
+    "url": "https://16-831-s24.github.io/lectures",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
     "tags": [
       "徐灵昀推荐",
       "RL",
-      "开源"
+      "课程/教材",
+      "策略梯度"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://dextrah-rgb.github.io/"
+        {
+          "label": "Yichuan Wang RL 教程",
+          "url": "https://x.com/YichuanM/status/2127581769948094895"
+        }
       ]
     },
-    "occurred_at": "2026-11-21T15:00:00Z"
+    "occurred_at": "2026-12-01T12:00:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "learndoc:mbrl-factor-graph-guide",
+    "category": "rl",
+    "gap_focus": "MBRL与BPTT世界模型",
+    "priority": "P0",
+    "title": "【互动图解 HTML】从贝叶斯与因子图看 MBRL：SuperMimic / SuperTrack / Dreamer / TD-MPC / ACP",
+    "summary": "用统一贝叶斯/因子图视角一次串通五种核心 MBRL 与运控方法：SuperMimic（徐灵昀推）、SuperTrack & Dreamer v1-v3（翁颢洋推）、TD-MPC/TD-MPC2（徐博添推）与 ACP。",
+    "notes": "本地原文件：D:\\embodied\\docs\\mbrl_supermimic_acp_factor_graph_guide.html\n已托管至 Drover，点击「打开互动图解 HTML 页面」可直接在浏览器阅读。\n\n章节目录：\n1. 贝叶斯 / 因子图 ↔ MBRL 翻译字典\n2. 一张因子图看懂五种方法的位置\n3. SuperMimic 与 Related Work 全景\n4. SuperTrack（SuperMimic 直系前身）\n5. Dreamer 系列（动态贝叶斯网络）\n6. TD-MPC / TD-MPC2（滑窗优化 + 终端价值因子）\n7. ACP（Attention-based Contact Planning）\n8. 全景对比表与阅读路线",
+    "url": "/learn-docs/mbrl-factor-graph-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": [
+      "互动HTML",
+      "RL",
+      "MBRL",
+      "SuperMimic",
+      "因子图"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/mbrl_supermimic_acp_factor_graph_guide.html"
+    },
+    "occurred_at": "2026-11-25T23:11:00Z"
   },
   {
     "source": "wechat",
-    "source_key": "gh:axellwppr/hitch",
-    "category": "emerging",
-    "gap_focus": "Agentic·S2直连S0",
-    "priority": "P1",
-    "title": "HITCH：few-shot SFT 27B 模型实时调用人形全身/手部工具",
-    "summary": "用 few-shot 轨迹 SFT 微调 Qwen3.8-27B（非 RL）调用人形工具，优点是快且实时，说明闭环工具调用 20B+ 开源模型已足够。",
-    "notes": "徐灵昀 11-17 / 11-20 分享。\n项目主页：https://hitch.axell.top/",
-    "url": "https://github.com/Axellwppr/HITCH",
-    "channel": "Humanoid Party OS",
-    "sender": "徐灵昀",
+    "source_key": "curated:yuhan-supermimic-ddp-ilqr",
+    "category": "rl",
+    "gap_focus": "MBRL与BPTT世界模型",
+    "priority": "P0",
+    "title": "SuperMimic 深度解析：余涵信任域本质 + BPTT 梯度改进新作（arXiv:2612.05318）+ AE 原始笔记",
+    "summary": "把 SuperMimic 讲透的三手硬核材料：局部模型+信任域（DDP/iLQR）本质、余涵基于 BPTT 梯度性质的纯算法改进论文，以及个人 Autoencoder 视角笔记。",
+    "notes": "【1】余涵新论文：基于 BPTT 梯度性质改进 SuperMimic（arXiv:2612.05318，2026-12-03 运控群分享）\n余涵在 SuperMimic 上做的纯算法改进（无工程加速、无模型缩水），完全基于其发现的 BPTT 梯度性质给出改动，带来明确效果提升，可直接对照复现验证。\n\n【2】余涵群内必读洞见：局部模型 + 信任域（DDP / iLQR）\n10-27 机器人强化学习与运动控制群原话提炼：\n- SuperMimic 最接近经典的 DDP / iLQR（局部线性/可微模型 + 信任域）。\n- 策略更新步长不能超出模型有效域，模型重拟合频率不能慢于策略漂移速度。\n\n对照补充：\n1. 孙俊涵（11-13）PartyMimic 训练循环：4096 并行 mjlab 采数 → 每轮更新 WM 5 次 → 想象 32 步解析奖励 BPTT → Critic bootstrap + GAE + 值梯度一致性 + SIL + Muon + 残差动作 + EMA 0.995。\n2. Jagger（10-29）三大短板：OOD 泛化弱于 PPO、依赖 reward 对 state 可微、复杂地形弱于 PPO。\n\n【3】个人原始笔记（山樵Q）：SuperTrack/SuperMimic 近乎监督学习 + Autoencoder\n输入/输出是 motion，latent 是 action，reconstruction loss 是 shaped reward，decoder 用 sim 数据训练。\n山樵Q N31（11-27 你自己的原始思考笔记）。建议与余涵的 DDP/iLQR 信任域视角结合，进一步思考 decoder 分布漂移（covariate shift）下为什么需要周期重拟合世界模型。",
+    "url": "https://arxiv.org/abs/2612.05318",
+    "channel": "机器人强化学习与运动控制 / 山樵Q",
+    "sender": "余涵",
     "tags": [
-      "徐灵昀推荐",
-      "Agent",
-      "开源"
+      "RL",
+      "MBRL",
+      "BPTT",
+      "SuperMimic",
+      "论文"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://hitch.axell.top/"
+        {
+          "label": "SuperMimic GitHub",
+          "url": "https://github.com/HybridRobotics/supermimic"
+        }
+      ],
+      "arxiv_id": "2612.05318"
+    },
+    "occurred_at": "2026-12-03T16:00:00Z"
+  },
+  {
+    "source": "shanqiao",
+    "source_key": "curated:sq-n28-dreamer-rssm",
+    "category": "rl",
+    "gap_focus": "MBRL与BPTT世界模型",
+    "priority": "P0",
+    "title": "可微世界模型与 BPTT 精读：Dreamer（RSSM→Transformer）+ SuperMimic 复习",
+    "summary": "从 Dreamer v1–v3/v4 潜空间想象到 SuperMimic 短视界解析奖励 BPTT，系统对照世界模型 RL 的训练循环与三大短板（OOD、可微奖励、复杂地形）。",
+    "notes": "【1】Dreamer 如何在「内部世界」中学习？（山樵Q N28）\n山樵Q N28（11-20）。与 SuperMimic/BPTT 对照阅读，完整建立 MBRL 谱系。\n\n【2】借着 SuperMimic 复习：Model-based、可微世界模型、BPTT（山樵Q N02）\n山樵Q N02（11-01）。建议搭配余涵 DDP/iLQR 数学归位与 B站《SuperMimic 透彻讲解》（https://www.bilibili.com/video/BV1gWxV6sEaZ/）一起精读。",
+    "url": "https://mp.weixin.qq.com/s?__biz=MzIyNTQzMjE2NQ%3D%3D&mid=2247483706&idx=1&sn=71ac22765bb94a86c76813e454e35fce",
+    "channel": "山樵Q / 机器人强化学习与运动控制",
+    "sender": "山樵Q",
+    "tags": [
+      "山樵Q",
+      "RL",
+      "MBRL",
+      "Dreamer",
+      "BPTT"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "SuperMimic BPTT 复习长文",
+          "url": "https://mp.weixin.qq.com/s?__biz=MzY4NzQwNzAyMw%3D%3D&mid=2247484810&idx=1&sn=cfe5dc42c279c685ffdf673c0a988d6d"
+        }
       ]
     },
     "occurred_at": "2026-11-20T10:00:00Z"
   },
   {
     "source": "wechat",
-    "source_key": "arxiv:2609.22978",
-    "category": "emerging",
-    "gap_focus": "Agent-Native·RUA接口",
-    "priority": "P1",
-    "title": "Agent-Native RUA Interface + Penguin Harness",
-    "summary": "徐灵昀认为“探索更好的 Agent-native S0 接口 / RUA benchmark”是中小团队极佳切入点；人定接口与 Context，编码交给 Coding Agent。",
-    "notes": "徐灵昀 11-19 分享并给出关键判断：\n- Agent 适合用于开发与编排，底层 manip policy 仍须用 robotics 方法做低延迟再封装为 tool。\n- 知乎解读：https://zhuanlan.zhihu.com/p/2088265189233779592\n- Penguin Harness：https://github.com/Prism-Shadow/penguin-harness-community",
-    "url": "https://arxiv.org/abs/2609.22978",
-    "channel": "RoboParty Lab-吃喝玩乐",
-    "sender": "徐灵昀",
-    "tags": [
-      "徐灵昀推荐",
-      "Agent",
-      "论文"
-    ],
-    "meta": {
-      "curated": true,
-      "arxiv_id": "2609.22978",
-      "extra_urls": [
-        "https://zhuanlan.zhihu.com/p/2088265189233779592",
-        "https://github.com/Prism-Shadow/penguin-harness-community"
-      ]
-    },
-    "occurred_at": "2026-11-19T12:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "url:xiaohongshu.com/discovery/item/6ad77263000000000c00cf4b",
-    "category": "rl",
-    "gap_focus": "多机RL Infra",
-    "priority": "P1",
-    "title": "RLinf 百机实验技术报告 + CEL Robot Learning",
-    "summary": "清华于超团队基于 Ray 的多机多卡 RL 通信调度框架（徐灵昀年初曾基于其搭 Qwen RL infra），同期分享 CEL。",
-    "notes": "徐灵昀 11-13 分享。\nCEL 主页：https://cel-robot-learning.github.io/",
-    "url": "https://www.xiaohongshu.com/discovery/item/6ad77263000000000c00cf4b",
-    "channel": "RoboParty Lab-吃喝玩乐",
-    "sender": "徐灵昀",
-    "tags": [
-      "徐灵昀推荐",
-      "RL"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://cel-robot-learning.github.io/"
-      ]
-    },
-    "occurred_at": "2026-11-13T10:00:00Z"
-  },
-  {
-    "source": "wechat",
     "source_key": "curated:xly-insights-202611",
     "category": "rl",
-    "gap_focus": "技术判断·避坑",
+    "gap_focus": "RL调参·训推对齐与DAgger",
     "priority": "P0",
     "title": "【徐灵昀核心技术判断合集】Diffusion vs Next-Token / RL 边界 / Robot Agent 接口观",
     "summary": "汇集她在 9–11 月群内最关键的 4 条一线判断：Diffusion 做 RL 需爆改 MDP；复杂操作 terminal reward RL 难收敛；Agent 面向 Interface 设计；警惕旧数据集 GPT-4o 质检污染。",
@@ -549,8 +338,8 @@
     "tags": [
       "徐灵昀推荐",
       "RL",
-      "Agent",
-      "补缺口"
+      "技术判断",
+      "避坑"
     ],
     "meta": {
       "curated": true
@@ -559,183 +348,113 @@
   },
   {
     "source": "wechat",
-    "source_key": "curated:xly-visual-embed-20261126",
-    "category": "foundation",
-    "gap_focus": "视觉表征与探测",
+    "source_key": "curated:rl-debug-order-and-train-infer-align",
+    "category": "rl",
+    "gap_focus": "RL调参·训推对齐与DAgger",
+    "priority": "P0",
+    "title": "【工程排查心法】RL 调参第一优先级 + 训推一致排查法（含 SeqSC & Sampler Replay）",
+    "summary": "RL 跑不通先查 MDP 观测→数据→Reward 冲突→探索；训推掉点三段硬对齐，结合 SeqSC 与 Sampler Replay 深入理解训练–推理不一致的策略梯度修正。",
+    "notes": "【1】RL 调参优先级与孙俊涵《训推一致排查法》\n1. RL 调参四步顺序（JEPA&WM 群 10-29）：状态观测是否满足 MDP 充分性 → 数据/归一化是否正确 → 多项 Reward 是否互相打架 → 探索噪声/熵是否到位。\n2. 训推一致三段硬对齐（孙俊涵 10-26 paper加油干群）：数据集场景配置 → 模型输入预处理（图像/归一化/坐标系）→ Policy 输出到 Env 执行频率与动作缩放。\n\n【2】SeqSC 与 Sampler Replay：LLM RL 中的训练–推理不一致、策略梯度修正与理论分析（山樵Q 2026-12-02 收藏）\n以 Train-Inference Mismatch 为共同背景，系统剖析两篇工作对策略梯度偏差的理论建模与修正机制，直接对应真机/大模型 RL 训推掉点排查。",
+    "url": "",
+    "channel": "机器人强化学习与运动控制 / 山樵Q",
+    "sender": "孙俊涵",
+    "tags": [
+      "山樵Q",
+      "RL",
+      "训推对齐",
+      "调参避坑"
+    ],
+    "meta": {
+      "curated": true
+    },
+    "occurred_at": "2026-12-02T09:30:59Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "arxiv:2609.31025",
+    "category": "rl",
+    "gap_focus": "RL调参·训推对齐与DAgger",
     "priority": "P1",
-    "title": "20 种视觉编码器 24 项双臂任务评测 + Robota-Embed 评估",
-    "summary": "徐灵昀提醒：只看任务成功率 SR 太粗暴，表征设计必须做特征可视化和深度探测。",
-    "notes": "徐灵昀 11-26 分享（群内另附 Robota-Embed评估.md/.pdf）。",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzkyMDMxOTAwMw%3D%3D&mid=2247487618&idx=1&sn=7d545f428a865dcd33303a9b06483970",
-    "channel": "Qwen Embedding Benchmark",
+    "title": "样本效率与闭环蒸馏：High-UTD RL + DEXTRAH 灵巧手 + 2025–2026 闭环 DAgger 数采",
+    "summary": "汇总高样本效率离策略 RL（High-UTD / RLT）、NVIDIA DEXTRAH（State→RGB 蒸馏造数）以及从离线完美 Demo 转向闭环 DAgger 数采的最新方法。",
+    "notes": "【1】High-UTD Off-Policy RL / RLT 样本效率实践\n关联论文：arXiv:2504.16680（https://arxiv.org/pdf/2504.16680）。\n另附 RBA 群 11-23 稀疏 0/1 奖励 Credit Assignment 局部 Critic 思路：https://arxiv.org/pdf/2603.02115\n\n【2】DEXTRAH（NVIDIA）：RGB RL 灵巧手抓取与 Teacher-Student 造数\n徐灵昀 11-21 点评：真机稳扎稳打很多时候仍回到 SERL / 朴素 RL + DAgger。\n项目主页：https://dextrah-rgb.github.io/\n\n【3】2025–2026 闭环数采与 DAgger 新进展（arXiv:2511.14759）\n核心趋势：从离线堆完美 Demo 转向闭环部署纠错与对抗边界采样，直接启发真机数采系统加装 DAgger 回路。",
+    "url": "https://arxiv.org/pdf/2609.31025",
+    "channel": "机器人强化学习与运动控制",
     "sender": "徐灵昀",
     "tags": [
       "徐灵昀推荐",
-      "基础"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-26T11:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n02-supermimic-bptt",
-    "category": "rl",
-    "gap_focus": "MBRL·BPTT",
-    "priority": "P0",
-    "title": "借着 SuperMimic 复习：Model-based，可微世界模型，BPTT",
-    "summary": "把 Model-Based RL、可微动力学世界模型与 Backpropagation Through Time 一次性串通，直接对应组内 PartyMimic/SuperMimic。",
-    "notes": "山樵Q N02（11-01）。建议搭配余涵 DDP/iLQR 数学归位与 B站《SuperMimic 透彻讲解》（https://www.bilibili.com/video/BV1gWxV6sEaZ/）一起精读。",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzY4NzQwNzAyMw%3D%3D&mid=2247484810&idx=1&sn=cfe5dc42c279c685ffdf673c0a988d6d",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
       "RL",
-      "世界模型",
-      "补缺口"
+      "High-UTD",
+      "DAgger",
+      "灵巧手"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://www.bilibili.com/video/BV1gWxV6sEaZ/"
-      ]
+        {
+          "label": "DEXTRAH GitHub",
+          "url": "https://github.com/NVlabs/DEXTRAH"
+        },
+        {
+          "label": "DAgger 数采论文 2511.14759",
+          "url": "https://arxiv.org/abs/2511.14759"
+        },
+        {
+          "label": "High-UTD 参考①",
+          "url": "https://arxiv.org/pdf/2504.16680"
+        },
+        {
+          "label": "High-UTD 参考②",
+          "url": "https://arxiv.org/pdf/2603.02115"
+        }
+      ],
+      "arxiv_id": "2609.31025"
     },
-    "occurred_at": "2026-11-01T10:00:00Z"
+    "occurred_at": "2026-12-01T10:00:00Z"
   },
   {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n28-dreamer-rssm",
-    "category": "rl",
-    "gap_focus": "MBRL·Dreamer",
-    "priority": "P0",
-    "title": "Dreamer 如何在“内部世界”中学习？从 RSSM 到 Transformer",
-    "summary": "系统梳理 Dreamer 系列如何用 RSSM / Transformer 构建潜空间内部世界模型并在想象轨迹中优化策略。",
-    "notes": "山樵Q N28（11-20）。与 SuperMimic/BPTT 对照阅读，完整建立 MBRL 谱系。",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzIyNTQzMjE2NQ%3D%3D&mid=2247483706&idx=1&sn=71ac22765bb94a86c76813e454e35fce",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "RL",
-      "世界模型",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-20T10:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "curated:yuhan-supermimic-ddp-ilqr",
-    "category": "rl",
-    "gap_focus": "MBRL·信任域原理",
-    "priority": "P0",
-    "title": "【群内必读洞见】余涵：SuperMimic 的数学本质是局部模型 + 信任域（DDP / iLQR）",
-    "summary": "既非 PPO 意义 on-policy（无需 IS 修正）也非 SAC off-policy（无需 Q 函数）；要求「策略到达状态 ⊆ 世界模型准确邻域」，适度偏离策略数据反而撑开局部邻域。",
-    "notes": "10-27 机器人强化学习与运动控制群原话提炼：\n- SuperMimic 最接近经典的 DDP / iLQR（局部线性/可微模型 + 信任域）。\n- 策略更新步长不能超出模型有效域，模型重拟合频率不能慢于策略漂移速度。\n\n对照补充：\n1. 孙俊涵（11-13）PartyMimic 训练循环：4096 并行 mjlab 采数 → 每轮更新 WM 5 次 → 想象 32 步解析奖励 BPTT → Critic bootstrap + GAE + 值梯度一致性 + SIL + Muon + 残差动作 + EMA 0.995。\n2. Jagger（10-29）三大短板：OOD 泛化弱于 PPO、依赖 reward 对 state 可微、复杂地形弱于 PPO。",
-    "url": "https://github.com/HybridRobotics/supermimic",
-    "channel": "机器人强化学习与运动控制",
-    "sender": "余涵 / 孙俊涵 / Jagger",
-    "tags": [
-      "RL",
-      "世界模型",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-10-27T14:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "curated:zhuangziwen-bellman-mpc-rl",
+    "source": "manual",
+    "source_key": "learndoc:bfm-zero-wbc-guide",
     "category": "control",
-    "gap_focus": "控制论×RL桥梁",
+    "gap_focus": "WBC与全身运控",
     "priority": "P0",
-    "title": "【运控学习路线】庄子文：用 Bellman Equation 打通 MPC 与 RL，线性→非线性 MPC→RL",
-    "summary": "Sutton RL 第 1 章 Bellman Equation & Value Function 是 RL 与 MPC 共同的数学核心（离线学价值 vs 在线解优化）；建议先跑通线性 MPC → 非线性 MPC → 再上 RL 运控。",
-    "notes": "10-30 机器人强化学习与运动控制群长讲总结。\n配合叶雷 11-21 私聊给你的控制理论关键词清单：遇到真机漂移、跟踪误差与接触不稳定时，重点补 System ID（系统辨识）、状态估计器（State Estimator）、卡尔曼滤波（Kalman Filter）、阻抗/导纳与非夕力控。",
-    "url": "",
-    "channel": "机器人强化学习与运动控制",
-    "sender": "庄子文 / 叶雷",
+    "title": "【互动图解 HTML】BFM-Zero · 从任务向量到全身控制 | 公式与源码学习手册",
+    "summary": "系统拆解 BFM-Zero 如何从任务向量映射到人形全身控制（WBC），含完整公式推导与源码逐段对照。",
+    "notes": "原文件：BFM_Zero_Deep_Learning_CN.html\n已托管至 Drover，点击「打开互动图解 HTML 页面」即可在线阅读。",
+    "url": "/learn-docs/bfm-zero-wbc-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
     "tags": [
+      "互动HTML",
       "运控",
-      "RL",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-10-30T15:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "url:rl-robotics.github.io",
-    "category": "control",
-    "gap_focus": "运控系统知识库",
-    "priority": "P0",
-    "title": "机器人强化学习与运控在线知识库（rl-robotics + Robotics_Notebooks）",
-    "summary": "运控群 & Jagger 强推的系统化导航与笔记，覆盖动力学、传统控制与 RL 运控全栈。",
-    "notes": "11-13 推荐。\n配套站：https://imchong.github.io/Robotics_Notebooks/index.html\n2026 机器人工程师科技树白皮书：https://miao-org.github.io/white-paper/#/zh-CN/",
-    "url": "https://rl-robotics.github.io/",
-    "channel": "机器人强化学习与运动控制",
-    "sender": "Jagger",
-    "tags": [
-      "运控",
-      "RL",
-      "课程/教材",
+      "WBC",
+      "BFM-Zero",
       "补缺口"
     ],
     "meta": {
       "curated": true,
-      "extra_urls": [
-        "https://imchong.github.io/Robotics_Notebooks/index.html",
-        "https://miao-org.github.io/white-paper/#/zh-CN/"
-      ]
+      "local_path": ""
     },
-    "occurred_at": "2026-11-13T11:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "gh:michael-jetson/robotics_tutorial",
-    "category": "control",
-    "gap_focus": "运控入门教材",
-    "priority": "P1",
-    "title": "Robotics_Tutorial（含 LaTeX 系统运控教材）",
-    "summary": "面向新手的体系化运控教材，覆盖运动学、动力学、最优控制与 RL 运控基础。",
-    "notes": "运控群 暮雨倾晨 11-04 分享（群文件另附 vol_rl_motion.pdf）。",
-    "url": "https://github.com/Michael-Jetson/Robotics_Tutorial",
-    "channel": "机器人强化学习与运动控制",
-    "sender": "暮雨倾晨",
-    "tags": [
-      "运控",
-      "课程/教材",
-      "开源"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-04T12:00:00Z"
+    "occurred_at": "2026-09-26T16:50:00Z"
   },
   {
     "source": "wechat",
     "source_key": "gh:lufanm/wbc_from_scratch",
     "category": "control",
-    "gap_focus": "WBC全身控制",
+    "gap_focus": "WBC与全身运控",
     "priority": "P0",
-    "title": "WBC_from_scratch：从零手写 Whole-Body Control",
-    "summary": "Jagger 专门点名发给你：从零实现全身控制（WBC），非常适合补齐轮臂与人形全身控制底层直觉。",
-    "notes": "11-13 推荐，建议结合 Pinocchio / QP 任务优先级（Null-space / Hierarchical QP）通读源码。",
+    "title": "WBC_from_scratch（从零手写全身控制）+ 庄子文运控路线（Bellman 打通 MPC→RL）",
+    "summary": "动手补齐全身控制源码底座，配合庄子文「线性→非线性 MPC→Bellman→RL」路线及叶雷控制论关键词（System ID / 状态估计 / 卡尔曼 / 阻抗力控）。",
+    "notes": "【1】WBC_from_scratch：从零手写 Whole-Body Control\n11-13 推荐，建议结合 Pinocchio / QP 任务优先级（Null-space / Hierarchical QP）通读源码。\n\n【2】庄子文运控学习路线 + 叶雷控制论关键词清单\n10-30 机器人强化学习与运动控制群长讲总结。\n配合叶雷 11-21 私聊给你的控制理论关键词清单：遇到真机漂移、跟踪误差与接触不稳定时，重点补 System ID（系统辨识）、状态估计器（State Estimator）、卡尔曼滤波（Kalman Filter）、阻抗/导纳与非夕力控。",
     "url": "https://github.com/LufanM/WBC_from_scratch",
-    "channel": "RoboParty Lab-吃喝玩乐",
-    "sender": "Jagger",
+    "channel": "机器人强化学习与运动控制",
+    "sender": "庄子文 / 运控群",
     "tags": [
       "运控",
-      "开源",
-      "补缺口"
+      "WBC",
+      "MPC",
+      "控制论",
+      "开源"
     ],
     "meta": {
       "curated": true
@@ -744,134 +463,458 @@
   },
   {
     "source": "wechat",
-    "source_key": "gh:leggedrobotics/pace-sim2real",
+    "source_key": "url:xiaohongshu.com/discovery/item/6adaaa2b000000002c012cf2",
     "category": "control",
-    "gap_focus": "Sim2Real·系统辨识",
+    "gap_focus": "WBC与全身运控",
     "priority": "P0",
-    "title": "PACE Sim2Real（ETH RSL）+ Moonlake 逆物理标定",
-    "summary": "ETH 开源的执行器与物理参数辨识工具箱，配合 Moonlake Inverse Physics Calibration 补齐 Sim2Real Gap 闭环。",
-    "notes": "Moonlake 逆物理标定博客：https://www.moonlakeai.com/blog/how-to-close-the-sim-to-real-gap#inverse-physics-calibration\n避坑指南：https://www.xiaohongshu.com/discovery/item/6b0683e00000000018029bc2",
-    "url": "https://github.com/leggedrobotics/pace-sim2real",
+    "title": "人形运控系统课程与知识库：CMU Humanoid Learning（Guanya Shi）+ rl-robotics + Robotics_Tutorial",
+    "summary": "三大体系化运控学习入口打包：Guanya Shi 2027 春季人形学习新课与访谈、rl-robotics + Robotics_Notebooks 在线知识库、LaTeX 运控入门教材。",
+    "notes": "【1】CMU 27 Spring: Humanoid Learning（Guanya Shi）+ 石冠亚访谈\n徐灵昀 10-23 / 09-21 分享。\n石冠亚访谈：https://www.xiaohongshu.com/discovery/item/6aae24e70000000026031f10\n\n【2】机器人强化学习与运控在线知识库（rl-robotics + Robotics_Notebooks）\n11-13 推荐。\n配套站：https://imchong.github.io/Robotics_Notebooks/index.html\n2026 机器人工程师科技树白皮书：https://miao-org.github.io/white-paper/#/zh-CN/\n\n【3】Robotics_Tutorial（含 LaTeX 系统运控教材）\n运控群 暮雨倾晨 11-04 分享（群文件另附 vol_rl_motion.pdf）。",
+    "url": "https://www.xiaohongshu.com/discovery/item/6adaaa2b000000002c012cf2",
     "channel": "机器人强化学习与运动控制",
-    "sender": "运控群精选",
+    "sender": "徐灵昀",
     "tags": [
+      "徐灵昀推荐",
       "运控",
-      "仿真",
-      "开源",
-      "补缺口"
+      "课程/教材",
+      "人形机器人"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://www.moonlakeai.com/blog/how-to-close-the-sim-to-real-gap#inverse-physics-calibration"
+        {
+          "label": "石冠亚访谈",
+          "url": "https://www.xiaohongshu.com/discovery/item/6aae24e70000000026031f10"
+        },
+        {
+          "label": "rl-robotics 知识库",
+          "url": "https://rl-robotics.github.io/"
+        },
+        {
+          "label": "Robotics_Notebooks",
+          "url": "https://github.com/HybridRobotics/Robotics_Notebooks"
+        },
+        {
+          "label": "Robotics_Tutorial 教材",
+          "url": "https://github.com/Michael-Jetson/Robotics_Tutorial"
+        }
       ]
     },
-    "occurred_at": "2026-11-15T10:00:00Z"
+    "occurred_at": "2026-11-13T11:00:00Z"
   },
   {
     "source": "wechat",
-    "source_key": "url:leggedrobotics.github.io/ACP",
+    "source_key": "gh:oamics/nablamimic",
     "category": "control",
-    "gap_focus": "ACP·Contact接口",
+    "gap_focus": "WBC与全身运控",
     "priority": "P0",
-    "title": "ACP 与 Contact/Force 接口（跨 4 群 11 次讨论，System 0 下一步核心）",
-    "summary": "平地跟踪已成熟 → 静态交互靠显式 Contact Planner（ACP）→ 动态物体交互探索隐空间 latent + 解耦 surface 与 skeleton，运控与 JEPA 正在合流。",
-    "notes": "关联仓库与论文：\n- InstinctLab ACP-SuperMimic：https://github.com/project-instinct/InstinctLab/tree/integrate/ACP-SuperMimic\n- InstinctMJ/acp：https://github.com/project-instinct/InstinctMJ/tree/acp\n- 赵昊推荐 arXiv:2610.18835v1：https://arxiv.org/pdf/2610.18835v1\n- DiffContact：https://diffcontact.github.io/\n- ForceCtrl：https://forcectrl.github.io",
-    "url": "https://leggedrobotics.github.io/ACP/",
+    "title": "∇Mimic & SuperMimic 极速运控家族（含 SOLE 复杂地形感知 / SuperGPC / xMimic）",
+    "summary": "可微仿真与极速人形模仿路线全景：NablaMimic / SuperGPC / xMimic，补充 SOLE 将 SuperMimic 扩展到复杂地形感知运控的思路。",
+    "notes": "山樵Q N07（11-05）+ 运控群汇总。\n关联开源：\n- SuperGPC：https://github.com/DollhouseRobotics/super-gpc\n- xMimic：https://github.com/nico-bohlinger/xmimic\n- MorphMimic：https://lzyang2000.github.io/morphmimic/\n- Dex-Supermimic：https://github.com/CumulusAlpha/Dex-Supermimic\n\n【补充】SOLE（2026-12-04 黄一分享）：\n针对 Jagger 指出的「SuperMimic 复杂地形弱于 PPO」短板，SOLE 探索如何将 SuperMimic 框架扩展到复杂地形下的感知运动控制。",
+    "url": "https://github.com/OamIcs/NablaMimic",
+    "channel": "机器人强化学习与运动控制",
+    "sender": "运控群 / 黄一",
+    "tags": [
+      "运控",
+      "可微仿真",
+      "SuperMimic",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "SuperGPC GitHub",
+          "url": "https://github.com/DollhouseRobotics/super-gpc"
+        },
+        {
+          "label": "xMimic GitHub",
+          "url": "https://github.com/nico-bohlinger/xmimic"
+        }
+      ]
+    },
+    "occurred_at": "2026-12-04T12:24:56Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "arxiv:2610.35862",
+    "category": "control",
+    "gap_focus": "WBC与全身运控",
+    "priority": "P0",
+    "title": "Learning Force-Reactive Humanoid Loco-Manipulation",
+    "summary": "Guanya Shi 组高层/底层策略协同训练代表作，实现力响应的人形全身移动操作。",
+    "notes": "徐灵昀 11-02 分享，直接对接人形力控与高层/底层协同接口设计。",
+    "url": "https://arxiv.org/abs/2610.35862",
     "channel": "Humanoid Party OS",
-    "sender": "Jagger / 赵昊",
+    "sender": "徐灵昀",
     "tags": [
+      "徐灵昀推荐",
       "运控",
-      "世界模型",
-      "开源"
+      "人形力控",
+      "WBC",
+      "论文"
     ],
     "meta": {
       "curated": true,
-      "extra_urls": [
-        "https://github.com/project-instinct/InstinctLab/tree/integrate/ACP-SuperMimic",
-        "https://github.com/project-instinct/InstinctMJ/tree/acp",
-        "https://arxiv.org/pdf/2610.18835v1"
-      ]
+      "arxiv_id": "2610.35862"
     },
-    "occurred_at": "2026-11-18T10:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "gh:stanfordasl/frax",
-    "category": "control",
-    "gap_focus": "重定向·高速IK",
-    "priority": "P1",
-    "title": "StanfordASL/frax：纯 CPU 微秒级运动重定向与防穿模 IK",
-    "summary": "防滑脚、防穿模、防自碰撞的高速重定向与 IK 求解器，适合人形遥操与离线动作清洗。",
-    "notes": "同期相关：CARD 接触锚定重定向、ETH 重定向提速 19x。",
-    "url": "https://github.com/StanfordASL/frax",
-    "channel": "机器人强化学习与运动控制",
-    "sender": "运控群精选",
-    "tags": [
-      "运控",
-      "开源"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-19T10:00:00Z"
+    "occurred_at": "2026-11-02T10:00:00Z"
   },
   {
     "source": "wechat",
     "source_key": "url:de-fm.github.io",
     "category": "control",
-    "gap_focus": "感知运控·地形",
+    "gap_focus": "WBC与全身运控",
     "priority": "P1",
-    "title": "DeFM（ETH 6000 万深度图感知基模）+ AME2 Neural Mapping",
-    "summary": "面向腿足与人形感知运控的通用深度特征基模与 LiDAR 神经建图方案。",
-    "notes": "AME2 极简复现：https://github.com/leggedrobotics/ame2_minimal\nlegged_perceptive：https://github.com/qiayuanl/legged_perceptive",
+    "title": "感知运控与高速重定向：DeFM / AME2 地形感知 + StanfordASL/frax 微秒级 IK",
+    "summary": "面向腿足/人形地形感知的 6000 万深度图基模（ETH DeFM）与神经建图（AME2），配合纯 CPU 微秒级防穿模运动重定向求解器 frax。",
+    "notes": "【1】DeFM（ETH 6000 万深度图感知基模）+ AME2 Neural Mapping\nAME2 极简复现：https://github.com/leggedrobotics/ame2_minimal\nlegged_perceptive：https://github.com/qiayuanl/legged_perceptive\n\n【2】StanfordASL/frax：纯 CPU 微秒级运动重定向与防穿模 IK\n同期相关：CARD 接触锚定重定向、ETH 重定向提速 19x。",
     "url": "https://de-fm.github.io/",
     "channel": "机器人强化学习与运动控制",
-    "sender": "运控群精选",
+    "sender": "运控群",
     "tags": [
       "运控",
+      "地形感知",
+      "重定向IK",
       "开源"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://github.com/leggedrobotics/ame2_minimal",
-        "https://github.com/qiayuanl/legged_perceptive"
+        {
+          "label": "StanfordASL/frax GitHub",
+          "url": "https://github.com/StanfordASL/frax"
+        },
+        {
+          "label": "AME2 Minimal",
+          "url": "https://github.com/leggedrobotics/ame2_minimal"
+        },
+        {
+          "label": "legged_perceptive",
+          "url": "https://github.com/qiayuanl/legged_perceptive"
+        }
       ]
     },
-    "occurred_at": "2026-11-17T10:00:00Z"
+    "occurred_at": "2026-11-19T10:00:00Z"
   },
   {
     "source": "wechat",
-    "source_key": "arxiv:2611.18359",
-    "category": "emerging",
-    "gap_focus": "Agentic·顶层全景",
+    "source_key": "url:leggedrobotics.github.io/ACP",
+    "category": "control",
+    "gap_focus": "灵巧手与力控接口",
     "priority": "P0",
-    "title": "Envisioning Agentic Robotics（84 页 Roadmap，叶雷标必读）",
-    "summary": "系统界定具身智能 System 0 / System 1 / System 2 分层坐标系与 System 2 的 8 项核心能力。",
-    "notes": "叶雷标注必读，适合用来校准整个团队对 S2→S0 架构边界的共识。\n项目主页：https://grid-robotics-official.github.io/agentic-robotics-roadmap/",
-    "url": "https://arxiv.org/abs/2611.18359",
-    "channel": "BFM 1/2群",
-    "sender": "叶雷",
+    "title": "ACP Contact/Force 接口 + 力控物理量翻译（冻结模型 3.3% → 90%）",
+    "summary": "跨 4 群 11 次高频讨论的 System 0 核心接口方向：不把高频原始力矩直接塞给大模型，而是翻译为语义/物理事件与 Contact 接口。",
+    "notes": "【1】ACP 与 Contact/Force 接口（ETH Legged Robotics）\n关联仓库与论文：\n- InstinctLab ACP-SuperMimic：https://github.com/project-instinct/InstinctLab/tree/integrate/ACP-SuperMimic\n- InstinctMJ/acp：https://github.com/project-instinct/InstinctMJ/tree/acp\n- 赵昊推荐 arXiv:2610.18835v1：https://arxiv.org/pdf/2610.18835v1\n- DiffContact：https://diffcontact.github.io/\n- ForceCtrl：https://forcectrl.github.io\n\n【2】不把力直接塞给大模型，而是翻译成物理量（冻结模型 3.3% → 90%）\n与苹果 HALO 触觉价值分析（山樵Q N26）互相印证。",
+    "url": "https://leggedrobotics.github.io/ACP/",
+    "channel": "RoboParty Lab-吃喝玩乐 / 运控群",
+    "sender": "徐灵昀 / 群内高频",
     "tags": [
-      "Agent",
-      "论文",
+      "徐灵昀推荐",
+      "力控",
+      "ACP",
+      "System0",
+      "接触接口"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "力控物理量翻译长文",
+          "url": "https://mp.weixin.qq.com/s?__biz=MzYzNzk3MDg3OA%3D%3D&mid=2247485061&idx=1&sn=e6e5d3689cf4bf4ce224d735fbfc92d8"
+        },
+        {
+          "label": "InstinctLab ACP-SuperMimic",
+          "url": "https://github.com/project-instinct/InstinctLab/tree/integrate/ACP-SuperMimic"
+        },
+        {
+          "label": "InstinctMJ ACP",
+          "url": "https://github.com/project-instinct/InstinctMJ/tree/acp"
+        },
+        {
+          "label": "ACP 论文 PDF",
+          "url": "https://arxiv.org/pdf/2610.18835v1"
+        }
+      ]
+    },
+    "occurred_at": "2026-11-23T14:00:00Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "curated:dex-s0-dexify-locoman-202612",
+    "category": "control",
+    "gap_focus": "灵巧手与力控接口",
+    "priority": "P0",
+    "title": "System 0 瓜分 System 1：灵巧手接触表征三连（Dex-S0 / Dexify / DexMimicAnything）+ LoCoMan",
+    "summary": "大模型只给粗指令与手腕轨迹，可学习 System 0 负责精细手指与接触几何（Dex-S0 喷漆/插吐司 3%→63%）；配套全身移动操作基准 LoCoMan。",
+    "notes": "【1】System 0 正在从下方瓜分 System 1（2026-12-03 翁颢洋分享）\n- Amazon Dex-S0：大模型只输出「做什么 + 手腕大致走向」，System 0 小模型修成精细手指动作；每技能仅需 ~50 条真机数据 + 单卡 L40S，喷漆/插吐司成功率从 3% → 63%。\n- 结合 20 次试错反思实验：接上 Dex-S0 四个任务全学会，GPT-6 Astra 裸跑一次未成。\n\n【2】灵巧手接触几何与接触力表征（翁颢洋 / 叶雷 / 徐博添讨论）\n- Dexify、Dex-S0、DexMimicAnything：理想接触表征应不依赖物体坐标系定义、可表达接触几何、易从状态计算且可微。\n\n【3】LoCoMan（arXiv:2612.01678，2026-12-01 上线）\n面向人形全身移动操作（Whole-Body Loco-Manipulation）的大规模数据集与基准，适合与 HomeParty 分层基准对照。",
+    "url": "https://dexs0.com/",
+    "channel": "RoboParty Lab-吃喝玩乐",
+    "sender": "翁颢洋",
+    "tags": [
+      "灵巧手",
+      "System0",
+      "接触几何",
+      "LocoMan",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "Dexify 主页",
+          "url": "https://sanbens.github.io/dexify"
+        },
+        {
+          "label": "DexMimicAnything",
+          "url": "https://dexmimicanything.github.io"
+        },
+        {
+          "label": "LoCoMan 论文",
+          "url": "https://arxiv.org/html/2612.01678"
+        }
+      ],
+      "arxiv_id": "2612.01678"
+    },
+    "occurred_at": "2026-12-03T06:07:04Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "learndoc:isaac-sim-assets-real2sim-guide",
+    "category": "control",
+    "gap_focus": "仿真物理与Real2Sim",
+    "priority": "P0",
+    "title": "【互动图解 HTML】Isaac Sim 3D 仿真资产、物理层与 Real2Sim 三路线全解",
+    "summary": "一次打通视觉层（CAD/PBR Mesh、3DGS、NuRec）与物理层（Collider、Static Collider、RigidBody、Articulation）的解耦关系，理清 CAD→Mesh→PBR、材质/纹理、USD vs .blend 封装分工，并附彭云客厅四路 476 帧消融数据、12× 抖动热力图与互动选型器。",
+    "notes": "本地原文件：D:\\embodied\\docs\\IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 为什么概念这么多？一张图打通“视觉层 × 物理层”解耦\n1. 视觉层三派对比：CAD/PBR Mesh vs 3DGS vs NuRec\n2. 物理层与碰撞壳（Collider）：Visual/Collision 分离与 Static Collider → RigidBody → Articulation\n3. 概念串联：CAD → Mesh → PBR 与纹理（Texture）/材质（Material）关系\n4. 封装生态：USD（运行时总装）vs .blend（设计源文件）及跨软件材质坑\n5. 彭云客厅 476 帧实测消融：Route 0 / 1 / 2 / 3 定量表 + 四路对比图 + 12× 抖动热力图\n6. 互动选型决策器 & Isaac PathTracing / Pass-2 阴影避坑清单",
+    "url": "/learn-docs/isaac-sim-assets-real2sim-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": [
+      "互动HTML",
+      "仿真",
+      "IsaacSim",
+      "Real2Sim",
       "补缺口"
     ],
     "meta": {
       "curated": true,
-      "arxiv_id": "2611.18359",
+      "local_path": "D:/embodied/docs/IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html"
+    },
+    "occurred_at": "2026-12-04T10:30:00Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "gh:leggedrobotics/pace-sim2real",
+    "category": "control",
+    "gap_focus": "仿真物理与Real2Sim",
+    "priority": "P0",
+    "title": "Sim2Real 核心突破：PACE 逆物理标定（ETH RSL）+ Toru Lin 仿真到真机差距深度分析",
+    "summary": "从执行器/动力学逆物理系统辨识（PACE / Moonlake），到 Toru Lin 系统剖析「为何足式 Sim2Real 已打通而操作仍卡壳」及 AI Agent 自动调参前景。",
+    "notes": "【1】PACE Sim2Real（ETH RSL）+ Moonlake 逆物理标定\nMoonlake 逆物理标定博客：https://www.moonlakeai.com/blog/how-to-close-the-sim-to-real-gap#inverse-physics-calibration\n避坑指南：https://www.xiaohongshu.com/discovery/item/6b0683e00000000018029bc2\n\n【2】Toru Lin《So How Big Is the Sim-to-Real Gap?》（2026-11-29 博客）\n深入对比足式运动 vs 机器人操作的 Sim2Real 鸿沟根源（接触丰富度、视觉/摩擦/形变耦合），并指出行业重燃仿真热潮的一大驱动力是用 AI Agent 自动化迭代迁移调试，以缓解真机数据瓶颈。",
+    "url": "https://github.com/leggedrobotics/pace-sim2real",
+    "channel": "机器人强化学习与运动控制",
+    "sender": "运控群 / Toru Lin",
+    "tags": [
+      "Sim2Real",
+      "系统辨识",
+      "仿真",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
       "extra_urls": [
-        "https://grid-robotics-official.github.io/agentic-robotics-roadmap/"
+        {
+          "label": "Toru Lin 博客原文",
+          "url": "https://toruowo.github.io/blog/posts/2026-11-29-sim-to-real-gap.html"
+        },
+        {
+          "label": "Toru Lin X 原帖",
+          "url": "https://x.com/ToruO_O/status/2127299215433015768"
+        },
+        {
+          "label": "Moonlake 逆物理标定",
+          "url": "https://www.moonlakeai.com/blog/how-to-close-the-sim-to-real-gap#inverse-physics-calibration"
+        }
       ]
     },
-    "occurred_at": "2026-11-22T09:00:00Z"
+    "occurred_at": "2026-12-01T14:02:12Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "gh:robfiras/loco-mujoco",
+    "category": "control",
+    "gap_focus": "仿真物理与Real2Sim",
+    "priority": "P1",
+    "title": "仿真基准与可交互 3D 资产前沿：LocoMuJoCo + EmbodiVerse / NeoWorld-10K / Deformable 3DGS / UniVTAC",
+    "summary": "一站式追踪高质量仿真底座：LocoMuJoCo/Zen 人形基准、EmbodiVerse 高质感资产链、NeoWorld-10K 关节物体库、MPM+3DGS 实时形变与 UniVTAC 触觉仿真。",
+    "notes": "【1】LocoMuJoCo + Zen（徐灵昀建议提 PR 接入 RP1 跑 INTACT）\n徐灵昀 11-25 拆解 changelog。\n配套论文 arXiv:2611.26293：https://arxiv.org/abs/2611.26293\n\n【2】EmbodiVerse（arXiv:2612.04362）\n高质感资产核心秘诀不是 AI 一键生 3D，而是高质量实扫/官方库 + 参数化工程建模 + Newton 多物理引擎 + Isaac Sim RTX 光追。\n\n【3】可交互资产与形变/触觉前沿（12 月初群内精选）\n- NeoWorld-10K（山樵Q 收藏）：10,000 个带可动关节的开源可操作 3D 物体库。\n- Deformable Gaussians（孙俊涵分享）：Newton 定制 MPM（21 万粒子）驱动 68 万 3D 高斯，RTX 5090 4K 60fps 实时形变。\n- VideoCoS：用可运行 Blender 代码统一视频理解与生成状态；TensorOrbit：单图+夹爪轨迹预测交互形变。\n- UniVTAC（CoRL 2026）：触觉机械臂仿真平台与 8 项统一任务基准。",
+    "url": "https://github.com/robfiras/loco-mujoco",
+    "channel": "RoboParty Lab-吃喝玩乐 / 山樵Q",
+    "sender": "徐灵昀 / 孙俊涵",
+    "tags": [
+      "徐灵昀推荐",
+      "山樵Q",
+      "仿真",
+      "3DGS",
+      "Real2Sim"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "Zen 论文",
+          "url": "https://arxiv.org/abs/2611.26293"
+        },
+        {
+          "label": "EmbodiVerse 论文",
+          "url": "https://arxiv.org/abs/2612.04362"
+        },
+        {
+          "label": "EmbodiVerse 榜单",
+          "url": "https://embodiverse.github.io/leaderboard-100.html"
+        },
+        {
+          "label": "Deformable 3DGS",
+          "url": "https://x.com/tokufxug/status/2128667849308983457"
+        },
+        {
+          "label": "VideoCoS",
+          "url": "https://x.com/shoubin621/status/2127484313931227507"
+        },
+        {
+          "label": "TensorOrbit",
+          "url": "https://x.com/TensorWorldAI/status/2127225895069098411"
+        }
+      ]
+    },
+    "occurred_at": "2026-12-04T10:00:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "learndoc:robot-shell-id-md-guide",
+    "category": "control",
+    "gap_focus": "硬件制造与外壳工程",
+    "priority": "P0",
+    "title": "【互动图解 HTML】工业机器人外壳（ID 外观 + MD 拆件 + DFM 工艺）全流程与审图指南",
+    "summary": "基于 RPW-H5（YITA-LB-000）实战一次打通机器人外壳软件栈（Rhino A 面 / SolidWorks B 面 / Blender / KeyShot）、6 步从骨架 STEP 到装机流程，内置小批量制造工艺选型器（1–5 / 10–100 / 500+ 台成本账）与 PM 10 条审图防坑自检清单。",
+    "notes": "本地原文件：D:\\embodied\\docs\\工业机器人外壳_ID曲面与MD结构拆件设计指南_20261204.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 为什么要分 ID（A 面）与 MD（B 面）？结构与外观分离铁律\n1. 行业软件栈全对比：AI/PS、Rhino+GH、SolidWorks/Creo、Blender、KeyShot\n2. 工业机器人外壳 6 步标准落地流程（冻结黑盒包络 → ID 概念 → A 面动态校核 → MD 拆件 → DFM 打样 → 72h 烤机复盘）\n3. 实战锚点：YITA-LB-000（RPW-H5）真实骨架 6 条硬红线（≤640mm 宽、45° 防夹、≤1kg/臂限重、背部背包风道、锂电 ESD/IP54）\n4. 互动选型器：1–5 台 SLA/SLS vs 10–100 台硅胶复模/吸塑/钣金 vs 500+ 注塑钢模\n5. 互动清单：PM / 负责人外壳审图 10 条防坑红线（可勾选打分）\n6. 2–4 周最小可行学习路线（必学审图控外包 vs 选学亲手建模）",
+    "url": "/learn-docs/robot-shell-id-md-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": [
+      "互动HTML",
+      "硬件制造",
+      "外壳ID/MD",
+      "DFM",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/工业机器人外壳_ID曲面与MD结构拆件设计指南_20261204.html"
+    },
+    "occurred_at": "2026-12-04T13:50:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "url:pub.cba.mit.edu/863.26/site",
+    "category": "control",
+    "gap_focus": "硬件制造与外壳工程",
+    "priority": "P0",
+    "title": "MIT 制造双课：MAS.863《制造万物》+ MITx 2.008《制造工艺基础》",
+    "summary": "从原型快速制作（CAD/CAM、CNC、PCB、3D 打印、执行器）到量产工艺基础（注塑、铸造、机加工、公差与成本模型）的 MIT 全栈制造体系。",
+    "notes": "【1】MIT MAS.863 How To Make (Almost) Anything（Neil Gershenfeld）\n补齐硬件与机电原型通识缺口，辅助本体/灵巧手/治具研发与跨硬件评审。\n推荐按周挑读：CAD/CAM、PCB 设计与嵌入式编程、输入/输出传感器与执行器、CNC 与模具铸造、Machine Design。\n历届归档与学生项目库：https://fab.cba.mit.edu/\n\n【2】MITx 2.008 Fundamentals of Manufacturing Processes《制造工艺基础》（山樵Q 收藏，B站完整课程视频）\n系统讲解注塑成型、热成型、金属切削、铸造、质量控制与制造成本模型，正好衔接 MAS.863 原型打样与 RPW 小批量外壳/结构件量产。",
+    "url": "https://pub.cba.mit.edu/863.26/site/",
+    "channel": "公开课 / 山樵Q",
+    "sender": "用户指定",
+    "tags": [
+      "山樵Q",
+      "课程/教材",
+      "硬件制造",
+      "MIT"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "MIT Fab Academy",
+          "url": "https://fab.cba.mit.edu/"
+        }
+      ]
+    },
+    "occurred_at": "2026-12-03T12:00:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "url:protolabs.com/resources/design-tips",
+    "category": "control",
+    "gap_focus": "硬件制造与外壳工程",
+    "priority": "P1",
+    "title": "硬件工程实操工具包：DFM 指南（Protolabs/Xometry）+ SolidWorks 审图 + Blender 渲染 + MIT 开源关节电机",
+    "summary": "外壳打样与底盘硬件落地四件套：工业 DFM 红线、STEP 装配体剖面审图、GLB/STL 外壳概念渲染，以及国内首个全开源 MIT 六件套关节电机方案。",
+    "notes": "【1】Protolabs & Xometry 工业外壳 DFM 手册\n配合 RPW-H5（YITA-LB-000）第一版小批量外壳打样必读：\n1. 第 1 优先读 3D Printing（SLA/SLS 最小壁厚与防变形）与 Urethane Casting（10–100 台硅胶复模工艺）\n2. 第 2 优先读 Sheet Metal（内部承重支架/转接钣金）与 Injection Molding（壁厚均匀、脱模斜度、防缩水筋位）\n3. 补充工业产线准入 4 红线：IP54、ESD 防静电、UL94 V-0 阻燃、新能源车间禁裸露铜/锌/镍。\n\nXometry 配套工程手册：https://www.xometry.com/resources/design-guides/\n\n【2】SolidWorks 装配体审图与拆件基础（对接 YITA 骨架）\nYITA 合作方原文件即为 SolidWorks 2025（如 YITA-LB-000.STEP）。\n推荐按以下顺序实操（1 周内掌握即可高效审图）：\n1. 必学（审图）：打开 STEP → 隐藏/透明外罩 → X/Y/Z 剖面视图 → 测量两面最小间隙 → 干涉检查（Interference Detection）\n2. 选学（改小件/打样）：草图 → 拉伸/放样 → 抽壳（Shell 2.5–3.5mm）→ 装配配合 → 导出 STL 给 3D 打印机试装。\n如暂不装 SolidWorks，可用免费 eDrawings Viewer 或 FreeCAD 直接看 STEP 并测量。\n\n【3】Blender 外壳体量建模与 Cycles CMF 渲染\n适用定位：不想硬啃 Rhino/Alias 专业曲面，但希望自己能快速围绕真实机器人骨架（如 yita_lb_000_full.glb）搭出外观体量、出高清 CMF 评审图并直接送进仿真场景验证。\n重点挑学：网格多边形建模基础、Modifier（Mirror/Subdivision/Bevel/Solidify）、Principled BSDF 工业材质与 Cycles 棚拍布光。\n\n【4】国内首个开源关节机器人电机方案（MIT 六件套全开源，山樵Q N29）\n包含 ZOH 自整定与四步自动标定，完整打通底层执行器硬件、驱动与控制环路。\n山樵Q N29（11-22）。可与 MIT MAS.863《制造万物》及 YHorizon-JM（300g 行星 QDD）搭配参考。",
+    "url": "https://www.protolabs.com/resources/design-tips/",
+    "channel": "工程手册 / 山樵Q",
+    "sender": "用户指定",
+    "tags": [
+      "山樵Q",
+      "硬件制造",
+      "DFM",
+      "SolidWorks",
+      "电机"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "Xometry DFM 手册",
+          "url": "https://www.xometry.com/resources/design-guides/"
+        },
+        {
+          "label": "SolidWorks 培训",
+          "url": "https://my.solidworks.com/training"
+        },
+        {
+          "label": "Blender 官方教程",
+          "url": "https://www.blender.org/support/tutorials/"
+        },
+        {
+          "label": "MIT 六件套开源电机",
+          "url": "https://mp.weixin.qq.com/s?__biz=Mzg5MDE3OTQ2NA%3D%3D&mid=2247487546&idx=1&sn=34de2a3b6f96be88335fe7e532d8f8bb"
+        }
+      ]
+    },
+    "occurred_at": "2026-12-04T13:49:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "learndoc:world-models-factor-graph",
+    "category": "emerging",
+    "gap_focus": "世界模型与JEPA/WAM",
+    "priority": "P0",
+    "title": "【互动图解 HTML】主流世界模型的因子图统一解析",
+    "summary": "从因子图视角横向拆解主流世界模型流派的结构差异，并提炼对当前具身路线的 3 条直接启示与结构盲区。",
+    "notes": "原文件：world_models_factor_graph_report.html\n已托管至 Drover，点击「打开互动图解 HTML 页面」即可在线阅读。",
+    "url": "/learn-docs/world-models-factor-graph.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": [
+      "互动HTML",
+      "世界模型",
+      "因子图",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": ""
+    },
+    "occurred_at": "2026-11-25T22:00:00Z"
   },
   {
     "source": "wechat",
     "source_key": "url:daybraeklaxry.github.io/criticjepa",
     "category": "emerging",
-    "gap_focus": "JEPA·潜空间规划",
+    "gap_focus": "世界模型与JEPA/WAM",
     "priority": "P0",
     "title": "CriticJEPA：冻结世界模型只当裁判挑方案（成功率 52.4% → 76.9%，省 13–79× 算力）",
     "summary": "揭示 H-JEPA 规划瓶颈：对着世界模型做梯度优化容易钻预测误差空子；改让冻结世界模型做 Critic 打分选方案效果暴涨。",
@@ -881,159 +924,19 @@
     "sender": "JEPA群精选",
     "tags": [
       "世界模型",
-      "论文"
+      "JEPA",
+      "潜空间规划"
     ],
     "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://daybraeklaxry.github.io/criticjepa/assets/CriticJEPA.pdf"
-      ]
+      "curated": true
     },
     "occurred_at": "2026-11-24T12:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "curated:gawm-s-latent-wm",
-    "category": "emerging",
-    "gap_focus": "JEPA·低延迟真机WM",
-    "priority": "P1",
-    "title": "GAWM-S：不重建像素，潜空间预测 + State Alignment Loss（真机 9.3ms）",
-    "summary": "38M–77M 轻量参数实现 9.3ms 真机推理，LIBERO / RoboTwin 双超 93%，验证非像素重建潜空间世界模型路线。",
-    "notes": "对比像素生成式 WAM，重点看 State Alignment Loss 如何防止表征坍塌。",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzY4MTMyNzk5MA%3D%3D&mid=2247484453&idx=1&sn=1991619ab8ca874fed4b5eeb1294d36b",
-    "channel": "JEPA&WM 1群",
-    "sender": "JEPA群精选",
-    "tags": [
-      "世界模型"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-23T10:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "arxiv:2610.28259",
-    "category": "emerging",
-    "gap_focus": "评测打假·能力边界",
-    "priority": "P0",
-    "title": "GPT-GEAR / Libero GeoMotion + GT-RAIL：看清大模型具身真实边界",
-    "summary": "实测 GPT-6 Astra 在二阶动作、高旋转、真机抓芒果长短轴对齐上成功率崩至 11%；配合 RoboDojo 评测漏洞复盘防止被宣传误导。",
-    "notes": "GitHub：https://github.com/6UOOON9/GPT-GEAR\nGT-RAIL 长程家务失败案例：https://www.gt-rail.com/blog/astra-beyond-tabletop/\n具身下半场部署思路评测：https://mp.weixin.qq.com/s?__biz=MzY0MDkzOTYxMg%3D%3D&mid=2247492805&idx=1&sn=3b03c9e1588df12ed1cd223e9e092d49",
-    "url": "https://arxiv.org/abs/2610.28259",
-    "channel": "GPT 6 Astra降临具身 交流群",
-    "sender": "前沿群精选",
-    "tags": [
-      "Agent",
-      "论文"
-    ],
-    "meta": {
-      "curated": true,
-      "arxiv_id": "2610.28259",
-      "extra_urls": [
-        "https://github.com/6UOOON9/GPT-GEAR",
-        "https://www.gt-rail.com/blog/astra-beyond-tabletop/"
-      ]
-    },
-    "occurred_at": "2026-11-25T09:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "gh:oamics/nablamimic",
-    "category": "control",
-    "gap_focus": "可微仿真·极速运控",
-    "priority": "P0",
-    "title": "∇Mimic（NablaMimic）& SuperMimic 极速家族（SuperGPC / xMimic）",
-    "summary": "两条极速运控训练分化路线：摆脱世界模型直传物理仿真梯度（20 分钟训全身运控）vs 压缩可微世界模型（SuperGPC 单卡 5090 降本 26× / xMimic 85×）。",
-    "notes": "山樵Q N07（11-05）+ 运控群汇总。\n关联开源：\n- SuperGPC：https://github.com/DollhouseRobotics/super-gpc\n- xMimic：https://github.com/nico-bohlinger/xmimic\n- MorphMimic：https://lzyang2000.github.io/morphmimic/\n- Dex-Supermimic：https://github.com/CumulusAlpha/Dex-Supermimic",
-    "url": "https://github.com/OamIcs/NablaMimic",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "运控",
-      "仿真",
-      "开源"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://github.com/DollhouseRobotics/super-gpc",
-        "https://github.com/nico-bohlinger/xmimic"
-      ]
-    },
-    "occurred_at": "2026-11-05T11:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "url:zhuanlan.zhihu.com/p/1930426075978106540",
-    "category": "foundation",
-    "gap_focus": "数学与优化理论",
-    "priority": "P1",
-    "title": "《无梯度优化》（Derivative-Free Optimization）专著出版",
-    "summary": "补齐零阶优化与采样规划（CEM、MPPI、CMA-ES）相对一阶梯度优化的理论分水岭。",
-    "notes": "山樵Q N15（11-09）。对理解采样型 MPC / 零阶强化学习算法极有帮助。",
-    "url": "https://zhuanlan.zhihu.com/p/1930426075978106540",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "基础",
-      "课程/教材"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-09T10:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "url:zhihu.com/question/2015477375933096972/answer/2104953678079735429",
-    "category": "foundation",
-    "gap_focus": "大模型数学理论",
-    "priority": "P1",
-    "title": "大模型的理论基础中，有哪些令人惊叹的数学工具或关键研究？",
-    "summary": "系统盘点缩放律、神经正切核、特征学习、优化几何等大模型底层数学工具。",
-    "notes": "山樵Q N22（11-15），同时转发至 paper加油干群。",
-    "url": "https://www.zhihu.com/question/2015477375933096972/answer/2104953678079735429",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "基础"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-15T12:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n04-posttrain-pipeline",
-    "category": "foundation",
-    "gap_focus": "大模型后训练基本功",
-    "priority": "P1",
-    "title": "后训练详细 Pipeline 公开 + 三万字 LLM 训练方法",
-    "summary": "补齐 SFT / RLHF / RLVR / 奖励建模与数据配比等现代后训练工程全流程。",
-    "notes": "山樵Q N04（11-04）。\n关联旧档《三万字学习 LLM 训练方法》：https://mp.weixin.qq.com/s?__biz=Mzg5Mzg3ODEwNA%3D%3D&mid=2247509326&idx=1&sn=db87cec5b03cc2c3581c96e59bd38cdc",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzIzMjc5OTcyOQ%3D%3D&mid=2247484818&idx=1&sn=a9e687a21b4963105210afebdb6b92ba",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "基础",
-      "RL"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-04T10:00:00Z"
   },
   {
     "source": "shanqiao",
     "source_key": "curated:sq-n13-realtimewam",
     "category": "emerging",
-    "gap_focus": "WAM·实时推理",
+    "gap_focus": "世界模型与JEPA/WAM",
     "priority": "P0",
     "title": "RealtimeWAM：近乎无损 25× 加速，单步实时世界动作模型推理",
     "summary": "解决视频/世界动作模型推理慢的关键突破，单步实时推理直接对齐真机闭环频率。",
@@ -1043,358 +946,339 @@
     "sender": "山樵Q",
     "tags": [
       "山樵Q",
-      "世界模型"
+      "世界模型",
+      "WAM",
+      "实时推理"
     ],
     "meta": {
       "curated": true,
       "extra_urls": [
-        "https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf",
-        "https://arxiv.org/abs/2611.30120"
+        {
+          "label": "GR00T-2 白皮书",
+          "url": "https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf"
+        },
+        {
+          "label": "arXiv:2611.30120",
+          "url": "https://arxiv.org/abs/2611.30120"
+        }
       ]
     },
     "occurred_at": "2026-11-09T11:00:00Z"
   },
   {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n11-roboatoms",
-    "category": "emerging",
-    "gap_focus": "具身数据·原子动作",
-    "priority": "P1",
-    "title": "RoboAtom 开源：145 万条统一原子动作标注轨迹，成本降至 1/700",
-    "summary": "大规模统一原子动作数据集与低成本标注管线，对跨本体技能复用与 S1 数据飞轮有参考价值。",
-    "notes": "山樵Q N11（11-09）。",
-    "url": "https://mp.weixin.qq.com/s?__biz=Mzg5MDkwOTA0Mw%3D%3D&mid=2247489466&idx=1&sn=de65dcdde0feddb35f14ad2ba001ae8e",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "开源"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-09T09:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n16-copatin",
-    "category": "emerging",
-    "gap_focus": "Agentic·CaP后训练",
-    "priority": "P1",
-    "title": "CoPatin（CaPtain）：Code-as-Policy Robot Agents 后训练 Pipeline",
-    "summary": "如何对生成机器人控制代码的 Agent 做系统化后训练，提升真机执行鲁棒性。",
-    "notes": "山樵Q N16（11-09）。",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzAwMTY3NjA1OA%3D%3D&mid=2247491314&idx=1&sn=ec5e1b2ad7b3642a547f3e992a24f234",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "Agent"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-09T14:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "url:xiaohongshu.com/discovery/item/6af6bcfc000000002b03aec2",
-    "category": "emerging",
-    "gap_focus": "动作连续化·ODE",
-    "priority": "P0",
-    "title": "ODEAction：From Predicting Chunks to Evolving Actions",
-    "summary": "从离散 Action Chunk 预测转向连续 ODE 演化动作，与 Smooth Action Chunking via MP / 频域 MP 消融直接呼应。",
-    "notes": "山樵Q N19（11-14）。同期可对照 B站 ODE Policy（https://b23.tv/w79sajQ）及 ICLR 2026 Oral《潜空间傅里叶变换》（https://b23.tv/lMW6vze）。",
-    "url": "https://www.xiaohongshu.com/discovery/item/6af6bcfc000000002b03aec2",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "扩散/流匹配",
-      "动作平滑"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://b23.tv/w79sajQ",
-        "https://b23.tv/lMW6vze"
-      ]
-    },
-    "occurred_at": "2026-11-14T10:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "url:zhuanlan.zhihu.com/p/2105579798772953300",
-    "category": "emerging",
-    "gap_focus": "RSI·自进化预训练",
-    "priority": "P1",
-    "title": "SII & Xin 闭环预训练 RSI 技术公开 + RSI-Infra Bench",
-    "summary": "解析递归自我改进（RSI）闭环预训练架构与 PKU RBA RSI-Infra Bench（含冻结 train/inference 交替优化实战技巧）。",
-    "notes": "山樵Q N25（11-16）。\nRSI-Infra Bench Blog：https://ai4ai-for-anything.github.io/blog/rsi-infra-bench\nRepo：https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench",
-    "url": "https://zhuanlan.zhihu.com/p/2105579798772953300",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "Agent"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://ai4ai-for-anything.github.io/blog/rsi-infra-bench",
-        "https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench"
-      ]
-    },
-    "occurred_at": "2026-11-16T10:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n29-mit-open-actuator",
-    "category": "control",
-    "gap_focus": "底层关节·硬件电机",
-    "priority": "P1",
-    "title": "国内首个开源关节机器人电机方案（MIT 六件套全开源）",
-    "summary": "包含 ZOH 自整定与四步自动标定，完整打通底层执行器硬件、驱动与控制环路。",
-    "notes": "山樵Q N29（11-22）。可与 MIT MAS.863《制造万物》及 YHorizon-JM（300g 行星 QDD）搭配参考。",
-    "url": "https://mp.weixin.qq.com/s?__biz=Mzg5MDE3OTQ2NA%3D%3D&mid=2247487546&idx=1&sn=34de2a3b6f96be88335fe7e532d8f8bb",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "运控",
-      "开源"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-22T15:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n31-supertrack-ae-note",
-    "category": "rl",
-    "gap_focus": "个人思考·MBRL本质",
-    "priority": "P0",
-    "title": "【原始笔记】SuperTrack/SuperMimic 本质近乎监督学习 + Autoencoder",
-    "summary": "输入/输出是 motion，latent 是 action，reconstruction loss 是 shaped reward，decoder 用 sim 数据训练。",
-    "notes": "山樵Q N31（11-27 你自己的原始思考笔记）。建议与余涵的 DDP/iLQR 信任域视角结合，进一步思考 decoder 分布漂移（covariate shift）下为什么需要周期重拟合世界模型。",
-    "url": "",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "RL",
-      "世界模型"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-27T10:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n30-postmodern-robotics",
-    "category": "emerging",
-    "gap_focus": "具身范式思考",
-    "priority": "P2",
-    "title": "后现代机器人学（Postmodern Robotics）",
-    "summary": "梳理端到端大模型冲击下，传统机器人学建模与数据驱动范式的融合与反思。",
-    "notes": "山樵Q N30（11-27）。",
-    "url": "https://mp.weixin.qq.com/s?__biz=Mzg5Mzg3ODEwNA%3D%3D&mid=2247512548&idx=2&sn=95def1430ba2c9a24fa6ba34a9c2e683",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-27T09:00:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "curated:sq-n12-gym-anything",
-    "category": "emerging",
-    "gap_focus": "仿真·AI自建环境",
-    "priority": "P1",
-    "title": "Gym-Anything & Moonlake：AI 自动构建物理仿真与迁移闭环",
-    "summary": "直接对齐 Real2Sim / Scene2Sim 自动化资产与环境生成方向。",
-    "notes": "山樵Q N09 + N12（11-06 / 11-09）。\nMoonlake Pipeline 文章：https://mp.weixin.qq.com/s?__biz=MzY0MDkzOTYxMg%3D%3D&mid=2247491575&idx=1&sn=39424d3e537da90068647f554d72707e",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzkxMTg4MDkwMA%3D%3D&mid=2247486167&idx=1&sn=3e29ec3c64d598f3552098847e4148a1",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "仿真"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-09T09:30:00Z"
-  },
-  {
-    "source": "shanqiao",
-    "source_key": "url:zhihu.com/question/551747204/answer/2034074411893003184",
-    "category": "foundation",
-    "gap_focus": "科研写作基本功",
-    "priority": "P1",
-    "title": "如何仅从 Introduction 看出一篇文献的水平？",
-    "summary": "论文结构与问题定义自查清单，适合 RoboRAS / 顶会投稿前逐段对照修改。",
-    "notes": "山樵Q N06（11-05）。",
-    "url": "https://www.zhihu.com/question/551747204/answer/2034074411893003184",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
-    "tags": [
-      "山樵Q",
-      "基础"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-11-05T09:00:00Z"
-  },
-  {
     "source": "wechat",
-    "source_key": "arxiv:2609.31025",
-    "category": "rl",
-    "gap_focus": "高样本效率·High-UTD",
+    "source_key": "arxiv:2611.21596",
+    "category": "emerging",
+    "gap_focus": "世界模型与JEPA/WAM",
     "priority": "P1",
-    "title": "High-UTD Off-Policy RL / RLT 样本效率提升实践",
-    "summary": "运控群 11-17 探讨在乎 sample efficiency 时如何稳定训练高 UTD（Update-To-Data）离策略 RL。",
-    "notes": "关联论文：arXiv:2504.16680（https://arxiv.org/pdf/2504.16680）。\n另附 RBA 群 11-23 稀疏 0/1 奖励 Credit Assignment 局部 Critic 思路：https://arxiv.org/pdf/2603.02115",
-    "url": "https://arxiv.org/pdf/2609.31025",
-    "channel": "机器人强化学习与运动控制",
-    "sender": "运控群精选",
+    "title": "潜空间世界模型群像：SADL + World Value Models + FlowCritic + GAWM-S（真机 9.3ms）",
+    "summary": "不重建像素、直接在潜空间做动力学预测与价值估计的四条代表路线：防表征坍塌（SADL）、价值建模（WVM/FlowCritic）与 9.3ms 真机闭环（GAWM-S）。",
+    "notes": "【1】SADL + World Value Models + FlowCritic\nGitHub：https://github.com/zju3dv/SADL\nWorld Value Models：https://arxiv.org/abs/2606.24742\nFlowCritic：https://arxiv.org/abs/2510.22686\n\n【2】GAWM-S：不重建像素，潜空间预测 + State Alignment Loss（真机 9.3ms，LIBERO/RoboTwin >93%）\n对比像素生成式 WAM，重点看 State Alignment Loss 如何防止表征坍塌。",
+    "url": "https://arxiv.org/abs/2611.21596",
+    "channel": "JEPA&WM 交流群",
+    "sender": "孙俊涵 / 群内精选",
     "tags": [
-      "RL",
+      "世界模型",
+      "JEPA",
+      "SADL",
       "论文"
     ],
     "meta": {
       "curated": true,
-      "arxiv_id": "2609.31025",
       "extra_urls": [
-        "https://arxiv.org/pdf/2504.16680",
-        "https://arxiv.org/pdf/2603.02115"
-      ]
-    },
-    "occurred_at": "2026-11-17T16:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "curated:rl-debug-order-and-train-infer-align",
-    "category": "rl",
-    "gap_focus": "RL调参·训推对齐",
-    "priority": "P0",
-    "title": "【工程排查心法】RL 调参第一优先级 + 孙俊涵《训推一致排查法》",
-    "summary": "RL 跑不通别先调网络层数，先查 MDP 状态观测→数据正确性→Reward 冲突→探索；训推掉点按数据集配置→输入预处理→Policy 输出到 Env 三段硬对齐。",
-    "notes": "1. RL 调参四步顺序（JEPA&WM 群 10-29）：状态观测是否满足 MDP 充分性 → 数据/归一化是否正确 → 多项 Reward 是否互相打架 → 探索噪声/熵是否到位。\n2. 训推一致三段硬对齐（孙俊涵 10-26 paper加油干群）：数据集场景配置 → 模型输入预处理（图像/归一化/坐标系）→ Policy 输出到 Env 执行频率与动作缩放。",
-    "url": "",
-    "channel": "paper加油干群",
-    "sender": "孙俊涵 / JEPA群",
-    "tags": [
-      "RL",
-      "基础",
-      "补缺口"
-    ],
-    "meta": {
-      "curated": true
-    },
-    "occurred_at": "2026-10-29T10:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "gh:skild-ai/steel",
-    "category": "tool",
-    "gap_focus": "仿真提速·工程工具",
-    "priority": "P1",
-    "title": "Skild×NVIDIA Steel（仿真提速 13×）+ MATRiX Flash + RoboRadar",
-    "summary": "近期高频高价值具身工程工具栈：GPU 仿真加速、WebGPU MuJoCo+LiDAR 可视化与 arXiv 每日追踪。",
-    "notes": "关联开源：\n- MATRiX Flash：https://github.com/zsibot/matrix\n- Argon Alloy：https://github.com/argonrobotics-ai/alloy\n- RoboRadar：https://github.com/DiaoOrg/RoboRadar",
-    "url": "https://github.com/skild-ai/steel",
-    "channel": "Humanoid Party OS",
-    "sender": "工程群精选",
-    "tags": [
-      "仿真",
-      "开源"
-    ],
-    "meta": {
-      "curated": true,
-      "extra_urls": [
-        "https://github.com/zsibot/matrix",
-        "https://github.com/DiaoOrg/RoboRadar"
-      ]
-    },
-    "occurred_at": "2026-11-24T09:00:00Z"
-  },
-  {
-    "source": "wechat",
-    "source_key": "arxiv:2611.21596",
-    "category": "emerging",
-    "gap_focus": "JEPA·潜空间动态",
-    "priority": "P1",
-    "title": "SADL（组内相关）+ World Value Models + FlowCritic",
-    "summary": "潜空间动力学学习与世界模型价值估计组合，衔接 JEPA 与 RL Critic 设计。",
-    "notes": "GitHub：https://github.com/zju3dv/SADL\nWorld Value Models：https://arxiv.org/abs/2606.24742\nFlowCritic：https://arxiv.org/abs/2510.22686",
-    "url": "https://arxiv.org/abs/2611.21596",
-    "channel": "JEPA&WM 1群",
-    "sender": "JEPA群精选",
-    "tags": [
-      "世界模型",
-      "RL",
-      "论文",
-      "开源"
-    ],
-    "meta": {
-      "curated": true,
-      "arxiv_id": "2611.21596",
-      "extra_urls": [
-        "https://github.com/zju3dv/SADL",
-        "https://arxiv.org/abs/2606.24742",
-        "https://arxiv.org/abs/2510.22686"
-      ]
+        {
+          "label": "SADL GitHub",
+          "url": "https://github.com/zju3dv/SADL"
+        },
+        {
+          "label": "GAWM-S 长文",
+          "url": "https://mp.weixin.qq.com/s?__biz=MzY4MTMyNzk5MA%3D%3D&mid=2247484453&idx=1&sn=1991619ab8ca874fed4b5eeb1294d36b"
+        },
+        {
+          "label": "WVM 论文",
+          "url": "https://arxiv.org/abs/2606.24742"
+        },
+        {
+          "label": "FlowCritic 论文",
+          "url": "https://arxiv.org/abs/2510.22686"
+        }
+      ],
+      "arxiv_id": "2611.21596"
     },
     "occurred_at": "2026-11-25T16:00:00Z"
   },
   {
     "source": "wechat",
-    "source_key": "curated:force-translate-physical-90pct",
-    "category": "control",
-    "gap_focus": "力控·物理量翻译",
-    "priority": "P1",
-    "title": "不把力直接塞给大模型，而是翻译成物理量：冻结模型 3.3% → 90%",
-    "summary": "揭示力觉/触觉与 VLM/VLA 融合的关键直觉：将高频力矩信号转译为语义/物理事件而非原始序列硬喂。",
-    "notes": "与苹果 HALO 触觉价值分析（山樵Q N26）互相印证。",
-    "url": "https://mp.weixin.qq.com/s?__biz=MzYzNzk3MDg3OA%3D%3D&mid=2247485061&idx=1&sn=e6e5d3689cf4bf4ce224d735fbfc92d8",
+    "source_key": "arxiv:2611.18359",
+    "category": "emerging",
+    "gap_focus": "Agentic与RUA后训练",
+    "priority": "P0",
+    "title": "Envisioning Agentic Robotics（84 页 Roadmap，叶雷标必读）",
+    "summary": "系统界定具身智能 System 0 / System 1 / System 2 分层坐标系与 System 2 的 8 项核心能力。",
+    "notes": "叶雷标注必读，适合用来校准整个团队对 S2→S0 架构边界的共识。\n项目主页：https://grid-robotics-official.github.io/agentic-robotics-roadmap/",
+    "url": "https://arxiv.org/abs/2611.18359",
     "channel": "BFM 1/2群",
-    "sender": "前沿群精选",
+    "sender": "叶雷",
     "tags": [
-      "运控",
-      "Agent"
+      "Agent",
+      "AgenticRobotics",
+      "Roadmap",
+      "论文"
     ],
     "meta": {
-      "curated": true
+      "curated": true,
+      "arxiv_id": "2611.18359"
     },
-    "occurred_at": "2026-11-23T14:00:00Z"
+    "occurred_at": "2026-11-22T09:00:00Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "arxiv:2612.02557",
+    "category": "emerging",
+    "gap_focus": "Agentic与RUA后训练",
+    "priority": "P1",
+    "title": "Robot-Use Agent 后训练三连：Neso（27B RL）+ HITCH（27B SFT）+ CoPatin（CaP）",
+    "summary": "把开源 27B 模型训成高效 Robot-Use Agent 的三条实战路线：Neso 树状课程+进度监督 RL（0.2%→70.6%）、HITCH few-shot 实时工具调用、CoPatin 代码策略后训练。",
+    "notes": "【1】Neso: Unlocking Robot-Use Capability in LLMs Efficiently via RL（arXiv:2612.02557，2026-12-03）\n- 约 1,000 H100 等效 GPU 小时（32×H20）完成 27B 模型 RL 后训练；无需专家示范。\n- 三项关键设计：① 树状课程逐步解锁；② 抓/抬/放可验证进度监督，让失败轨迹也有梯度；③ 分阶段训练（前期多轮探索 → 后期关压缩、提前终止停滞轨迹）。\n- LIBERO-Spatial 27B 成功率 0.2% → 70.6%，跨到 RoboDojo 双臂通用抓取零样本 60%。\n\n【2】HITCH：few-shot SFT 27B 模型实时调用人形全身/手部工具\n徐灵昀 11-17 / 11-20 分享。\n项目主页：https://hitch.axell.top/\n\n【3】CoPatin（CaPtain）：Code-as-Policy Robot Agents 后训练 Pipeline（山樵Q）\n山樵Q N16（11-09）。",
+    "url": "https://arxiv.org/abs/2612.02557",
+    "channel": "GPT 6 Astra 具身群 / 山樵Q",
+    "sender": "徐灵昀 / 群内精选",
+    "tags": [
+      "徐灵昀推荐",
+      "山樵Q",
+      "Agent",
+      "RUA",
+      "RL"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "Neso 主页",
+          "url": "https://molinx.com/research/neso"
+        },
+        {
+          "label": "HITCH GitHub",
+          "url": "https://github.com/Axellwppr/HITCH"
+        },
+        {
+          "label": "CoPatin 长文",
+          "url": "https://mp.weixin.qq.com/s?__biz=MzAwMTY3NjA1OA%3D%3D&mid=2247491314&idx=1&sn=ec5e1b2ad7b3642a547f3e992a24f234"
+        }
+      ],
+      "arxiv_id": "2612.02557"
+    },
+    "occurred_at": "2026-12-03T03:43:48Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "arxiv:2609.22978",
+    "category": "emerging",
+    "gap_focus": "Agentic与RUA后训练",
+    "priority": "P1",
+    "title": "Agent-Native 接口与自进化：RUA Interface + RobotWorld v1.1 + Object-Centric + RSI",
+    "summary": "徐灵昀看好中小团队切入的「Agent-Native S0 接口 / RUA Benchmark」：含 Penguin Harness、RobotWorld v1.1 跨本体评测、对象事件驱动架构与闭环 RSI 预训练。",
+    "notes": "【1】Agent-Native RUA Interface + Penguin Harness（徐灵昀重点推荐）\n徐灵昀 11-19 分享并给出关键判断：\n- Agent 适合用于开发与编排，底层 manip policy 仍须用 robotics 方法做低延迟再封装为 tool。\n- 知乎解读：https://zhuanlan.zhihu.com/p/2088265189233779592\n- Penguin Harness：https://github.com/Prism-Shadow/penguin-harness-community\n\n【2】RobotWorld v1.1（2026-12-01）：跨 20 基准 / 84 任务 / 18 种机器人的通用 Robot-Use Agent 评测。\n\n【3】以对象为中心（Object-Centric Event & Status Driven，翁颢洋 / 叶雷共识）\n叶雷强调面向对象事件与状态驱动的接口抽象，比纯像素端到端更适合 Agent 编排。\n\n【4】SII & Xin 闭环预训练 RSI + RSI-Infra Bench（山樵Q；Minimax M4 已引用评测）\n山樵Q N25（11-16）。\nRSI-Infra Bench Blog：https://ai4ai-for-anything.github.io/blog/rsi-infra-bench\nRepo：https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench",
+    "url": "https://arxiv.org/abs/2609.22978",
+    "channel": "RoboParty Lab-吃喝玩乐 / 山樵Q",
+    "sender": "徐灵昀",
+    "tags": [
+      "徐灵昀推荐",
+      "山樵Q",
+      "Agent",
+      "RUA",
+      "RSI"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "RobotWorld v1.1 博客",
+          "url": "https://robotworldai.github.io/blog"
+        },
+        {
+          "label": "RobotWorld GitHub",
+          "url": "https://github.com/robotworldai/robotworld"
+        },
+        {
+          "label": "Object-Centric X 原帖",
+          "url": "https://x.com/Hui_Zhang_eth/status/2127324035025404336"
+        },
+        {
+          "label": "RSI 闭环预训练",
+          "url": "https://zhuanlan.zhihu.com/p/2105579798772953300"
+        },
+        {
+          "label": "RSI-Infra Bench",
+          "url": "https://ai4ai-for-anything.github.io/blog/rsi-infra-bench"
+        }
+      ],
+      "arxiv_id": "2609.22978"
+    },
+    "occurred_at": "2026-12-01T06:32:23Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "arxiv:2610.28259",
+    "category": "emerging",
+    "gap_focus": "评测边界与具身数据",
+    "priority": "P0",
+    "title": "具身能力边界打假与 Benchmark 全景：GPT-GEAR / GT-RAIL + RevoBench + 具身综述地图",
+    "summary": "看清前沿大模型在二阶动作、高旋转与真实抓取上的脆弱边界（GPT-6 Astra 崩至 11%），配套灵巧手 RevoBench 与具身操作/运动 Benchmark 语义地图。",
+    "notes": "【1】GPT-GEAR / Libero GeoMotion + GT-RAIL 评测打假\nGitHub：https://github.com/6UOOON9/GPT-GEAR\nGT-RAIL 长程家务失败案例：https://www.gt-rail.com/blog/astra-beyond-tabletop/\n具身下半场部署思路评测：https://mp.weixin.qq.com/s?__biz=MzY0MDkzOTYxMg%3D%3D&mid=2247492805&idx=1&sn=3b03c9e1588df12ed1cd223e9e092d49\n\n【2】RevoBench（叶雷 / 孙俊涵推荐）：灵巧手高难操作任务基准页。\n\n【3】具身智能运动、操作与交互 Benchmark 语义地图综述（中英双语 GitHub，方便快速按维度查基准）。\n\n【4】人形基座模型需要一套更难的考卷（孙俊涵分享小红书评测思考）。",
+    "url": "https://arxiv.org/abs/2610.28259",
+    "channel": "RoboParty Lab-吃喝玩乐 / 技术群",
+    "sender": "徐灵昀 / 叶雷",
+    "tags": [
+      "徐灵昀推荐",
+      "评测打假",
+      "Benchmark",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "RevoBench 任务页",
+          "url": "https://davidlxu.github.io/RevoBench-Web/#tasks"
+        },
+        {
+          "label": "具身 Benchmark 语义地图",
+          "url": "https://github.com/zzdrill/embodied-benchmark-survey"
+        },
+        {
+          "label": "人形更难考卷笔记",
+          "url": "https://xhslink.cn/o/AB1v79NhOkX"
+        },
+        {
+          "label": "GPT-GEAR GitHub",
+          "url": "https://github.com/6UOOON9/GPT-GEAR"
+        },
+        {
+          "label": "GT-RAIL 实测博客",
+          "url": "https://www.gt-rail.com/blog/astra-beyond-tabletop/"
+        }
+      ],
+      "arxiv_id": "2610.28259"
+    },
+    "occurred_at": "2026-12-02T10:00:00Z"
   },
   {
     "source": "shanqiao",
-    "source_key": "gh:openfilm/openfilm",
-    "category": "tool",
-    "gap_focus": "工具·代码化视频",
-    "priority": "P2",
-    "title": "openfilm/openfilm：开源代码化视频制作工具",
-    "summary": "适合做技术 Demo 与算法宣发视频的代码化视频生成框架。",
-    "notes": "山樵Q N23（11-15）。可配合徐灵昀 11-22 总结的去 AI 味三步法与 Pi0.7 / PARC Demo 参考使用。",
-    "url": "https://github.com/openfilm/openfilm",
-    "channel": "山樵Q",
-    "sender": "山樵Q",
+    "source_key": "arxiv:2310.17596",
+    "category": "emerging",
+    "gap_focus": "评测边界与具身数据",
+    "priority": "P1",
+    "title": "具身数据飞轮与自动仿真范式：MimicGen + RoboAtom + Gym-Anything / Moonlake + 后现代机器人学",
+    "summary": "轨迹分段扩增（MimicGen）、145 万低成本原子动作标注（RoboAtom）、AI 自动搭建物理仿真闭环（Gym-Anything/Moonlake）与传统建模×大模型范式反思。",
+    "notes": "【1】MimicGen：基于子任务分段的自动化轨迹扩增（徐灵昀建议思考复用到人形六点式+tracker）\n徐灵昀 11-24 复盘经典工作。\nGitHub：https://github.com/NVlabs/mimicgen\n\n【2】RoboAtom 开源：145 万条统一原子动作标注轨迹，成本降至 1/700（山樵Q N11）\n山樵Q N11（11-09）。\n\n【3】Gym-Anything & Moonlake：AI 自动构建物理仿真与迁移闭环（山樵Q N12）\n山樵Q N09 + N12（11-06 / 11-09）。\nMoonlake Pipeline 文章：https://mp.weixin.qq.com/s?__biz=MzY0MDkzOTYxMg%3D%3D&mid=2247491575&idx=1&sn=39424d3e537da90068647f554d72707e\n\n【4】后现代机器人学（山樵Q N30）：端到端大模型冲击下传统机器人建模与数据驱动范式的融合反思。",
+    "url": "https://arxiv.org/abs/2310.17596",
+    "channel": "山樵Q / RoboParty Lab-吃喝玩乐",
+    "sender": "徐灵昀 / 山樵Q",
     "tags": [
+      "徐灵昀推荐",
       "山樵Q",
+      "数据扩增",
+      "原子动作",
+      "仿真"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "MimicGen GitHub",
+          "url": "https://github.com/NVlabs/mimicgen"
+        },
+        {
+          "label": "RoboAtom 长文",
+          "url": "https://mp.weixin.qq.com/s?__biz=Mzg5MDkwOTA0Mw%3D%3D&mid=2247489466&idx=1&sn=de65dcdde0feddb35f14ad2ba001ae8e"
+        },
+        {
+          "label": "Gym-Anything 长文",
+          "url": "https://mp.weixin.qq.com/s?__biz=MzkxMTg4MDkwMA%3D%3D&mid=2247486167&idx=1&sn=3e29ec3c64d598f3552098847e4148a1"
+        },
+        {
+          "label": "后现代机器人学",
+          "url": "https://mp.weixin.qq.com/s?__biz=Mzg5Mzg3ODEwNA%3D%3D&mid=2247512548&idx=2&sn=95def1430ba2c9a24fa6ba34a9c2e683"
+        }
+      ],
+      "arxiv_id": "2310.17596"
+    },
+    "occurred_at": "2026-11-24T11:00:00Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "gh:skild-ai/steel",
+    "category": "tool",
+    "gap_focus": "仿真与多机RL Infra",
+    "priority": "P1",
+    "title": "仿真加速与可视化工具栈：Skild×NVIDIA Steel / steel-metal + MATRiX Flash + policyIK-puffer（22.4×）+ RoboRadar",
+    "summary": "高频实用具身工程工具栈：GPU/Mac 刚体仿真加速（Steel/steel-metal）、浏览器零安装 MuJoCo+WebGPU（MATRiX Flash）、puffer_ai 22.4× 提速案例与 arXiv 追踪。",
+    "notes": "关联开源：\n- MATRiX Flash：https://github.com/zsibot/matrix\n- Argon Alloy：https://github.com/argonrobotics-ai/alloy\n- RoboRadar：https://github.com/DiaoOrg/RoboRadar\n\n【补充实测与新工具（2026-12）】\n- skild-ai/steel-metal：面向 Apple Silicon Mac 的刚体求解器（配套 steel-webgpu 精细操作演示，本身非完整基准）。\n- MATRiX Flash（zsibot/matrix）：MuJoCo WASM + WebGPU，浏览器零安装实时跑运控。\n- policyIK → @puffer_ai（孙俊涵分享）：移植后速度达 Isaac Lab 的 22.4 倍，值得参考 PufferLib 向量化思路。",
+    "url": "https://github.com/skild-ai/steel",
+    "channel": "机器人强化学习与运动控制",
+    "sender": "群内精选",
+    "tags": [
+      "仿真",
+      "工具链",
+      "开源",
+      "提速"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "steel-metal (Mac)",
+          "url": "https://github.com/skild-ai/steel-metal"
+        },
+        {
+          "label": "MATRiX Flash",
+          "url": "https://github.com/zsibot/matrix"
+        },
+        {
+          "label": "policyIK-puffer 22.4×",
+          "url": "https://x.com/k7agar/status/2128134187182137433"
+        },
+        {
+          "label": "RoboRadar",
+          "url": "https://github.com/DiaoOrg/RoboRadar"
+        }
+      ]
+    },
+    "occurred_at": "2026-12-03T08:56:11Z"
+  },
+  {
+    "source": "wechat",
+    "source_key": "url:xiaohongshu.com/discovery/item/6ad77263000000000c00cf4b",
+    "category": "tool",
+    "gap_focus": "仿真与多机RL Infra",
+    "priority": "P1",
+    "title": "多机 RL 基础设施与数采质检：RLinf 百机实验 + CEL + liesliy/rda 数采质量审计",
+    "summary": "清华于超团队基于 Ray 的多机多卡 RL 通信调度框架（RLinf）、CEL Robot Learning，以及开源具身数采质量审计工具 RDA。",
+    "notes": "【1】RLinf 百机实验技术报告 + CEL Robot Learning\n徐灵昀 11-13 分享。\nCEL 主页：https://cel-robot-learning.github.io/\n\n【2】liesliy/rda：具身数采质量审计工具（MIT 协议）\n用于检测遥操/真机轨迹卡顿、跳变与异常帧，团队已在 INTACT 数采管线中裁剪复用（`rpa-quality`）。",
+    "url": "https://www.xiaohongshu.com/discovery/item/6ad77263000000000c00cf4b",
+    "channel": "RoboParty Lab-吃喝玩乐",
+    "sender": "徐灵昀",
+    "tags": [
+      "徐灵昀推荐",
+      "RL",
+      "Infra",
+      "数采质检",
       "开源"
     ],
     "meta": {
-      "curated": true
+      "curated": true,
+      "extra_urls": [
+        {
+          "label": "liesliy/rda GitHub",
+          "url": "https://github.com/liesliy/rda"
+        },
+        {
+          "label": "CEL Robot Learning",
+          "url": "https://cel-robot-learning.github.io/"
+        }
+      ]
     },
-    "occurred_at": "2026-11-15T15:00:00Z"
+    "occurred_at": "2026-11-13T10:00:00Z"
   }
 ]

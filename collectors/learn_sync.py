@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Contabo cloud learning-item collector: InfoHub (Feishu / WeChat / local_ai) -> Drover /api/v1/learn/ingest.
+"""Contabo cloud learning-item collector: InfoHub (Feishu / WeChat) -> Drover /api/v1/learn/ingest.
 
-Runs periodically via Drover's collectors.json (every 30m) and on-demand via
-the '同步待学' button in /learn. Reads /opt/infohub/data/hub.db in read-only mode,
-extracts high-signal learning resources/papers/repos/courses/technical insights
-from Feishu groups, pushed WeChat messages, and local_ai conversations, classifies
-them by gap-filling category, and idempotently upserts into learning_items.
+High-precision mode:
+  - Does NOT ingest InfoHub `units` (AI work summaries belong in /inbox, not /learn).
+  - Does NOT ingest `local_ai` conversation logs.
+  - Only ingests external academic/open-source/course learning resources with clean
+    non-URL titles and explicit technical learning signals, skipping internal Feishu docs,
+    project/client channels, PR blasts, and bare URL drops.
 """
 from __future__ import annotations
 
@@ -27,9 +28,11 @@ DEFAULT_HUB_PATHS = (
     Path(__file__).resolve().parent.parent.parent / "info-hub" / "data" / "hub.db",
 )
 
-# Channels that are strictly operational/HR/admin and shouldn't feed learning queue
+# Operational / internal project / client / admin channels that never feed /learn
 SKIP_CHANNEL_RE = re.compile(
-    r"(考勤|报销|行政|人事|HR|物业|食堂|外卖|拼车|快递|审批通知|机器人告警|告警群|监控报警|日程助手|飞书文档助手)",
+    r"(考勤|报销|行政|人事|HR|物业|食堂|外卖|拼车|快递|审批通知|机器人告警|告警群|监控报警|"
+    r"日程助手|飞书文档助手|纪要助手|总控台|小比赛|宁德|力高|柏拉蒂|聚天合|上位机|美签|"
+    r"客户|周会|例会|调研|交付|INTACT影溯真机|国产大模型\s*API|Siemens|HomeParty\s*Bench|Ombre-Brain)",
     re.I,
 )
 
@@ -57,11 +60,11 @@ def find_hub_db(explicit: str) -> Path | None:
 
 def clean_title(raw: str, url: str = "") -> str:
     s = re.sub(r"\s+", " ", (raw or "").strip())
-    # Strip leading URL if title starts with URL
+    # Remove embedded markdown/parenthesized URLs from title
+    s = re.sub(r"\(\s*https?://[^)]+\)", "", s).strip()
     if url and s.startswith(url):
         s = s[len(url):].strip(" -—:：")
-    if not s and url:
-        s = url.removeprefix("https://").removeprefix("http://")
+    s = lc.URL_RE.sub("", s).strip(" -—:：|")
     return s[:120]
 
 
@@ -71,6 +74,7 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
     conn = sqlite3.connect(uri, uri=True, timeout=10)
     conn.row_factory = sqlite3.Row
     by_key: dict[str, dict] = {}
+    covered_keys = lc.load_curated_covered_keys()
 
     def merge_item(item: dict) -> None:
         key = item["source_key"]
@@ -78,7 +82,6 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
         if not existing:
             by_key[key] = item
             return
-        # Merge mentions and prefer richer title/summary/notes
         meta = existing.setdefault("meta", {})
         groups = set(meta.get("groups") or [])
         if existing.get("channel"):
@@ -95,14 +98,14 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
             existing["occurred_at"] = item["occurred_at"]
 
     try:
-        # 1. Scan InfoHub messages (Feishu, WeChat, local_ai)
+        # Only scan Feishu & WeChat messages (skip local_ai work logs & InfoHub AI units)
         rows = conn.execute(
             """
             SELECT id, source, item_key, channel, channel_name, is_group,
                    sender, sender_name, sent_at, kind, text, link
             FROM messages
             WHERE sent_at >= ?
-              AND source IN ('feishu', 'lark', 'wechat', 'local_ai')
+              AND source IN ('feishu', 'lark', 'wechat')
             ORDER BY sent_at DESC
             LIMIT 4000
             """,
@@ -128,52 +131,34 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
 
             primary_url = ""
             for u in urls:
-                if lc.has_learning_domain(u) and not lc.is_noise(text, u):
+                if lc.has_strong_learning_domain(u) and not lc.is_noise(text, u):
                     primary_url = lc.canonical_url(u)
                     break
-            if not primary_url and urls and not lc.is_noise(text, urls[0]):
-                primary_url = lc.canonical_url(urls[0])
+            if not primary_url:
+                for u in urls:
+                    if lc.has_learning_domain(u) and not lc.is_noise(text, u):
+                        primary_url = lc.canonical_url(u)
+                        break
 
-            if lc.is_noise(text, primary_url):
+            # Require a valid external learning URL (no internal Feishu docs, no text-only fragments)
+            if not primary_url or lc.is_noise(text, primary_url):
                 continue
 
-            has_domain = bool(primary_url and lc.has_learning_domain(primary_url))
+            has_strong = lc.has_strong_learning_domain(primary_url)
+            has_domain = lc.has_learning_domain(primary_url)
             has_signal = bool(lc.LEARNING_SIGNAL_RE.search(text))
             is_vip = ("徐灵昀" in sender or sender == "君" or "山樵" in channel or "山樵" in sender)
 
-            # Qualification gate: keep precision high so /learn stays signal-dense
-            if source == "local_ai":
-                # Only ingest local_ai mentions that carry a genuine external learning/paper/repo/course URL
-                # (never raw internal coding logs starting with [指令]/[结论] without external research links)
-                if not primary_url or not has_domain:
-                    continue
-                if "feishu.cn" in primary_url.lower():
-                    continue
-                if text.startswith(("[指令]", "[结论]")) and not any(
-                    d in primary_url.lower()
-                    for d in ("arxiv.org", "openreview.net", "mit.edu", "stanford.edu", "berkeley.edu", "cmu.edu", "distill.pub", "github.io")
-                ):
+            # High-precision qualification gate
+            if is_vip:
+                if not (has_strong or (has_domain and has_signal)):
                     continue
             else:
-                if is_vip:
-                    if not (primary_url or (has_signal and len(text) >= 45)):
-                        continue
-                else:
-                    if has_domain:
-                        u_low = primary_url.lower()
-                        auto_accept = any(
-                            d in u_low
-                            for d in ("arxiv.org", "openreview.net", "github.com", "huggingface.co", "mit.edu", "stanford.edu", "berkeley.edu", "cmu.edu", "distill.pub", "spinningup.openai.com")
-                        )
-                        if not (auto_accept or has_signal):
-                            continue
-                    elif not (has_signal and len(text) >= 180 and ("论文" in text or "总结" in text or "原理" in text or "教程" in text)):
-                        continue
+                if not (has_strong and has_signal):
+                    continue
 
-            # Extract clean title & summary
             lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
             first_line = lines[0] if lines else text
-            # Handle "Title — Desc" produced by wechat_edge_push
             if " — " in first_line:
                 parts = [p.strip() for p in first_line.split(" — ") if p.strip()]
                 title = clean_title(parts[0], primary_url)
@@ -182,16 +167,14 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
                 title = clean_title(first_line, primary_url)
                 summary = text[:320]
 
-            if len(title) < 4:
+            if lc.is_bare_or_broken_title(title, primary_url, text):
                 continue
 
             fallback_hash = hashlib.sha1(f"{source}:{channel}:{r['item_key'] or title}".encode("utf-8")).hexdigest()[:16]
             source_key, arxiv_id = lc.make_source_key(primary_url, f"{source}:{fallback_hash}")
-
-            if "山樵" in channel or "山樵" in sender:
-                norm_source = "shanqiao"
-            else:
-                norm_source = source
+            if source_key in covered_keys:
+                continue
+            norm_source = "shanqiao" if ("山樵" in channel or "山樵" in sender) else source
 
             cls = lc.classify_item(title, summary, text, primary_url, channel, sender)
             item = {
@@ -209,7 +192,7 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
                 "tags": cls["tags"],
                 "meta": {
                     "arxiv_id": arxiv_id,
-                    "extra_urls": [lc.canonical_url(u) for u in urls[1:5] if lc.canonical_url(u)],
+                    "extra_urls": [lc.canonical_url(u) for u in urls[1:5] if lc.canonical_url(u) and not lc.is_noise("", u)],
                     "groups": [channel] if channel else [],
                     "mention_count": 1,
                     "collector": "learn_sync",
@@ -217,58 +200,6 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
                 "occurred_at": iso_utc(r["sent_at"]),
             }
             merge_item(item)
-
-        # 2. Scan InfoHub AI-organized resource/topic units that carry learning value
-        unit_rows = conn.execute(
-            """
-            SELECT id, key, kind, title, summary, priority, origin, last_activity_at, created_at
-            FROM units
-            WHERE last_activity_at >= ?
-              AND kind IN ('resource', 'topic', 'digest')
-              AND status != 'dismissed'
-            ORDER BY last_activity_at DESC
-            LIMIT 500
-            """,
-            (since_ts,),
-        ).fetchall()
-
-        for u in unit_rows:
-            title = lc.scrub_text(u["title"] or "")
-            summary = lc.scrub_text(u["summary"] or "")
-            blob = f"{title}\n{summary}"
-            if lc.is_noise(blob):
-                continue
-            urls = lc.extract_urls(blob)
-            primary_url = lc.canonical_url(urls[0]) if urls else ""
-            has_domain = bool(primary_url and lc.has_learning_domain(primary_url))
-            has_signal = bool(lc.LEARNING_SIGNAL_RE.search(blob))
-            if not (has_domain or (u["kind"] == "resource" and has_signal)):
-                continue
-            source_key, arxiv_id = lc.make_source_key(primary_url, f"infohub-unit:{u['key'] or u['id']}")
-            origin = (u["origin"] or "").lower()
-            source = "feishu" if "feishu" in origin or "lark" in origin else ("wechat" if "wechat" in origin else ("local_ai" if "ai" in origin else "feishu"))
-            cls = lc.classify_item(title, summary, summary, primary_url, u["origin"] or "", "")
-            merge_item({
-                "source": source,
-                "source_key": source_key,
-                "category": cls["category"],
-                "gap_focus": cls["gap_focus"],
-                "priority": cls["priority"],
-                "title": clean_title(title, primary_url),
-                "summary": summary[:360],
-                "notes": f"InfoHub AI 归类卡片（{u['kind']} / {u['origin'] or ''}）\n\n{summary[:2400]}",
-                "url": primary_url,
-                "channel": u["origin"] or "InfoHub 精选",
-                "sender": "InfoHub AI",
-                "tags": cls["tags"],
-                "meta": {
-                    "arxiv_id": arxiv_id,
-                    "groups": [u["origin"]] if u["origin"] else [],
-                    "mention_count": 1,
-                    "collector": "learn_sync_unit",
-                },
-                "occurred_at": iso_utc(u["last_activity_at"] or u["created_at"]),
-            })
     finally:
         conn.close()
 
@@ -276,9 +207,9 @@ def collect_from_hub(db_path: Path, lookback_days: int) -> list[dict]:
 
 
 def main() -> None:
-    p = common.parser("Sync learning items from Contabo InfoHub (Feishu/WeChat/local_ai) into Drover /learn")
+    p = common.parser("Sync high-signal learning items from Contabo InfoHub into Drover /learn")
     p.add_argument("--hub-db", default="", help="Path to InfoHub hub.db")
-    p.add_argument("--days", type=int, default=30, help="Lookback window in days")
+    p.add_argument("--days", type=int, default=14, help="Lookback window in days")
     args = p.parse_args()
 
     hub_db = find_hub_db(args.hub_db)
@@ -291,12 +222,13 @@ def main() -> None:
         print("learn_sync: 0 qualifying learning items found")
         return
 
-    # Post in chunks of 100 to keep payload bounded
     total_ins, total_upd, total_skip = 0, 0, 0
     for i in range(0, len(items), 100):
         chunk = items[i : i + 100]
         if args.dry_run:
             print(f"learn_sync dry-run chunk {i // 100 + 1}: {len(chunk)} items")
+            for it in chunk:
+                print(f"  - [{it['source']}] [{it['category']}/{it['gap_focus']}] {it['title']} | {it['url']}")
             continue
         res = common.request(args.addr, "learn/ingest", {"items": chunk})
         total_ins += int(res.get("inserted", 0))
