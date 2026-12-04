@@ -24,6 +24,9 @@ test("research studies and live AI sessions dynamically map to project lines", (
   assert.equal(classifyResearchLine({ id: "intact-study-g", dataset_task: "GoalFree v1 六物体入框 (100mm夹爪)" }), "intact-goalfree");
   assert.equal(classifyResearchLine({ id: "intact-study-m", dataset_task: "RoboTwin ClickBell (单头, 500条)" }), "intact-multitask");
   assert.equal(classifyResearchLine({ id: "ark-wam-study-t-0099", dataset_task: "[ARK·WAM] T-0099 Future Dynamic Topic" }), "dyn-t-0099");
+  // Unrelated / cross-domain auto-research studies open their own independent heading instead of merging into intact-core
+  assert.equal(classifyResearchLine({ id: "rsi-pods-donor-20261204", dataset_task: "[RSI] 数据库供体约简与联合审计" }), "auto-pods-donor");
+  assert.equal(classifyResearchLine({ id: "custom-1", track_id: "combinatorial-opt", dataset_task: "组合优化求解器加速" }), "track-combinatorial-opt");
   assert.equal(matchSessionToLine({ title: "[Auto-Research] INTACT-DAgger-RL (Codex)" }, []), "intact-dagger-rl");
   assert.equal(matchSessionToLine({ title: "Fix drover CSS layout" }, []), null);
   const built = buildDynamicResearchLines(

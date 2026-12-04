@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -121,6 +122,11 @@ func (s *Server) researchLiveRoutes() {
 		researchLiveMu.Unlock()
 		return result, nil
 	})
+
+	s.route("GET "+prefix+"/research/maps", func(r *http.Request, b Row) (any, error) {
+		return Row{"maps": listResearchEvolutionMaps()}, nil
+	})
+	s.Mux.HandleFunc("GET "+prefix+"/research/maps/{campaign}", s.serveResearchMapHTML)
 }
 
 func rsiStateDBPath() string {
@@ -572,4 +578,125 @@ func compactRunes(s string, max int) string {
 		return s
 	}
 	return string(r[:max-1]) + "…"
+}
+
+var safeCampaignSlugRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
+
+func researchCampaignsRoot() string {
+	if p := os.Getenv("DROVER_RESEARCH_CAMPAIGNS_DIR"); p != "" {
+		return p
+	}
+	return "/home/drover/embodied/docs/research_campaigns"
+}
+
+type researchMapItem struct {
+	CampaignID       string `json:"campaign_id"`
+	DirName          string `json:"dir_name"`
+	Title            string `json:"title"`
+	DatasetTask      string `json:"dataset_task"`
+	ProblemPlain     string `json:"problem_plain"`
+	BestProgress     string `json:"best_progress_plain"`
+	RuledOutPlain    string `json:"ruled_out_plain"`
+	NextStepPlain    string `json:"next_step_plain"`
+	NodesCount       int    `json:"nodes_count"`
+	ElitesCount      int    `json:"elites_count"`
+	UpdatedAt        string `json:"updated_at"`
+	MapURL           string `json:"map_url"`
+}
+
+func listResearchEvolutionMaps() []researchMapItem {
+	root := researchCampaignsRoot()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return []researchMapItem{}
+	}
+	out := []researchMapItem{}
+	for _, ent := range entries {
+		if !ent.IsDir() || !safeCampaignSlugRe.MatchString(ent.Name()) {
+			continue
+		}
+		dir := filepath.Join(root, ent.Name(), ".research")
+		htmlPath := filepath.Join(dir, "evolution_map.html")
+		info, err := os.Stat(htmlPath)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		item := researchMapItem{
+			CampaignID: ent.Name(),
+			DirName:    ent.Name(),
+			Title:      ent.Name(),
+			UpdatedAt:  info.ModTime().UTC().Format(time.RFC3339),
+			MapURL:     prefix + "/research/maps/" + ent.Name(),
+		}
+		bundlePath := filepath.Join(dir, "labweft_bundle.json")
+		if raw, err := os.ReadFile(bundlePath); err == nil {
+			var b struct {
+				ExportedAt string `json:"exported_at"`
+				Campaign   struct {
+					CampaignID  string `json:"campaign_id"`
+					Title       string `json:"title"`
+					DatasetTask string `json:"dataset_task"`
+				} `json:"campaign"`
+				PlainDigest struct {
+					ProblemPlain      string `json:"problem_plain"`
+					BestProgressPlain string `json:"best_progress_plain"`
+					RuledOutPlain     string `json:"ruled_out_plain"`
+					NextStepPlain     string `json:"next_step_plain"`
+				} `json:"plain_digest"`
+				Nodes     []any `json:"nodes"`
+				MapElites struct {
+					Cells []any `json:"cells"`
+				} `json:"map_elites"`
+			}
+			if json.Unmarshal(raw, &b) == nil {
+				if b.Campaign.CampaignID != "" {
+					item.CampaignID = b.Campaign.CampaignID
+				}
+				if b.Campaign.Title != "" {
+					item.Title = b.Campaign.Title
+				}
+				item.DatasetTask = b.Campaign.DatasetTask
+				item.ProblemPlain = b.PlainDigest.ProblemPlain
+				item.BestProgress = b.PlainDigest.BestProgressPlain
+				item.RuledOutPlain = b.PlainDigest.RuledOutPlain
+				item.NextStepPlain = b.PlainDigest.NextStepPlain
+				item.NodesCount = len(b.Nodes)
+				item.ElitesCount = len(b.MapElites.Cells)
+				if b.ExportedAt != "" {
+					item.UpdatedAt = b.ExportedAt
+				}
+			}
+		}
+		out = append(out, item)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].UpdatedAt > out[j].UpdatedAt
+	})
+	return out
+}
+
+func (s *Server) serveResearchMapHTML(w http.ResponseWriter, r *http.Request) {
+	slug := strings.TrimSpace(r.PathValue("campaign"))
+	if !safeCampaignSlugRe.MatchString(slug) || strings.Contains(slug, "..") {
+		http.Error(w, "invalid campaign id", http.StatusBadRequest)
+		return
+	}
+	root := researchCampaignsRoot()
+	target := filepath.Join(root, slug, ".research", "evolution_map.html")
+	cleanRoot, err1 := filepath.Abs(root)
+	cleanTarget, err2 := filepath.Abs(target)
+	if err1 != nil || err2 != nil || !strings.HasPrefix(cleanTarget, cleanRoot+string(os.PathSeparator)) {
+		http.Error(w, "forbidden path", http.StatusForbidden)
+		return
+	}
+	raw, err := os.ReadFile(cleanTarget)
+	if err != nil {
+		http.Error(w, "evolution map not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }

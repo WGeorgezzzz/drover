@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
+  ExternalLink,
+  GitBranch,
   Search,
   Sparkles,
 } from "lucide-react";
@@ -71,6 +73,25 @@ interface LiveResearchPayload {
   sessions?: LiveAISession[];
   running_jobs?: LiveGPUJob[];
   anchors?: Array<{ uid: string; kind: string; title: string }>;
+}
+
+interface ResearchEvolutionMapItem {
+  campaign_id: string;
+  dir_name: string;
+  title: string;
+  dataset_task?: string;
+  problem_plain?: string;
+  best_progress_plain?: string;
+  ruled_out_plain?: string;
+  next_step_plain?: string;
+  nodes_count?: number;
+  elites_count?: number;
+  updated_at?: string;
+  map_url: string;
+}
+
+interface ResearchMapsPayload {
+  maps?: ResearchEvolutionMapItem[];
 }
 
 function splitParen(text: string): [string, string] {
@@ -209,6 +230,7 @@ export default function ResearchView() {
   const allStudies = rows("ablation/studies"),
     hosts = rows("hosts"),
     liveData = useData<LiveResearchPayload>("research/live", {}),
+    mapsData = useData<ResearchMapsPayload>("research/maps", { maps: [] }),
     initialId = selected();
 
   // null = Overview (项目线总览); string = Drill-down into that Project Line (分线详情)
@@ -221,8 +243,55 @@ export default function ResearchView() {
   const [paseoAction, setPaseoAction] = useState<string>("");
   const [lineDispatch, setLineDispatch] = useState(false);
   const [showAiRail, setShowAiRail] = useState(false);
+  const [showGpuRail, setShowGpuRail] = useState(false);
+  const [activeOverviewMap, setActiveOverviewMap] = useState<string>("");
+  const [detailTab, setDetailTab] = useState<"map" | "table">("map");
   const [collapsedGpuGroups, setCollapsedGpuGroups] = useState<Record<string, boolean>>({});
   const [newRsiOpen, setNewRsiOpen] = useState(false);
+
+  const evolutionMaps: ResearchEvolutionMapItem[] = Array.isArray(mapsData?.maps)
+    ? mapsData.maps
+    : [];
+
+  const findMapForStudy = (st: Row | null | undefined): ResearchEvolutionMapItem | null => {
+    if (!st || !evolutionMaps.length) return null;
+    const sid = String(st.id || "").toLowerCase().replace(/^rsi-/, "");
+    const dt = String(st.dataset_task || "").toLowerCase();
+    return (
+      evolutionMaps.find(
+        (m) =>
+          m.dir_name.toLowerCase() === sid ||
+          m.campaign_id.toLowerCase() === sid ||
+          (m.campaign_id && dt.includes(m.campaign_id.toLowerCase())),
+      ) || null
+    );
+  };
+
+  const findMapsForLine = (line: any): ResearchEvolutionMapItem[] => {
+    if (!line || !evolutionMaps.length) return [];
+    const matched: ResearchEvolutionMapItem[] = [];
+    const seen = new Set<string>();
+    for (const st of line.studies || []) {
+      const m = findMapForStudy(st);
+      if (m && !seen.has(m.dir_name)) {
+        seen.add(m.dir_name);
+        matched.push(m);
+      }
+    }
+    if (!matched.length) {
+      for (const m of evolutionMaps) {
+        const lid = classifyResearchLine(
+          { id: `rsi-${m.campaign_id}`, dataset_task: m.title || m.dataset_task || m.campaign_id },
+          liveData?.anchors || [],
+        );
+        if (lid === line.id && !seen.has(m.dir_name)) {
+          seen.add(m.dir_name);
+          matched.push(m);
+        }
+      }
+    }
+    return matched;
+  };
 
   const { lines, generalSessions } = buildDynamicResearchLines(
     allStudies,
@@ -284,6 +353,9 @@ export default function ResearchView() {
   });
 
   const study = filteredStudies.find((x) => x.id === s) || filteredStudies[0];
+  const lineMaps = currentLine ? findMapsForLine(currentLine) : [];
+  const activeDetailMap =
+    findMapForStudy(study) || (lineMaps.length > 0 ? lineMaps[0] : null);
   const arms = rows(study ? "ablation/studies/" + study.id + "/arms" : "");
   const r = arms.find((a) => a.id === id);
 
@@ -385,17 +457,16 @@ export default function ResearchView() {
 
   return (
     <div className="researchRoot">
-      {/* Slim Top Command Bar (never blocks main content) */}
+      {/* Slim Top Command Bar (research-first; GPU rail hidden by default) */}
       <div className="researchCommandBar">
         <div className="inline">
           {!currentLine ? (
             <>
               <strong style={{ fontSize: "13.5px" }}>
-                研究项目线（{lines.length}）
+                研究大方向（{lines.length}）
               </strong>
               <span className="researchMetaText">
-                {allStudies.length} 子课题 · {totalArmsAll} 条记录 ·{" "}
-                {runningJobs.length} GPU 进程（{liveHostCount} 台机）
+                {allStudies.length} 子课题 · {evolutionMaps.length} 份演进图
               </span>
             </>
           ) : (
@@ -414,7 +485,7 @@ export default function ResearchView() {
                 返回总览
               </Button>
               <span className="researchMetaText">
-                {runningJobs.length} GPU 进程（{liveHostCount} 台机）
+                {currentLine.title}
               </span>
             </>
           )}
@@ -425,30 +496,96 @@ export default function ResearchView() {
             <label className="search">
               <Search size={13} />
               <input
-                placeholder="搜索项目线 / 实验名 / 方案"
+                placeholder="搜索研究方向 / 方案"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
             </label>
           )}
+          <Button
+            className="ghost"
+            onClick={() => setShowGpuRail((v) => !v)}
+            title="按需查看底层 GPU 与 AI 会话状态"
+          >
+            <Cpu size={13} />
+            {showGpuRail ? "隐藏算力" : `算力 (${runningJobs.length})`}
+          </Button>
           <Button className="primary" onClick={() => setNewRsiOpen(true)}>
             <Sparkles size={13} />
-            对话开启自动科研
+            开启自动科研
           </Button>
-          <CollectButton name="research" label="刷新增量并整理消融" />
-          <CollectButton name="intact" label="同步飞书消融表" />
+          <CollectButton name="research" label="刷新研究进展" />
         </div>
       </div>
 
-      {/* 2-Column Split: Left = Important Research Content | Right = Dedicated Live GPU Rail */}
-      <div className="researchSplit">
+      {/* Main Content (full width by default; optional GPU rail when toggled on) */}
+      <div className={showGpuRail ? "researchSplit" : "researchSplit singleCol"}>
         <div className="researchMain">
-          {/* LEVEL 1: OVERVIEW (项目线总览 · 按最新活动倒序) */}
+          {/* Embedded Interactive Evolution Map Showcase on Overview */}
+          {!currentLine && evolutionMaps.length > 0 && (
+            <section className="evoShowcaseCard">
+              <div className="evoShowcaseHead">
+                <div className="inline">
+                  <GitBranch size={15} />
+                  <strong>自动科研纯中文演进图（{evolutionMaps.length}）</strong>
+                  <span className="researchMetaText">点击直接内嵌查看大白话研究总结与演进脉络</span>
+                </div>
+                <div className="evoPillRow">
+                  {evolutionMaps.map((m) => {
+                    const isOpen = activeOverviewMap === m.dir_name;
+                    return (
+                      <button
+                        key={m.dir_name}
+                        type="button"
+                        className={`evoPill ${isOpen ? "active" : ""}`}
+                        onClick={() => setActiveOverviewMap(isOpen ? "" : m.dir_name)}
+                      >
+                        {m.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {activeOverviewMap && (() => {
+                const sel = evolutionMaps.find((m) => m.dir_name === activeOverviewMap);
+                if (!sel) return null;
+                return (
+                  <div className="evoEmbedWrap">
+                    <div className="evoEmbedBar">
+                      <strong>{sel.title}</strong>
+                      <div className="inline">
+                        <a
+                          href={sel.map_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="evoExtLink"
+                        >
+                          <ExternalLink size={12} /> 新窗口全屏打开
+                        </a>
+                        <Button className="ghost" onClick={() => setActiveOverviewMap("")}>
+                          收起
+                        </Button>
+                      </div>
+                    </div>
+                    <iframe
+                      title={sel.title}
+                      src={sel.map_url}
+                      className="evoIframe"
+                    />
+                  </div>
+                );
+              })()}
+            </section>
+          )}
+
+          {/* LEVEL 1: OVERVIEW (研究大方向总览 · 差别大的新方向独立开大标题) */}
           {!currentLine ? (
             <div className="researchOverviewGrid">
               {filteredOverviewLines.map((line) => {
                 const hs = line.headlineStudy;
                 const ls = line.latestStudy;
+                const lineEvoMaps = findMapsForLine(line);
+                const primaryMap = lineEvoMaps[0] || null;
                 const showLatestSeparately = ls && hs && ls.id !== hs.id;
                 const [sotaMain] = splitParen(hs?.sota_score || "");
                 return (
@@ -458,6 +595,7 @@ export default function ResearchView() {
                     className="researchCard"
                     onClick={() => {
                       setActiveLineId(line.id);
+                      setDetailTab(lineEvoMaps.length > 0 ? "map" : "table");
                       setSrcFilter("");
                       setQ("");
                       select("");
@@ -467,14 +605,9 @@ export default function ResearchView() {
                     <div className="researchCardHead">
                       <Badge>{line.domain}</Badge>
                       <div className="inline">
-                        {line.gpuJobs.length > 0 && (
-                          <Badge tone="green" title={line.gpuHostSummary}>
-                            {line.gpuJobs.length} GPU 在跑
-                          </Badge>
-                        )}
-                        {line.runningSessions > 0 && (
-                          <Badge tone="blue">
-                            {line.runningSessions} AI
+                        {primaryMap && (
+                          <Badge tone="green">
+                            演进图
                           </Badge>
                         )}
                         {line.latestActivity && (
@@ -486,18 +619,9 @@ export default function ResearchView() {
                     </div>
 
                     <h3>{line.title}</h3>
-                    <p className="researchCardSub clamp1">{line.subtitle}</p>
-
-                    {line.gpuJobs.length > 0 && (
-                      <div className="researchCardGpuBar">
-                        <span className="livePulse" />
-                        <Cpu size={12} />
-                        <strong className="nowrap">
-                          {line.gpuJobs.length} GPU 进程
-                        </strong>
-                        <small className="clamp1">{line.gpuHostSummary}</small>
-                      </div>
-                    )}
+                    <p className="researchCardSub clamp2">
+                      {primaryMap?.best_progress_plain || line.subtitle}
+                    </p>
 
                     {showLatestSeparately && (
                       <div className="researchCardSota">
@@ -584,14 +708,69 @@ export default function ResearchView() {
                   </small>
                 </div>
                 <div className="actions" style={{ margin: 0 }}>
+                  {activeDetailMap && (
+                    <Tabs
+                      values={{ map: "研究演进图", table: "实验明细表" }}
+                      value={detailTab}
+                      onChange={(v) => setDetailTab(v as "map" | "table")}
+                    />
+                  )}
                   <Button
                     className="primary"
                     onClick={() => setLineDispatch(true)}
                   >
-                    派发到 Paseo
+                    继续推进本方向
                   </Button>
                 </div>
               </div>
+
+              {activeDetailMap && detailTab === "map" && (
+                <div className="evoEmbedWrap">
+                  <div className="evoEmbedBar">
+                    <div className="inline">
+                      <GitBranch size={14} />
+                      <strong>{activeDetailMap.title}</strong>
+                      {lineMaps.length > 1 && (
+                        <div className="evoPillRow">
+                          {lineMaps.map((m) => (
+                            <button
+                              key={m.dir_name}
+                              type="button"
+                              className={`evoPill ${activeDetailMap.dir_name === m.dir_name ? "active" : ""}`}
+                              onClick={() => {
+                                const hit = scopedStudies.find(
+                                  (st) =>
+                                    String(st.id || "").toLowerCase().replace(/^rsi-/, "") ===
+                                    m.campaign_id.toLowerCase(),
+                                );
+                                if (hit) select(hit.id);
+                              }}
+                            >
+                              {m.title}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <a
+                      href={activeDetailMap.map_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="evoExtLink"
+                    >
+                      <ExternalLink size={12} /> 新窗口全屏打开
+                    </a>
+                  </div>
+                  <iframe
+                    title={activeDetailMap.title}
+                    src={activeDetailMap.map_url}
+                    className="evoIframe"
+                  />
+                </div>
+              )}
+
+              {(!activeDetailMap || detailTab === "table") && (
+              <>
 
               {currentLine.sessions.length > 0 && (
                 <div className="lineAiStrip">
@@ -798,11 +977,14 @@ export default function ResearchView() {
                   </div>
                 </>
               )}
+              </>
+              )}
             </div>
           )}
         </div>
 
-        {/* Right Sticky Sidebar: Dedicated Live GPU Running Column */}
+        {/* Right Sticky Sidebar: Live GPU Running Column (collapsed by default) */}
+        {showGpuRail && (
         <aside className="researchGpuRail">
           <section className="railCard">
             <header className="railCardHead">
@@ -954,6 +1136,7 @@ export default function ResearchView() {
             )}
           </section>
         </aside>
+        )}
       </div>
 
       {r && (
@@ -1047,8 +1230,8 @@ export default function ResearchView() {
       {lineDispatch && currentLine && (
         <PaseoDispatchModal
           initial={{
-            title: `推进研究项目线 · ${currentLine.title}`,
-            prompt: `【对话式自动科研 · 高自主度探索】\n研究项目线：${currentLine.title}（${currentLine.studies.length} 个子课题 / ${currentLine.armsTotal} 条记录）。\n\n仅守 3 条硬底线，其余充分自主：\n1. 资源合规：选卡用 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\`，绝不碰 5090D / H20-4 / H20-96-4，不抢占同组进程；\n2. 评测诚实：不偷偷改原有基线/评测脚本（觉得旧评测有缺陷可新建补充诊断评测并单列）；\n3. 证据留痕：所有成功、翻车与新架构提案如实入账并同步 Drover /research。\n\n行动自主权：先按需用 \`research_engine organize\` 自动整理已有现状避免重复跑；探索期鼓励先诊断、联网调研对比、大步重构甚至质疑/推翻旧数学框架（先打穿上限，有效后再拆解消融）。\n\n我的本轮科研想法：\n`,
+            title: `推进研究方向 · ${currentLine.title}`,
+            prompt: `【自动科研 · 主模型 Gemini 4 Neon】\n研究方向：${currentLine.title}\n\n规则：\n1. 主模型默认用 Gemini 4 Neon，只有四模型审查阶段才同时启用 Neon + GPT-6.2 Astra + Claude Opus 5.5 + MiniMax M4；\n2. 仅使用 4090 系列算力或 CPU（严禁碰 H200 / H20 / 5090D），每轮自动更新纯中文大白话演进图（evolution_map.html）；\n3. 汇报只用纯中文大白话讲研究进展与直观结论，不报 GPU 调度细节，不用编号；若探索方向与本大标题差别很大，单独新开大标题课题。\n\n本轮想探索的想法：\n`,
           }}
           close={() => setLineDispatch(false)}
         />
@@ -1056,8 +1239,8 @@ export default function ResearchView() {
       {newRsiOpen && (
         <PaseoDispatchModal
           initial={{
-            title: "自动科研对话（高自主度探索）",
-            prompt: `【对话式自动科研 · 自由探索 / 框架共研 / 严格消融】\n仅守 3 条硬底线，其余把思考与架构主动权交给你：\n1. 资源合规：用 \`PYTHONPATH=/opt/drover python3 -m research_engine gpu-probe\` 在 WAM 卡池选卡（绝不碰 5090D / H20-4 / H20-96-4，不杀别人进程）；\n2. 评测诚实：不静默篡改原基线/评测脚本（如发现评测本身有缺陷，可另建补充评测单列）；\n3. 证据留痕：用 \`research_engine\` 自动整理已有现状、记录探索与失败并同步到 Drover /research（无需我手写 YAML）。\n\n鼓励发挥主观能动性：不强制先有数学公式，可先诊断失败案例/调研论文再反推框架；若证据显示当前框架存在结构性上限，直接提出反证与替代数学架构；探索期允许跨模块大改，先打穿再做归因消融。\n\n我的科研痛点、目标或数学想法：\n`,
+            title: "开启新自动科研课题（独立大标题）",
+            prompt: `【端到端自动科研 · 先看领域再选会 · 主模型 Gemini 4 Neon】\n请按以下链路推进：\n1. 先调用 research_engine radar 做纯中文大白话领域调研，再匹配主/备会议；\n2. 与现有大方向差别较大时，自动使用独立 track_id 与新大标题，不混入旧大方向；\n3. 内环统一用 Gemini 4 Neon（MAP-Elites + 新颖度预筛 + 仅用 4090 或 CPU），每轮自动生成纯中文大白话演进图并嵌入 Drover /research；\n4. 验证与审稿阶段出动四模型审查（Gemini 4 Neon + GPT-6.2 Astra + Claude Opus 5.5 + MiniMax M4）；写作严格融合个人正式已发表作品风格 + 同方向高质量范文风格。\n\n我想调研的领域或核心想法：\n`,
           }}
           close={() => setNewRsiOpen(false)}
         />

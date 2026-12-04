@@ -93,15 +93,45 @@ const CORE_LINE_DEFS = [
 
 export const RESEARCH_LINES = CORE_LINE_DEFS;
 
+function cleanStudyHeading(raw) {
+  return String(raw || "")
+    .replace(/^\[(?:RSI|ARK[^\]]*)\]\s*/i, "")
+    .trim();
+}
+
+function slugifyLineKey(raw) {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/^rsi-/, "")
+    .replace(/[-_]?202\d{5}$/, "")
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
 /**
  * Classify a study into a canonical or dynamically derived project line ID.
+ * Studies from genuinely new domains get their OWN top-level line heading instead of
+ * being dumped into `intact-core`.
  * @param {any} study
  * @param {any[]} [dynamicAnchors]
  */
 export function classifyResearchLine(study, dynamicAnchors = []) {
   const id = String(study?.id || "").toLowerCase();
+  const trackId = String(study?.track_id || "").trim();
   const title = String(study?.dataset_task || "");
   const low = title.toLowerCase();
+
+  // Explicit custom track_id isolates distinct research directions into their own top-level heading
+  if (trackId && !CORE_LINE_DEFS.some((d) => d.id === trackId)) {
+    const tSlug = slugifyLineKey(trackId);
+    if (tSlug && tSlug !== "default" && tSlug !== "general") {
+      return `track-${tSlug}`;
+    }
+  }
+  if (trackId && CORE_LINE_DEFS.some((d) => d.id === trackId)) {
+    return trackId;
+  }
 
   // Dynamic future Auto-Research tasks from ARK (e.g. T-0022+) that aren't in the core set
   const mAuto = id.match(/^ark-wam-study-(t-\d+)$/);
@@ -239,14 +269,32 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     return "intact-multitask";
   }
 
+  // Explicit INTACT / SADL core line matches only (no longer swallows unrelated domains!)
+  if (
+    id.includes("intact") ||
+    id.includes("sadl") ||
+    low.includes("intact") ||
+    low.includes("sadl") ||
+    low.includes("handover") ||
+    low.includes("shake_bottle") ||
+    low.includes("4-task") ||
+    low.includes("flow mp") ||
+    title.includes("因子图")
+  ) {
+    return "intact-core";
+  }
+
   // Check dynamic anchors by keyword fallback
   for (const a of dynamicAnchors || []) {
     const uid = String(a?.uid || "").toLowerCase();
-    if (uid && low.includes(uid)) {
+    if (uid && (id.includes(uid) || low.includes(uid))) {
       return `dyn-${uid}`;
     }
   }
-  return "intact-core";
+
+  // Distinct / cross-domain auto-research studies automatically open their own top-level heading
+  const autoSlug = slugifyLineKey(id || title);
+  return autoSlug ? `auto-${autoSlug}` : "intact-core";
 }
 
 /**
@@ -372,16 +420,18 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     }
   }
 
-  // Assign studies
+  // Assign studies; unrelated directions automatically open independent top-level headings
   for (const st of studies) {
     const lid = classifyResearchLine(st, anchors);
     if (!defs.has(lid)) {
+      const cleanTitle = cleanStudyHeading(st.dataset_task) || lid;
+      const isAuto = lid.startsWith("auto-") || lid.startsWith("track-") || String(st.id || "").startsWith("rsi-");
       defs.set(lid, {
         id: lid,
-        title: st.dataset_task || lid,
-        subtitle: st.eval_protocol || "动态研究线",
-        domain: "科研主线",
-        order: 80,
+        title: cleanTitle,
+        subtitle: st.takeaways || st.eval_protocol || "独立自动科研方向",
+        domain: isAuto ? "独立自动科研" : "科研方向",
+        order: isAuto ? 15 : 80,
         studies: [],
         sessions: [],
         gpuJobs: [],
