@@ -245,6 +245,7 @@ export default function ResearchView() {
   const [showAiRail, setShowAiRail] = useState(false);
   const [showGpuRail, setShowGpuRail] = useState(false);
   const [activeOverviewMap, setActiveOverviewMap] = useState<string>("");
+  const [showAllMaps, setShowAllMaps] = useState(false);
   const [detailTab, setDetailTab] = useState<"map" | "table">("map");
   const [collapsedGpuGroups, setCollapsedGpuGroups] = useState<Record<string, boolean>>({});
   const [newRsiOpen, setNewRsiOpen] = useState(false);
@@ -531,7 +532,7 @@ export default function ResearchView() {
                   <span className="researchMetaText">点击直接内嵌查看大白话研究总结与演进脉络</span>
                 </div>
                 <div className="evoPillRow">
-                  {evolutionMaps.map((m) => {
+                  {(showAllMaps ? evolutionMaps : evolutionMaps.slice(0, 8)).map((m) => {
                     const isOpen = activeOverviewMap === m.dir_name;
                     return (
                       <button
@@ -539,11 +540,22 @@ export default function ResearchView() {
                         type="button"
                         className={`evoPill ${isOpen ? "active" : ""}`}
                         onClick={() => setActiveOverviewMap(isOpen ? "" : m.dir_name)}
+                        title={`${m.title}（${m.nodes_count || 0} 个探索节点）`}
                       >
                         {m.title}
+                        {m.nodes_count > 0 ? ` · ${m.nodes_count}` : ""}
                       </button>
                     );
                   })}
+                  {evolutionMaps.length > 8 && (
+                    <button
+                      type="button"
+                      className="evoPill"
+                      onClick={() => setShowAllMaps((v) => !v)}
+                    >
+                      {showAllMaps ? "收起历史" : `展开全部 (${evolutionMaps.length})`}
+                    </button>
+                  )}
                 </div>
               </div>
               {activeOverviewMap && (() => {

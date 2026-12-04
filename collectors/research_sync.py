@@ -31,7 +31,7 @@ from common import parser, post  # noqa: E402
 from research_engine.organizer import _scan_local_dir, _slugify  # noqa: E402
 
 DIR_MATCH_RE = re.compile(
-    r"(ablation|vt-jepa|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain|vla-flow|flow-rl|rgbd|robotwin|tride)",
+    r"(ablation|vt-jepa|omniphys|omnireset|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain|vla-flow|flow-rl|rgbd|robotwin|tride)",
     re.I,
 )
 SKIP_DIRS = {
@@ -319,11 +319,145 @@ def collect_from_rsi_db(db_path: Path) -> list[dict]:
     return studies
 
 
+def _collect_stage0_campaign_study(cdir: Path) -> dict | None:
+    """Synthesize a Drover study for Stage 0 multi-track auto-research dirs (e.g. newton-solver-auto-20261204)."""
+    plan_md = cdir / "research_master_plan.md"
+    stage0_json = cdir / "stage0_all_tracks.json"
+    if not plan_md.exists() and not stage0_json.exists():
+        return None
+    slug = cdir.name
+    title = slug
+    goal = ""
+    if plan_md.exists():
+        txt = plan_md.read_text(encoding="utf-8", errors="ignore")
+        for ln in txt.splitlines():
+            if ln.startswith("# "):
+                title = ln[2:].strip()
+            elif "目标：" in ln and not goal:
+                goal = re.sub(r"[>*`]", "", ln.split("目标：", 1)[1]).strip()
+    mtime_ts = max(
+        (p.stat().st_mtime for p in (plan_md, stage0_json) if p.exists()),
+        default=cdir.stat().st_mtime,
+    )
+    run_dt = datetime.fromtimestamp(mtime_ts, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+
+    arms: list[dict] = []
+    if stage0_json.exists():
+        try:
+            tracks = json.loads(stage0_json.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(tracks, dict):
+                for tid, tinfo in sorted(tracks.items()):
+                    if not isinstance(tinfo, dict):
+                        continue
+                    cn_name = str(tinfo.get("cn_name") or tid)
+                    ideation = tinfo.get("ideation") if isinstance(tinfo.get("ideation"), dict) else {}
+                    t_arms = ideation.get("arms") if isinstance(ideation.get("arms"), list) else []
+                    for ai, a in enumerate(t_arms):
+                        if not isinstance(a, dict):
+                            continue
+                        aname = str(a.get("arm_name") or f"{cn_name}-方案{ai + 1}")
+                        short_name = aname.split("：", 1)[0].strip() if "：" in aname else aname[:32]
+                        arms.append({
+                            "id": f"rsi-{slug}-{_slugify(f'{tid}_{ai+1}')[:32]}",
+                            "study_id": f"rsi-{slug}",
+                            "arm_name": f"{cn_name} · {short_name}"[:80],
+                            "single_change": str(a.get("single_change") or aname)[:240],
+                            "primary_metric": "",
+                            "aux_metric": f"Stage 0 已立项 · {a.get('proposed_by') or '多模型协同'}"[:200],
+                            "delta_vs_baseline": "Stage 0",
+                            "seeds_done": 0,
+                            "seeds_total": 1,
+                            "status": "running",
+                            "data_source": f"stage0:{slug}",
+                            "owner": "自动科研整理",
+                            "run_date": run_dt,
+                        })
+        except Exception:
+            pass
+    if not arms:
+        arms.append({
+            "id": f"rsi-{slug}-stage0",
+            "study_id": f"rsi-{slug}",
+            "arm_name": "Stage 0 调研与总方案",
+            "single_change": (goal or title)[:240],
+            "primary_metric": "",
+            "aux_metric": "Stage 0 规划中",
+            "delta_vs_baseline": "Stage 0",
+            "seeds_done": 0,
+            "seeds_total": 1,
+            "status": "running",
+            "data_source": f"stage0:{slug}",
+            "owner": "自动科研整理",
+            "run_date": run_dt,
+        })
+    return {
+        "id": f"rsi-{slug}",
+        "dataset_task": title,
+        "eval_protocol": "Stage 0 文献雷达 + 四模型发散收口 -> 4090 正交实跑",
+        "sota_arm": arms[0]["arm_name"],
+        "sota_score": "运行中",
+        "baseline_arm": "内置对照基线",
+        "baseline_score": "",
+        "delta_text": f"{len(arms)} 候选方案",
+        "owner": "自动科研整理",
+        "takeaways": (goal or f"Stage 0 已凝练 {len(arms)} 个候选机制臂，准备进入 4090 实跑对比")[:240],
+        "status": "active",
+        "arms": arms,
+    }
+
+
+def _overlay_drover_auto_summary(cdir: Path, study: dict) -> dict:
+    """Overlay live running arms from drover_auto_summary.json (e.g. dex-lodo-20261203) onto the study."""
+    as_path = cdir / "drover_auto_summary.json"
+    if not as_path.exists():
+        return study
+    try:
+        data = json.loads(as_path.read_text(encoding="utf-8", errors="ignore"))
+        if not isinstance(data, dict):
+            return study
+    except Exception:
+        return study
+    slug = cdir.name
+    run_dt = str(data.get("updated_at_beijing") or "")[:16].replace("T", " ") or datetime.fromtimestamp(as_path.stat().st_mtime, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+    host = str(data.get("host") or "")
+    arms = list(study.get("arms") or [])
+    seen = {a.get("arm_name") for a in arms}
+    for k, v in data.items():
+        if not k.startswith("active_runs") or not isinstance(v, dict):
+            continue
+        for rname, rinfo in v.items():
+            if not isinstance(rinfo, dict) or rname in seen:
+                continue
+            seen.add(rname)
+            st = str(rinfo.get("status") or "running").lower()
+            src_step = rinfo.get("source_step")
+            tgt_step = rinfo.get("target_total_steps")
+            aux = f"{host} GPU{rinfo.get('gpu', '?')} · 步数 {src_step}->{tgt_step}" if src_step is not None else f"{host} 运行中"
+            arm_obj = {
+                "id": f"rsi-{slug}-{_slugify(rname)[:32]}",
+                "study_id": study["id"],
+                "arm_name": rname,
+                "single_change": f"自动科研在跑 · {aux}"[:240],
+                "primary_metric": "",
+                "aux_metric": aux[:200],
+                "delta_vs_baseline": "在跑",
+                "seeds_done": 0,
+                "seeds_total": 1,
+                "status": "running" if st != "done" else "done",
+                "data_source": f"auto-summary:{slug}",
+                "owner": "自动科研整理",
+                "run_date": run_dt,
+            }
+            arms.insert(0, arm_obj)
+    return {**study, "arms": arms}
+
+
 def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
-    """Parse synced status_map.md files on Contabo so clicking refresh on Contabo also re-syncs them."""
+    """Parse synced status_map.md, Stage 0 plans, and drover_auto_summary.json on Contabo."""
     if not campaigns_root.exists():
         return []
     studies: list[dict] = []
+    seen_slugs: set[str] = set()
     for sm in sorted(campaigns_root.glob("*/status_map.md")):
         slug = sm.parent.name
         txt = sm.read_text(encoding="utf-8", errors="ignore")
@@ -365,9 +499,10 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
                     })
         if not arms:
             continue
+        seen_slugs.add(slug)
         best = arms[0]
         base = arms[-1]
-        studies.append({
+        st = {
             "id": f"rsi-{slug}",
             "dataset_task": title,
             "eval_protocol": proto,
@@ -380,17 +515,26 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
             "takeaways": f"共整理 {len(arms)} 个 Arm · 最优 {best['arm_name']} ({best['aux_metric']})"[:240],
             "status": "active",
             "arms": arms,
-        })
+        }
+        studies.append(_overlay_drover_auto_summary(sm.parent, st))
+
+    # Also discover Stage 0 multi-track campaigns without status_map.md yet
+    for ent in sorted(campaigns_root.iterdir()):
+        if not ent.is_dir() or ent.name.startswith(".") or ent.name in seen_slugs:
+            continue
+        st0 = _collect_stage0_campaign_study(ent)
+        if st0:
+            studies.append(st0)
     return studies
 
 
 def _discover_wam_ssh_hosts(ssh_config: Path) -> list[str]:
-    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (never 5090D-* / H20-4 / H20-96-4)."""
+    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (4090 only; never H200-* / H20-* / 5090D-* / Pro6000D-*)."""
     import shlex
     from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
 
-    allow_re = re.compile(r"^(?:H200-[12]|H20-(?:96-)?[123]|4090-(?:48-)?[0-9]+)$", re.I)
-    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H20-(?:96-)?4)(?:$|[^a-z0-9])", re.I)
+    allow_re = re.compile(r"^4090-(?:48-)?[0-9]+$", re.I)
+    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+|Pro6000D-[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
     if not ssh_config.exists():
         return []
     found: list[str] = []
@@ -469,7 +613,8 @@ def _scan_one_remote_host(host: str, base_paths: list[str], max_dirs: int = 12, 
         "    continue\n"
         "  if any(b in lowc for b in ('grep','telemetry','observer154x','openagents','labweft','http.server','archive_receiver','webui.py','compile_worker','sshd','apport')):\n"
         "    continue\n"
-        "  m_dir = re.search(r'/(?:mnt/nas-h/wqz|data/(?:rhg-)?wqz)/([A-Za-z0-9_.-]+)', cmd)\n"
+        "  m_sub = re.search(r'/(?:mnt/nas-h/wqz|data/(?:rhg-)?wqz)/intact-releases/([A-Za-z0-9_.-]+)', cmd)\n"
+        "  m_dir = m_sub or re.search(r'/(?:mnt/nas-h/wqz|data/(?:rhg-)?wqz)/([A-Za-z0-9_.-]+)', cmd)\n"
         "  dname = m_dir.group(1) if m_dir else ''\n"
         "  m_out = re.search(r'(?:--output|--out)\\s+[^\\s]*/runs/([A-Za-z0-9_.-]+)', cmd)\n"
         "  m_arm = re.search(r'--arm\\s+([A-Za-z0-9_.-]+)', cmd)\n"
@@ -710,9 +855,32 @@ def main() -> None:
             )
             live_jobs.extend(rem_jobs)
             for st in rem_studies:
-                by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
+                prev = by_id.get(st["id"])
+                merged = _merge_study(prev, st)
+                by_id[st["id"]] = merged
+                # Write back richer/fresher remote status_map.md so evolution maps auto-iterate as 4090 runs progress
+                if not args.dry_run and args.campaigns_dir:
+                    prev_done = sum(1 for a in (prev.get("arms") or []) if a.get("primary_metric")) if prev else 0
+                    rem_done = sum(1 for a in (st.get("arms") or []) if a.get("primary_metric"))
+                    prev_dt = _study_max_date(prev) if prev else ""
+                    rem_dt = _study_max_date(st)
+                    if rem_done > prev_done or (rem_done > 0 and rem_dt > prev_dt) or (prev is None and len(st.get("arms") or []) > 0):
+                        try:
+                            write_status_map(args.campaigns_dir, st["dataset_task"], merged, run_date=rem_dt)
+                        except Exception:
+                            pass
         for st in collect_from_rsi_db(args.rsi_db):
             by_id[st["id"]] = _merge_study(by_id.get(st["id"]), st)
+
+    # Incrementally auto-generate / refresh pure-Chinese evolution maps for all campaigns
+    maps_stat = {"updated": 0, "unchanged": 0, "total_maps": 0}
+    if not args.dry_run and args.campaigns_dir:
+        try:
+            from research_engine.labweft_bridge import sync_all_campaign_evolution_maps  # noqa: E402
+
+            maps_stat = sync_all_campaign_evolution_maps(args.campaigns_dir, rsi_db=args.rsi_db)
+        except Exception as exc:
+            print(f"research_sync: evolution_map sync warning: {exc}", file=sys.stderr)
 
     if not args.dry_run and not args.scan_root and args.live_jobs_out:
         try:
@@ -739,7 +907,10 @@ def main() -> None:
         return
     for i in range(0, len(studies), 5):
         post(args, "ablation/sync", {"studies": studies[i : i + 5]})
-    print(f"research_sync: synced studies={len(studies)}, arms={total_arms}, live_jobs={len(live_jobs)}")
+    print(
+        f"research_sync: synced studies={len(studies)}, arms={total_arms}, live_jobs={len(live_jobs)}, "
+        f"maps_updated={maps_stat.get('updated', 0)}, maps_total={maps_stat.get('total_maps', 0)}"
+    )
 
 
 if __name__ == "__main__":
