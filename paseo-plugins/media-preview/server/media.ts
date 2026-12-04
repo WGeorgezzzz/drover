@@ -1,0 +1,235 @@
+import type { RpcInput } from "@getpaseo/plugin";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import {
+  classifyMediaExt,
+  mimeForExt,
+  type listWorkspaceMediaRpc,
+  type MediaItem,
+  type readMediaThumbRpc,
+} from "../shared/media";
+
+const IGNORED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".cache",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".tox",
+  "target",
+  "wandb",
+  ".conda",
+  ".expo",
+  ".paseo",
+  "site-packages",
+  "dist-info",
+]);
+
+const MAX_SCANNED_DIRS = 600;
+const MAX_COLLECTED_ITEMS = 1200;
+const TIME_BUDGET_MS = 1200;
+
+function toPosixRel(rel: string): string {
+  return rel.split(path.sep).join("/");
+}
+
+async function resolveSafePath(rootDir: string, relPath: string): Promise<string | null> {
+  const realRoot = await fs.realpath(rootDir).catch(() => path.resolve(rootDir));
+  const candidate = path.resolve(realRoot, relPath);
+  const rel = path.relative(realRoot, candidate);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  const realTarget = await fs.realpath(candidate).catch(() => null);
+  if (!realTarget) return null;
+  const realRel = path.relative(realRoot, realTarget);
+  if (realRel.startsWith("..") || path.isAbsolute(realRel)) return null;
+  return realTarget;
+}
+
+export async function listWorkspaceMedia(
+  input: RpcInput<typeof listWorkspaceMediaRpc>,
+) {
+  const root = path.resolve(input.workspaceDir);
+  const rawSubDir = (input.subDir ?? "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const maxDepth = input.maxDepth ?? 5;
+  const limit = input.limit ?? 200;
+  const kindFilter = input.kind ?? "all";
+  const query = (input.query ?? "").trim().toLowerCase();
+  const sort = input.sort ?? "newest";
+
+  const counts = { image: 0, video: 0, audio: 0, pdf: 0, model3d: 0 };
+  const allItems: MediaItem[] = [];
+  let truncated = false;
+
+  let startDir = root;
+  if (rawSubDir) {
+    const resolvedSub = await resolveSafePath(root, rawSubDir);
+    if (!resolvedSub) {
+      return { root, subDir: rawSubDir, total: 0, truncated: false, counts, items: [] };
+    }
+    startDir = resolvedSub;
+  }
+
+  const startStat = await fs.stat(startDir).catch(() => null);
+  if (!startStat || !startStat.isDirectory()) {
+    return { root, subDir: rawSubDir, total: 0, truncated: false, counts, items: [] };
+  }
+
+  const deadline = Date.now() + TIME_BUDGET_MS;
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: startDir, depth: 0 }];
+  let visitedDirs = 0;
+
+  while (queue.length > 0) {
+    if (Date.now() > deadline || visitedDirs >= MAX_SCANNED_DIRS || allItems.length >= MAX_COLLECTED_ITEMS) {
+      truncated = true;
+      break;
+    }
+
+    const current = queue.shift()!;
+    visitedDirs += 1;
+
+    const entries = await fs.readdir(current.dir, { withFileTypes: true }).catch(() => null);
+    if (!entries) continue;
+
+    const childDirs: string[] = [];
+    const candidateFiles: Array<{ fullPath: string; name: string; ext: string; kind: MediaItem["kind"] }> = [];
+
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") && entry.name !== ".media") {
+        if (entry.isDirectory()) continue;
+      }
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
+        if (current.depth < maxDepth) {
+          childDirs.push(path.join(current.dir, entry.name));
+        }
+        continue;
+      }
+      if (!entry.isFile()) continue;
+
+      const dot = entry.name.lastIndexOf(".");
+      if (dot < 0) continue;
+      const ext = entry.name.slice(dot + 1).toLowerCase();
+      const kind = classifyMediaExt(ext);
+      if (!kind) continue;
+
+      const fullPath = path.join(current.dir, entry.name);
+      if (query) {
+        const relLower = toPosixRel(path.relative(root, fullPath)).toLowerCase();
+        if (!relLower.includes(query)) continue;
+      }
+      candidateFiles.push({ fullPath, name: entry.name, ext, kind });
+    }
+
+    // At depth 0, sort subdirectories by most-recently-modified first so active projects surface immediately
+    if (current.depth === 0 && childDirs.length > 1) {
+      const dirStats = await Promise.all(
+        childDirs.map(async (d) => {
+          const st = await fs.stat(d).catch(() => null);
+          return { d, mtime: st?.mtimeMs ?? 0 };
+        }),
+      );
+      dirStats.sort((a, b) => b.mtime - a.mtime);
+      for (const ds of dirStats) {
+        queue.push({ dir: ds.d, depth: 1 });
+      }
+    } else {
+      for (const d of childDirs) {
+        queue.push({ dir: d, depth: current.depth + 1 });
+      }
+    }
+
+    // Batch stat candidate media files concurrently
+    const BATCH = 32;
+    for (let i = 0; i < candidateFiles.length; i += BATCH) {
+      if (Date.now() > deadline || allItems.length >= MAX_COLLECTED_ITEMS) {
+        truncated = true;
+        break;
+      }
+      const slice = candidateFiles.slice(i, i + BATCH);
+      const results = await Promise.all(
+        slice.map(async (f) => {
+          const st = await fs.stat(f.fullPath).catch(() => null);
+          if (!st || !st.isFile()) return null;
+          return { f, st };
+        }),
+      );
+      for (const r of results) {
+        if (!r) continue;
+        counts[r.f.kind] += 1;
+        if (kindFilter === "all" || kindFilter === r.f.kind) {
+          const relPath = toPosixRel(path.relative(root, r.f.fullPath));
+          const dirRel = toPosixRel(path.dirname(relPath));
+          allItems.push({
+            relPath,
+            absPath: r.f.fullPath,
+            name: r.f.name,
+            dir: dirRel === "." ? "" : dirRel,
+            ext: r.f.ext,
+            kind: r.f.kind,
+            mimeType: mimeForExt(r.f.ext),
+            size: r.st.size,
+            modifiedAt: r.st.mtime.toISOString(),
+          });
+          if (allItems.length >= MAX_COLLECTED_ITEMS) {
+            truncated = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (sort === "newest") {
+    allItems.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt) || a.name.localeCompare(b.name));
+  } else if (sort === "size") {
+    allItems.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name));
+  } else {
+    allItems.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  }
+
+  const total = allItems.length;
+  const items = allItems.slice(0, limit);
+  if (total > limit) truncated = true;
+
+  return {
+    root,
+    subDir: rawSubDir,
+    total,
+    truncated,
+    counts,
+    items,
+  };
+}
+
+export async function readMediaThumb(input: RpcInput<typeof readMediaThumbRpc>) {
+  const maxBytes = input.maxBytes ?? 1.5 * 1024 * 1024;
+  const resolved = await resolveSafePath(input.workspaceDir, input.relPath);
+  if (!resolved) {
+    return { ok: false, size: 0, reason: "Path outside workspace or missing" };
+  }
+  const st = await fs.stat(resolved).catch(() => null);
+  if (!st || !st.isFile()) {
+    return { ok: false, size: 0, reason: "Not a file" };
+  }
+  const kind = classifyMediaExt(resolved);
+  if (kind !== "image") {
+    return { ok: false, size: st.size, reason: "Only image thumbnails are inlined" };
+  }
+  if (st.size > maxBytes) {
+    return { ok: false, size: st.size, reason: "File exceeds thumbnail inline limit" };
+  }
+  const buf = await fs.readFile(resolved);
+  const mimeType = mimeForExt(resolved);
+  return {
+    ok: true,
+    dataUrl: `data:${mimeType};base64,${buf.toString("base64")}`,
+    mimeType,
+    size: st.size,
+  };
+}

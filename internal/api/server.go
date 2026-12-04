@@ -234,11 +234,50 @@ func Protect(token string, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+var artifactMIMEs = map[string]string{
+	".mp4":  "video/mp4",
+	".m4v":  "video/mp4",
+	".webm": "video/webm",
+	".mov":  "video/quicktime",
+	".ogv":  "video/ogg",
+	".mkv":  "video/x-matroska",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".opus": "audio/ogg",
+	".m4a":  "audio/mp4",
+	".flac": "audio/flac",
+	".aac":  "audio/aac",
+	".pdf":  "application/pdf",
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".svg":  "image/svg+xml",
+	".avif": "image/avif",
+	".bmp":  "image/bmp",
+	".ico":  "image/x-icon",
+	".glb":  "model/gltf-binary",
+	".gltf": "model/gltf+json",
+	".stl":  "model/stl",
+	".obj":  "text/plain; charset=utf-8",
+	".ply":  "application/octet-stream",
+	".json": "application/json; charset=utf-8",
+	".md":   "text/plain; charset=utf-8",
+	".log":  "text/plain; charset=utf-8",
+	".txt":  "text/plain; charset=utf-8",
+	".diff": "text/plain; charset=utf-8",
+	".csv":  "text/plain; charset=utf-8",
+	".tsv":  "text/plain; charset=utf-8",
+}
+
 func Artifact(roots []string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Query().Get("path")
 		ext := strings.ToLower(filepath.Ext(p))
-		if !strings.Contains("|.mp4|.png|.jpg|.jpeg|.svg|.json|.md|.log|.txt|.diff|", "|"+ext+"|") {
+		mimeType, ok := artifactMIMEs[ext]
+		if !ok {
 			http.Error(w, "unsupported artifact", 403)
 			return
 		}
@@ -268,11 +307,13 @@ func Artifact(roots []string) http.HandlerFunc {
 			if e != nil || !st.Mode().IsRegular() {
 				continue
 			}
-			w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			if ext == ".log" || ext == ".md" || ext == ".diff" {
-				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			if ext == ".pdf" {
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'")
+			} else {
+				w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Type", mimeType)
 			http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 			return
 		}
