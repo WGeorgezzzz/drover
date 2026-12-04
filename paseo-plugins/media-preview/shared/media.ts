@@ -4,6 +4,11 @@ import { z } from "zod";
 export const VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "m4v", "ogv", "mkv"] as const;
 export const AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "m4a", "flac", "aac", "opus"] as const;
 export const PDF_EXTENSIONS = ["pdf"] as const;
+export const DOCX_EXTENSIONS = ["docx"] as const;
+export const PPTX_EXTENSIONS = ["pptx"] as const;
+export const MARKDOWN_EXTENSIONS = ["md", "markdown"] as const;
+export const TABLE_EXTENSIONS = ["xlsx", "csv", "tsv"] as const;
+export const HTML_EXTENSIONS = ["html", "htm"] as const;
 export const MODEL3D_EXTENSIONS = ["glb", "gltf", "obj", "stl", "ply"] as const;
 export const EXTRA_IMAGE_EXTENSIONS = ["avif", "bmp", "ico"] as const;
 export const BUILTIN_IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg"] as const;
@@ -12,7 +17,16 @@ export const ALL_IMAGE_EXTENSIONS = [
   ...EXTRA_IMAGE_EXTENSIONS,
 ] as const;
 
-export const mediaKindSchema = z.enum(["image", "video", "audio", "pdf", "model3d"]);
+export const mediaKindSchema = z.enum([
+  "image",
+  "video",
+  "audio",
+  "pdf",
+  "document",
+  "table",
+  "html",
+  "model3d",
+]);
 export type MediaKind = z.infer<typeof mediaKindSchema>;
 
 const EXT_TO_KIND: Record<string, MediaKind> = {};
@@ -20,6 +34,11 @@ for (const e of ALL_IMAGE_EXTENSIONS) EXT_TO_KIND[e] = "image";
 for (const e of VIDEO_EXTENSIONS) EXT_TO_KIND[e] = "video";
 for (const e of AUDIO_EXTENSIONS) EXT_TO_KIND[e] = "audio";
 for (const e of PDF_EXTENSIONS) EXT_TO_KIND[e] = "pdf";
+for (const e of [...DOCX_EXTENSIONS, ...PPTX_EXTENSIONS, ...MARKDOWN_EXTENSIONS]) {
+  EXT_TO_KIND[e] = "document";
+}
+for (const e of TABLE_EXTENSIONS) EXT_TO_KIND[e] = "table";
+for (const e of HTML_EXTENSIONS) EXT_TO_KIND[e] = "html";
 for (const e of MODEL3D_EXTENSIONS) EXT_TO_KIND[e] = "model3d";
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -37,6 +56,15 @@ const EXT_TO_MIME: Record<string, string> = {
   flac: "audio/flac",
   aac: "audio/aac",
   pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  html: "text/html",
+  htm: "text/html",
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -111,7 +139,9 @@ export const listWorkspaceMediaRpc = defineRpc({
   input: z.object({
     workspaceDir: z.string().min(1),
     subDir: z.string().optional(),
-    kind: z.enum(["all", "image", "video", "audio", "pdf", "model3d"]).optional(),
+    kind: z
+      .enum(["all", "image", "video", "audio", "pdf", "document", "table", "html", "model3d"])
+      .optional(),
     query: z.string().optional(),
     maxDepth: z.number().int().min(1).max(10).optional(),
     limit: z.number().int().min(1).max(500).optional(),
@@ -127,6 +157,9 @@ export const listWorkspaceMediaRpc = defineRpc({
       video: z.number(),
       audio: z.number(),
       pdf: z.number(),
+      document: z.number(),
+      table: z.number(),
+      html: z.number(),
       model3d: z.number(),
     }),
     items: z.array(mediaItemSchema),
@@ -146,5 +179,68 @@ export const readMediaThumbRpc = defineRpc({
     mimeType: z.string().optional(),
     size: z.number(),
     reason: z.string().optional(),
+  }),
+});
+
+export const docxBlockSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("heading"), level: z.number(), text: z.string() }),
+  z.object({ type: z.literal("paragraph"), text: z.string(), isList: z.boolean().optional() }),
+  z.object({ type: z.literal("table"), rows: z.array(z.array(z.string())) }),
+  z.object({ type: z.literal("image"), dataUrl: z.string(), alt: z.string() }),
+]);
+
+export const parseDocxRpc = defineRpc({
+  name: "media.parse_docx",
+  input: z.object({
+    workspaceDir: z.string().min(1),
+    filePath: z.string().min(1),
+  }),
+  output: z.object({
+    title: z.string(),
+    wordCount: z.number(),
+    blockCount: z.number(),
+    truncated: z.boolean(),
+    blocks: z.array(docxBlockSchema),
+  }),
+});
+
+export const parseXlsxRpc = defineRpc({
+  name: "media.parse_xlsx",
+  input: z.object({
+    workspaceDir: z.string().min(1),
+    filePath: z.string().min(1),
+    maxRows: z.number().int().min(10).max(2000).optional(),
+  }),
+  output: z.object({
+    sheets: z.array(
+      z.object({
+        name: z.string(),
+        rowCount: z.number(),
+        colCount: z.number(),
+        truncated: z.boolean(),
+        rows: z.array(z.array(z.string())),
+      }),
+    ),
+  }),
+});
+
+export const parsePptxRpc = defineRpc({
+  name: "media.parse_pptx",
+  input: z.object({
+    workspaceDir: z.string().min(1),
+    filePath: z.string().min(1),
+  }),
+  output: z.object({
+    slideCount: z.number(),
+    slides: z.array(
+      z.object({
+        index: z.number(),
+        title: z.string(),
+        texts: z.array(z.string()),
+        tables: z.array(z.array(z.array(z.string()))),
+        images: z.array(z.object({ dataUrl: z.string(), alt: z.string() })),
+        notes: z.string(),
+      }),
+    ),
   }),
 });

@@ -116,7 +116,7 @@ function useMediaSourceUrl(file: PluginFile, preferStream: boolean): {
 
 // ---------------- Shared UI Primitives ----------------
 
-function PillButton({
+export function PillButton({
   label,
   icon,
   active,
@@ -171,7 +171,7 @@ function PillButton({
   );
 }
 
-function PanelHeader({
+export function PanelHeader({
   title,
   meta,
   badge,
@@ -258,7 +258,7 @@ function PanelHeader({
   );
 }
 
-function ErrorBox({ message, theme }: { message: string; theme: PluginTheme }) {
+export function ErrorBox({ message, theme }: { message: string; theme: PluginTheme }) {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 10 }}>
       <Icon name="AlertCircle" size={28} color={theme.colors.statusDanger} />
@@ -799,6 +799,9 @@ const KIND_TABS: Array<{ key: "all" | MediaKind; label: string; icon: string }> 
   { key: "video", label: "视频", icon: "Film" },
   { key: "audio", label: "音频", icon: "Music" },
   { key: "pdf", label: "PDF", icon: "FileText" },
+  { key: "document", label: "文档", icon: "BookOpen" },
+  { key: "table", label: "表格", icon: "Table" },
+  { key: "html", label: "HTML", icon: "Globe" },
   { key: "model3d", label: "3D", icon: "Box" },
 ];
 
@@ -807,6 +810,9 @@ const KIND_ICON: Record<MediaKind, string> = {
   video: "Film",
   audio: "Music",
   pdf: "FileText",
+  document: "BookOpen",
+  table: "Table",
+  html: "Globe",
   model3d: "Box",
 };
 
@@ -999,7 +1005,14 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
 
   const counts = mediaQuery.data?.counts;
   const totalAll = counts
-    ? counts.image + counts.video + counts.audio + counts.pdf + counts.model3d
+    ? counts.image +
+      counts.video +
+      counts.audio +
+      counts.pdf +
+      counts.document +
+      counts.table +
+      counts.html +
+      counts.model3d
     : 0;
 
   return (
@@ -1163,7 +1176,7 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
             未找到匹配的多媒体文件
           </Text>
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, textAlign: "center" }}>
-            支持图片、视频（MP4/WebM/MOV）、音频（MP3/WAV/OGG/FLAC）、PDF 与 3D 模型（GLB/OBJ/STL/PLY）。
+            支持图片、视频、音频、PDF、文档（DOCX/PPTX/MD）、表格（XLSX/CSV/TSV）、HTML 与 3D 模型（GLB/OBJ/STL/PLY）。
           </Text>
         </View>
       ) : (

@@ -399,7 +399,7 @@ export function WebExtraImageView({
 // ---------------- Gallery Thumbnail ----------------
 
 export interface WebGalleryThumbProps {
-  kind: "image" | "video" | "audio" | "pdf" | "model3d";
+  kind: "image" | "video" | "audio" | "pdf" | "document" | "table" | "html" | "model3d";
   src: string | null;
   alt: string;
   theme: PluginTheme;
@@ -1028,5 +1028,223 @@ export function Web3DView({ mesh, mode, showGrid, theme, cameraActionRef }: Web3
       },
       "左键旋转 · 右键/Shift 平移 · 滚轮缩放 · 双击重置",
     ),
+  );
+}
+
+// ---------------- Interactive Table Viewer (XLSX / CSV / TSV) ----------------
+
+export interface WebTableViewProps {
+  headers: string[];
+  rows: string[][];
+  sortCol: number | null;
+  sortDir: "asc" | "desc";
+  selectedCell: { row: number; col: number } | null;
+  onSort: (col: number) => void;
+  onSelectCell: (row: number, col: number, value: string) => void;
+  theme: PluginTheme;
+}
+
+export function WebTableView({
+  headers,
+  rows,
+  sortCol,
+  sortDir,
+  selectedCell,
+  onSort,
+  onSelectCell,
+  theme,
+}: WebTableViewProps) {
+  if (Platform.OS !== "web") return null;
+
+  const dark = isDarkSurface(theme.colors.surface0);
+  const zebraBg = dark ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.022)";
+  const selectedBg = dark ? "rgba(56, 189, 248, 0.16)" : "rgba(32, 116, 74, 0.12)";
+
+  return createElement(
+    "div",
+    {
+      style: {
+        flex: 1,
+        minHeight: 0,
+        overflow: "auto",
+        borderRadius: 8,
+        border: `1px solid ${theme.colors.border}`,
+        backgroundColor: theme.colors.surface0,
+      },
+    },
+    createElement(
+      "table",
+      {
+        style: {
+          width: "100%",
+          borderCollapse: "separate",
+          borderSpacing: 0,
+          fontSize: 12.5,
+          color: theme.colors.foreground,
+          fontFamily: "ui-sans-serif, system-ui, -apple-system, sans-serif",
+        },
+      },
+      createElement(
+        "thead",
+        null,
+        createElement(
+          "tr",
+          null,
+          createElement(
+            "th",
+            {
+              style: {
+                position: "sticky",
+                top: 0,
+                left: 0,
+                zIndex: 3,
+                width: 44,
+                minWidth: 44,
+                padding: "7px 8px",
+                textAlign: "right",
+                fontWeight: 600,
+                fontSize: 11,
+                color: theme.colors.foregroundMuted,
+                backgroundColor: theme.colors.surface2,
+                borderBottom: `1px solid ${theme.colors.border}`,
+                borderRight: `1px solid ${theme.colors.border}`,
+              },
+            },
+            "#",
+          ),
+          ...headers.map((h, ci) => {
+            const active = sortCol === ci;
+            const arrow = active ? (sortDir === "asc" ? " ▲" : " ▼") : "";
+            return createElement(
+              "th",
+              {
+                key: ci,
+                title: `${h || `列 ${ci + 1}`}（点击排序）`,
+                onClick: () => onSort(ci),
+                style: {
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 2,
+                  padding: "7px 10px",
+                  textAlign: "left",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
+                  userSelect: "none",
+                  backgroundColor: theme.colors.surface2,
+                  color: active ? theme.colors.accent : theme.colors.foreground,
+                  borderBottom: `1px solid ${theme.colors.border}`,
+                  borderRight: `1px solid ${theme.colors.border}`,
+                  maxWidth: 280,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                },
+              },
+              `${h || `Col ${ci + 1}`}${arrow}`,
+            );
+          }),
+        ),
+      ),
+      createElement(
+        "tbody",
+        null,
+        ...rows.map((r, ri) =>
+          createElement(
+            "tr",
+            {
+              key: ri,
+              style: { backgroundColor: ri % 2 === 1 ? zebraBg : "transparent" },
+            },
+            createElement(
+              "td",
+              {
+                style: {
+                  position: "sticky",
+                  left: 0,
+                  zIndex: 1,
+                  padding: "5px 8px",
+                  textAlign: "right",
+                  fontSize: 11,
+                  color: theme.colors.foregroundMuted,
+                  backgroundColor: theme.colors.surface1,
+                  borderBottom: `1px solid ${theme.colors.border}`,
+                  borderRight: `1px solid ${theme.colors.border}`,
+                  userSelect: "none",
+                },
+              },
+              String(ri + 1),
+            ),
+            ...headers.map((_, ci) => {
+              const val = r[ci] ?? "";
+              const isNum = val !== "" && !Number.isNaN(Number(val.replace(/,/g, "")));
+              const isSel = selectedCell?.row === ri && selectedCell?.col === ci;
+              return createElement(
+                "td",
+                {
+                  key: ci,
+                  title: val,
+                  onClick: () => onSelectCell(ri, ci, val),
+                  style: {
+                    padding: "5px 10px",
+                    borderBottom: `1px solid ${theme.colors.border}`,
+                    borderRight: `1px solid ${theme.colors.border}`,
+                    maxWidth: 320,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    textAlign: isNum ? "right" : "left",
+                    fontVariantNumeric: isNum ? "tabular-nums" : undefined,
+                    backgroundColor: isSel ? selectedBg : undefined,
+                    cursor: "pointer",
+                  },
+                },
+                val,
+              );
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// ---------------- Enhanced HTML Preview Frame ----------------
+
+export interface WebHtmlFrameProps {
+  html: string;
+  title: string;
+  theme: PluginTheme;
+  allowScripts: boolean;
+}
+
+export function WebHtmlFrame({ html, title, theme, allowScripts }: WebHtmlFrameProps) {
+  if (Platform.OS !== "web") return null;
+
+  return createElement(
+    "div",
+    {
+      style: {
+        flex: 1,
+        minHeight: 0,
+        display: "flex",
+        borderRadius: 10,
+        overflow: "hidden",
+        border: `1px solid ${theme.colors.border}`,
+        backgroundColor: "#ffffff",
+      },
+    },
+    createElement("iframe", {
+      title,
+      srcDoc: html,
+      sandbox: allowScripts ? "allow-scripts allow-forms allow-popups" : "",
+      referrerPolicy: "no-referrer",
+      style: {
+        flex: 1,
+        width: "100%",
+        height: "100%",
+        border: "none",
+        backgroundColor: "#ffffff",
+      },
+    }),
   );
 }

@@ -6,8 +6,12 @@ import {
   mimeForExt,
   type listWorkspaceMediaRpc,
   type MediaItem,
+  type parseDocxRpc,
+  type parsePptxRpc,
+  type parseXlsxRpc,
   type readMediaThumbRpc,
 } from "../shared/media";
+import { parseDocxFile, parsePptxFile, parseXlsxFile } from "./office";
 
 const IGNORED_DIRS = new Set([
   ".git",
@@ -39,9 +43,11 @@ function toPosixRel(rel: string): string {
   return rel.split(path.sep).join("/");
 }
 
-async function resolveSafePath(rootDir: string, relPath: string): Promise<string | null> {
+async function resolveSafePath(rootDir: string, targetPath: string): Promise<string | null> {
   const realRoot = await fs.realpath(rootDir).catch(() => path.resolve(rootDir));
-  const candidate = path.resolve(realRoot, relPath);
+  const candidate = path.isAbsolute(targetPath)
+    ? path.resolve(targetPath)
+    : path.resolve(realRoot, targetPath);
   const rel = path.relative(realRoot, candidate);
   if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
   const realTarget = await fs.realpath(candidate).catch(() => null);
@@ -62,7 +68,16 @@ export async function listWorkspaceMedia(
   const query = (input.query ?? "").trim().toLowerCase();
   const sort = input.sort ?? "newest";
 
-  const counts = { image: 0, video: 0, audio: 0, pdf: 0, model3d: 0 };
+  const counts = {
+    image: 0,
+    video: 0,
+    audio: 0,
+    pdf: 0,
+    document: 0,
+    table: 0,
+    html: 0,
+    model3d: 0,
+  };
   const allItems: MediaItem[] = [];
   let truncated = false;
 
@@ -126,7 +141,6 @@ export async function listWorkspaceMedia(
       candidateFiles.push({ fullPath, name: entry.name, ext, kind });
     }
 
-    // At depth 0, sort subdirectories by most-recently-modified first so active projects surface immediately
     if (current.depth === 0 && childDirs.length > 1) {
       const dirStats = await Promise.all(
         childDirs.map(async (d) => {
@@ -144,7 +158,6 @@ export async function listWorkspaceMedia(
       }
     }
 
-    // Batch stat candidate media files concurrently
     const BATCH = 32;
     for (let i = 0; i < candidateFiles.length; i += BATCH) {
       if (Date.now() > deadline || allItems.length >= MAX_COLLECTED_ITEMS) {
@@ -232,4 +245,22 @@ export async function readMediaThumb(input: RpcInput<typeof readMediaThumbRpc>) 
     mimeType,
     size: st.size,
   };
+}
+
+export async function handleParseDocx(input: RpcInput<typeof parseDocxRpc>) {
+  const resolved = await resolveSafePath(input.workspaceDir, input.filePath);
+  if (!resolved) throw new Error("文件不在当前工作区内或不存在");
+  return parseDocxFile(resolved);
+}
+
+export async function handleParseXlsx(input: RpcInput<typeof parseXlsxRpc>) {
+  const resolved = await resolveSafePath(input.workspaceDir, input.filePath);
+  if (!resolved) throw new Error("文件不在当前工作区内或不存在");
+  return parseXlsxFile(resolved, input.maxRows ?? 500);
+}
+
+export async function handleParsePptx(input: RpcInput<typeof parsePptxRpc>) {
+  const resolved = await resolveSafePath(input.workspaceDir, input.filePath);
+  if (!resolved) throw new Error("文件不在当前工作区内或不存在");
+  return parsePptxFile(resolved);
 }

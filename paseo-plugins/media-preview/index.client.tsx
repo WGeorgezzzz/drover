@@ -1,5 +1,11 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import {
+  DocxFilePanel,
+  HtmlFilePanel,
+  PptxFilePanel,
+  TableFilePanel,
+} from "./client/doc-panels";
+import {
   AudioFilePanel,
   ExtraImageFilePanel,
   MediaGalleryPanel,
@@ -9,9 +15,13 @@ import {
 } from "./client/panels";
 import {
   AUDIO_EXTENSIONS,
+  DOCX_EXTENSIONS,
   EXTRA_IMAGE_EXTENSIONS,
+  HTML_EXTENSIONS,
   MODEL3D_EXTENSIONS,
   PDF_EXTENSIONS,
+  PPTX_EXTENSIONS,
+  TABLE_EXTENSIONS,
   VIDEO_EXTENSIONS,
 } from "./shared/media";
 
@@ -37,6 +47,34 @@ export default function contribute(client: PluginClientContext) {
       icon: "FileText",
       files: { extensions: PDF_EXTENSIONS },
       Component: PdfFilePanel,
+    }),
+    client.addFilePanel({
+      id: "docx-preview",
+      title: "Word 文档预览",
+      icon: "BookOpen",
+      files: { extensions: DOCX_EXTENSIONS },
+      Component: DocxFilePanel,
+    }),
+    client.addFilePanel({
+      id: "pptx-preview",
+      title: "PPT 幻灯片预览",
+      icon: "Presentation",
+      files: { extensions: PPTX_EXTENSIONS },
+      Component: PptxFilePanel,
+    }),
+    client.addFilePanel({
+      id: "table-preview",
+      title: "表格预览",
+      icon: "Table",
+      files: { extensions: TABLE_EXTENSIONS },
+      Component: TableFilePanel,
+    }),
+    client.addFilePanel({
+      id: "html-preview",
+      title: "HTML 交互预览",
+      icon: "Globe",
+      files: { extensions: HTML_EXTENSIONS },
+      Component: HtmlFilePanel,
     }),
     client.addFilePanel({
       id: "model-3d-preview",
@@ -71,14 +109,24 @@ export default function contribute(client: PluginClientContext) {
         "audio",
         "image",
         "pdf",
+        "docx",
+        "word",
+        "pptx",
+        "ppt",
+        "xlsx",
+        "excel",
+        "csv",
+        "table",
+        "html",
         "3d",
         "glb",
         "ply",
         "stl",
         "多媒体",
         "画廊",
+        "文档",
+        "表格",
         "预览",
-        "视频",
       ],
       context: "workspace",
       onSelect({ workspaceLayout }) {
