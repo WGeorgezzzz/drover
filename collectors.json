@@ -1,9 +1,9 @@
 [
-  { "name": "gpu", "args": [] },
-  { "name": "quota", "args": [] },
-  { "name": "cockpit", "args": [] },
+  { "name": "cockpit", "args": [], "interval_minutes": 60 },
   { "name": "infohub", "args": [] },
-  { "name": "learn", "args": [], "interval_minutes": 30 },
-  { "name": "intact", "args": [] },
-  { "name": "ark", "args": [] }
+  { "name": "research", "args": [], "interval_minutes": 60 },
+  { "name": "intact", "args": [], "interval_minutes": 60 },
+  { "name": "gpu", "args": [], "interval_minutes": 60 },
+  { "name": "quota", "args": [], "interval_minutes": 60 },
+  { "name": "learn", "args": [], "interval_minutes": 60 }
 ]
