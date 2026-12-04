@@ -53,6 +53,15 @@ type dynamicAnchor struct {
 	Tags      []string `json:"tags,omitempty"`
 }
 
+type liveAutoSchedule struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	UpdatedAt string `json:"updated_at"`
+	NextRunAt string `json:"next_run_at,omitempty"`
+	LastRunAt string `json:"last_run_at,omitempty"`
+}
+
 func (s *Server) researchLiveRoutes() {
 	s.route("GET "+prefix+"/research/live", func(r *http.Request, b Row) (any, error) {
 		forceRefresh := r.URL.Query().Get("refresh") == "1"
@@ -109,12 +118,14 @@ func (s *Server) researchLiveRoutes() {
 		})
 
 		anchors := readRSICampaignAnchors()
+		autoSchedules := readPaseoAutoResearchSchedules()
 
 		result := Row{
-			"captured_at":  time.Now().UTC().Format(time.RFC3339),
-			"sessions":     sessions,
-			"running_jobs": runningJobs,
-			"anchors":      anchors,
+			"captured_at":    time.Now().UTC().Format(time.RFC3339),
+			"sessions":       sessions,
+			"running_jobs":   runningJobs,
+			"anchors":        anchors,
+			"auto_schedules": autoSchedules,
 		}
 		researchLiveMu.Lock()
 		researchLiveCache = result
@@ -513,6 +524,59 @@ func readAgyBrainTitle(dir string) string {
 		}
 	}
 	return ""
+}
+
+func readPaseoAutoResearchSchedules() []liveAutoSchedule {
+	home, _ := os.UserHomeDir()
+	root := filepath.Join(home, ".paseo", "schedules")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	out := []liveAutoSchedule{}
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root, ent.Name()))
+		if err != nil {
+			continue
+		}
+		var item struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			Status    string `json:"status"`
+			UpdatedAt string `json:"updatedAt"`
+			NextRunAt string `json:"nextRunAt"`
+			LastRunAt string `json:"lastRunAt"`
+		}
+		if json.Unmarshal(raw, &item) != nil {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(item.Status)) != "active" {
+			continue
+		}
+		low := strings.ToLower(item.Name)
+		if !strings.Contains(item.Name, "自动科研") &&
+			!strings.Contains(item.Name, "自动研究") &&
+			!strings.Contains(item.Name, "永动闭环") &&
+			!strings.Contains(low, "auto-research") &&
+			!strings.Contains(low, "autoresearch") {
+			continue
+		}
+		out = append(out, liveAutoSchedule{
+			ID:        item.ID,
+			Name:      strings.TrimSpace(item.Name),
+			Status:    "active",
+			UpdatedAt: item.UpdatedAt,
+			NextRunAt: item.NextRunAt,
+			LastRunAt: item.LastRunAt,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].UpdatedAt > out[j].UpdatedAt
+	})
+	return out
 }
 
 func readRSICampaignAnchors() []dynamicAnchor {

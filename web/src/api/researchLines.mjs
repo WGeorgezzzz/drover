@@ -1,102 +1,299 @@
 /**
- * Dynamic Research Project-Line builder.
- * Adapts automatically to live ARK Studio topics, Auto-Research tasks (T-0020+),
- * INTACT ablation families, and live AI/GPU sessions across ARK, Paseo, Codex, Claude, and AGY.
+ * Dynamic Research Project-Line builder & pure-Chinese title localizer.
+ * Consolidates sub-studies under clean top-level Research Directions (研究大方向),
+ * detects live Auto-Research status (自动研究中) from active Paseo schedules / GPU jobs / AI sessions,
+ * and ensures every big direction and sub-study has a readable Chinese title.
  */
 
 const CORE_LINE_DEFS = [
   {
-    id: "intact-core",
-    title: "INTACT / SADL 表征与策略基准",
-    subtitle: "handover_block · shake_bottle · 4-Task · Flow MP · 因子图",
-    domain: "WAM 算法主线",
-    order: 10,
+    id: "newton-solver",
+    title: "Newton 物理求解器与仿真加速",
+    subtitle: "多世界无穿透接触、隐式微分伴随、视触觉弹性体与多物理耦合求解",
+    domain: "计算物理与求解器",
+    order: 5,
   },
   {
-    id: "rgbd-intact",
-    title: "RGB-D 深度表征与 INTACT",
-    subtitle: "rgbd-intact-ablation · rgbd-robotwin · 非对称深度融合与抗空洞",
-    domain: "RGB-D 多模态主线",
-    order: 12,
-  },
-  {
-    id: "vla-posttrain",
-    title: "VLA 后训练与 Flow-RL",
-    subtitle: "vla-posttrain · vla-flow-rl · ReinFlow / DSRL / RECAP",
-    domain: "VLA 后训练主线",
-    order: 14,
-  },
-  {
-    id: "intact-goalfree",
-    title: "GoalFree 与跨任务泛化",
-    subtitle: "GoalFree v1 六物体 / 双瓶 · Five-Lines No-Goal · NieWorkcell",
-    domain: "WAM 泛化主线",
-    order: 15,
-  },
-  {
-    id: "intact-multitask",
-    title: "多任务与架构基线（ClickBell / OpenWAM）",
-    subtitle: "ClickBell · MFMT · CLN-TD90 · OpenWAM 50任务 · 弱任务诊断",
-    domain: "WAM 多任务主线",
-    order: 18,
-  },
-  {
-    id: "intact-dagger-rl",
-    title: "INTACT-DAgger-RL（在线 DAgger & 后置 RL）",
-    subtitle: "T-0020 冻结表征多轮失败回滚 DAgger · Held-Out C2R",
-    domain: "Auto-Research · T-0020",
-    order: 20,
-  },
-  {
-    id: "jepa-ttt",
-    title: "JEPA-TTT（测试时持久化适应）",
-    subtitle: "T-0009 潜空间动力学 LoRA 测试时自适应 · 4-Task TTT",
-    domain: "Auto-Research · T-0009",
-    order: 25,
-  },
-  {
-    id: "tactile",
-    title: "视触觉与盲插拔（VT-JEPA / VLaRL-Tactile）",
-    subtitle: "T-0021 解耦双流视触仲裁 · T-0011 残差 RL · TacSL",
-    domain: "触觉表征 × 闭环控制",
-    order: 30,
-  },
-  {
-    id: "humanoid-real",
-    title: "双臂与人形真机操作（G1 / RP1 / Piper）",
-    subtitle: "G1 home-bottle / 扔垃圾桶 / 雪碧瓶 · RP1 搬椅子 · RoboRAS",
-    domain: "真机上机与标定",
-    order: 40,
-  },
-  {
-    id: "r2s2r-bench",
-    title: "Real2Sim2Real · RoboHome · 动作 Bench",
-    subtitle: "CVPR RoboHome · HomeParty Bench · 动作数据与能力边界",
-    domain: "数据生成与基准",
-    order: 50,
+    id: "omniphys",
+    title: "OmniPhys 通用物理多任务与精密操作",
+    subtitle: "视触觉多任务统一策略、UR5e 精密插孔与抽屉闭环、工业装配评测",
+    domain: "多任务物理操作",
+    order: 8,
   },
   {
     id: "wholebody-agent",
-    title: "灵巧手 WBC & 全身运控（Dex / PartyMimic / GaP）",
-    subtitle: "dex-paradigm-bench · SuperUFO / PartyMimic · T-0010 技能计算图",
+    title: "灵巧手操作与全身运控",
+    subtitle: "灵巧手跨数据集零样本泛化、转魔方、SuperUFO 长程策略与全身运控",
     domain: "灵巧手与运控",
-    order: 60,
+    order: 10,
+  },
+  {
+    id: "tactile",
+    title: "视触觉表征与盲插拔操作",
+    subtitle: "解耦双流视触觉融合、防滑提举、手内旋转与盲插拔闭环控制",
+    domain: "视触觉表征",
+    order: 12,
+  },
+  {
+    id: "rgbd-intact",
+    title: "RGB-D 深度感知与多模态表征",
+    subtitle: "非对称深度融合、抗空洞鲁棒性与变高度抓放多任务评测",
+    domain: "RGB-D 多模态",
+    order: 14,
+  },
+  {
+    id: "vla-posttrain",
+    title: "VLA 后训练与流式强化学习",
+    subtitle: "流式策略强化学习微调、防遮挡探索与后训练泛化验证",
+    domain: "VLA 后训练",
+    order: 16,
+  },
+  {
+    id: "intact-core",
+    title: "INTACT 世界模型表征与策略基准",
+    subtitle: "双臂传递积木、摇瓶操作、四任务核心基准、流匹配与因子图消融",
+    domain: "世界模型主线",
+    order: 20,
+  },
+  {
+    id: "intact-goalfree",
+    title: "无目标条件（GoalFree）跨任务泛化",
+    subtitle: "无目标图像条件下的六物体入筐、双瓶操作与工作站跨场景泛化",
+    domain: "跨任务泛化",
+    order: 22,
+  },
+  {
+    id: "intact-multitask",
+    title: "多任务统一策略与架构基线",
+    subtitle: "按铃、排序、盖章、叠积木与 RoboTwin 50 任务多任务统一策略",
+    domain: "多任务基线",
+    order: 24,
+  },
+  {
+    id: "intact-dagger-rl",
+    title: "在线失败回滚与纠错学习（DAgger-RL）",
+    subtitle: "冻结表征下的多轮失败回滚在线纠错与留出域泛化提升",
+    domain: "在线纠错学习",
+    order: 26,
+  },
+  {
+    id: "jepa-ttt",
+    title: "潜空间动力学测试时持续适应",
+    subtitle: "测试阶段潜空间动力学 LoRA 在线自适应与跨任务防遗忘验证",
+    domain: "测试时适应",
+    order: 28,
+  },
+  {
+    id: "humanoid-real",
+    title: "双臂与人形机器人真机操作与标定",
+    subtitle: "G1/RP1/Piper 家庭抓瓶、搬椅子、扔垃圾桶与真机联合贝叶斯标定",
+    domain: "真机操作与标定",
+    order: 35,
+  },
+  {
+    id: "r2s2r-bench",
+    title: "真实到仿真重建与通用评测基准",
+    subtitle: "真实场景一键重建、RoboHome、HomeWorld 与通用仿真能力评测",
+    domain: "真仿重建与基准",
+    order: 40,
   },
   {
     id: "industrial-bench",
-    title: "工业具身 Benchmark & 监督模型",
-    subtitle: "西门子 IEB · NVIDIA Factory · 工业仿真真物理核验",
-    domain: "工业科研基准",
-    order: 70,
+    title: "工业具身仿真与产线基准",
+    subtitle: "Luna 产线真物理核验、Isaac 工业分拣与工业具身仿真评测",
+    domain: "工业仿真基准",
+    order: 45,
   },
 ];
 
 export const RESEARCH_LINES = CORE_LINE_DEFS;
 
+/**
+ * Exact pure-Chinese titles keyed by normalized study slug (id without leading `rsi-`).
+ */
+const SLUG_TITLE_ZH = {
+  "newton-solver-auto-20261204": "Newton GPU 物理求解器四赛道并行自动科研",
+  "dex-lodo-20261203": "灵巧手跨数据集零样本泛化（Dex-LODO）与转魔方",
+  "dex-peer-std-20261202": "灵巧手跨论文同口径基准对比",
+  "dex-paradigm-bench-20261129": "灵巧手多范式算法对比基准",
+  "dex-superufo-intact-20261129": "灵巧手 SuperUFO 与 INTACT 表征联合消融",
+  "dex-superufo-long-20261201": "灵巧手 SuperUFO 长程训练与稳定化",
+  "superufo-iter-20261127": "SuperUFO 策略迭代与防滑控制优化",
+  "superufo_v5_cache": "SuperUFO v5 轨迹缓存与训练加速",
+  "omniphys-jepa-20261202": "OmniPhys-JEPA 视触觉多任务与精密插孔闭环",
+  "omniphys-omnireset-20261203": "OmniPhys × OmniReset 精密插孔与抽屉闭环",
+  "omniphys-b2v5-20261203": "OmniPhys B2v5 多任务统一策略消融",
+  "omniphys-nist-ins-20261203": "OmniPhys NIST 工业精密插入基准测试",
+  "omniphys-nist-20261203": "OmniPhys NIST 工业装配任务评估",
+  "omniphys-ga-pencap-20261203": "OmniPhys 笔帽装配长程操作评测",
+  "omniphys-p7-20261204": "OmniPhys 第七阶段 DINO 视触觉策略优化",
+  "vt-jepa-vtwam-taco-20261129": "VT-JEPA 视触觉表征对比 VT-WAM 与 TACO 消融",
+  "vt-jepa-vtwam-cleanfix-20261202": "VT-JEPA 与 VT-WAM 统一口径清理复测",
+  "vt-jepa-bugfix-20261202": "VT-JEPA 评测口径修复与多任务复验",
+  "vt-jepa-explore-r2-20261129": "VT-JEPA 第二轮深度机制探索",
+  "vt-jepa-method-ablation-20261129": "VT-JEPA 解耦双流结构消融",
+  "vt-jepa-upgrade-20261128": "VT-JEPA 视触觉架构升级迭代",
+  "vt-jepa-full-suite-20261128": "VT-JEPA 全套盲插拔与防滑评测",
+  "vt-jepa-peer-bench-20261128": "VT-JEPA 外部基线正面基准对比",
+  "vt-jepa-auto-20261127": "VT-JEPA 双流视触觉首轮自动科研",
+  "vt-jepa-intact-20261127": "VT-JEPA 与 INTACT 视触觉融合初探",
+  "20261127_t-0021-auto-research-vt-jepa-in": "解耦双流视触觉 VT-JEPA 自动科研",
+  "rgbd-intact-ablation-20261129": "RGB-D 深度表征与 INTACT 非对称融合消融",
+  "rgbd-intact-cleanfix-20261202": "RGB-D 深度表征清洁口径预训练复测",
+  "rgbd-robotwin-20261129": "RGB-D RoboTwin 抗空洞与泛化评测",
+  "rtw-clean50-rgbd-20261202": "RoboTwin 50 任务 RGB-D 深度表征基准",
+  "vla-flow-rl-bench-20261128": "VLA 流式策略强化学习基准对比",
+  "vla-flow-rl-wave2-20261129": "VLA 流式强化学习第二轮抗遮挡探索",
+  "vla-posttrain-bench-20261128": "VLA 后训练微调算法基准对比",
+  "vla-posttrain-wave2-20261129": "VLA 后训练第二轮泛化验证",
+  "intact-dagger-rl-auto-20261127": "INTACT 冻结表征多轮失败回滚 DAgger-RL",
+  "intact-dagger-rl-t0020": "INTACT 在线 DAgger-RL 纠错主实验",
+  "intact-dagger-rl-20261127": "INTACT DAgger-RL 基线复现实验",
+  "20261127_t-0020-auto-research-intact-dag": "INTACT 多轮失败回滚 DAgger-RL 自动科研",
+  "20261126_t-0009-auto-research-jepa-ttt-i": "JEPA-TTT 潜空间动力学测试时持续适应",
+  "roboras-calib-auto-20261110": "RoboRAS 真实到仿真联合贝叶斯整机标定",
+  "homeworld-bench-20261202": "HomeWorld 家庭场景具身仿真基准",
+  "scene2sim_bench_20261202": "Scene2Sim 真实场景一键重建与仿真评测",
+  "simbench-gym-anything-20261120": "Gym-Anything 通用具身仿真基准评估",
+  "industrial-bench-luna-20261127": "工业具身 Luna 产线真物理核验基准",
+  "isaac-sorting-bench-20261201": "Isaac 工业分拣闭环基准测试",
+};
+
+/**
+ * Exact pure-Chinese titles keyed by raw `dataset_task` string (covers INTACT ablation sheet studies).
+ */
+const RAW_TASK_TITLE_ZH = {
+  "RP1 table_bottle_basket (ob_h1)": "RP1 桌面抓瓶入筐基准（ob_h1）",
+  "RP1 table_bottle_basket_can (oc_h2)": "RP1 桌面抓瓶与易拉罐入筐（oc_h2）",
+  "RP1 table_bottle_basket (ow_h1 wide)": "RP1 桌面抓瓶入筐宽域随机化（ow_h1）",
+  "RP1 table_bottle_basket_rs (or_h1)": "RP1 桌面抓瓶入筐真机域随机化（or_h1）",
+  "RP1 1b ob1_h1 (Isaac v2 复现)": "RP1 单瓶入筐 Isaac v2 仿真复现（ob1_h1）",
+  "place_bottle_in_tape_luna": "Luna 产线胶带区放瓶操作基线",
+  "G1 home-bottle (三视角 ResNet18)": "G1 人形家庭抓瓶（三视角 ResNet18）",
+  "G1 home-bottle (同/跨布局)": "G1 人形家庭抓瓶（同布局与跨布局泛化）",
+  "G1 / RP1 雪碧瓶投放 (三篮子数据)": "G1 与 RP1 雪碧瓶投放（三篮子数据）",
+  "G1 / RP1 雪碧瓶投放 (单篮子 32步)": "G1 与 RP1 雪碧瓶投放（单篮子 32 步）",
+  "G1 / RP1 雪碧瓶投放 (单篮子 16步)": "G1 与 RP1 雪碧瓶投放（单篮子 16 步）",
+  "G1 全屋捡瓶扔垃圾桶 (50条专家)": "G1 人形全屋捡瓶扔垃圾桶（50 条专家示范）",
+  "G1 人形扔垃圾桶 (11-26 配方消融)": "G1 人形扔垃圾桶策略配方消融",
+  "G1 按铃 / 拿瓶 / 投放 / RP1": "G1 与 RP1 多动作真机联调（按铃/拿瓶/投放）",
+  "RP1 搬椅子 Chair (A100-val)": "RP1 搬椅子操作（A100 验证集）",
+  "RP1 搬椅子 Chair (CAP-val)": "RP1 搬椅子操作（CAP 验证集）",
+  "RP1 搬椅子 Chair (S100-stance-val)": "RP1 搬椅子操作（S100 站姿验证集）",
+  "Piper bottle-in-bin-random-d168": "Piper 机械臂随机位置抓瓶入筐（d168）",
+  "handover_block (CR550, GoalFree)": "双臂传递积木（CR550 无目标条件）",
+  "handover_block (CR550, 有Goal)": "双臂传递积木（CR550 有目标条件）",
+  "handover_block (CR550, 无Goal)": "双臂传递积木（CR550 无目标基线）",
+  "handover_block (三视角, 因子图)": "双臂传递积木（三视角因子图消融）",
+  "handover_block (三视角)": "双臂传递积木（三视角主消融）",
+  "handover_block (三视角 Flow MP)": "双臂传递积木（三视角流匹配策略）",
+  "handover_block (三视角 JEPA-ACT)": "双臂传递积木（三视角 JEPA-ACT）",
+  "handover_block (H3 + JEPA-ACT)": "双臂传递积木（H3 架构与 JEPA-ACT）",
+  "handover_block / bottle (G0WSM)": "双臂传递积木与抓瓶（G0WSM 架构）",
+  "RoboTwin handover_block (Held-Out C2R)": "RoboTwin 双臂传递积木（留出域 C2R 测试）",
+  "shake_bottle (三视角)": "双臂摇瓶操作（三视角基线）",
+  "shake_bottle (三视角 Flow MP)": "双臂摇瓶操作（三视角流匹配策略）",
+  "xcross3 / xprobe7 离线探针": "跨视角表征离线线性探针诊断",
+  "Isaac Lab TacSL fragile_slip_lift": "视触觉易碎物防滑提举（TacSL）",
+  "Isaac Lab TacSL compliant_peg_insert": "视触觉柔顺精密插孔（TacSL）",
+  "Isaac Lab TacSL peg_insert v2_fix": "视触觉精密插孔口径修复（TacSL v2）",
+  "Isaac Lab TacSL in_hand_pivot v3": "视触觉手内旋转操控（TacSL v3）",
+  "Isaac Lab RGB-D 变高度抓放": "RGB-D 变高度抓放深度表征消融",
+  "RoboTwin blocks_ranking_rgb (Clean)": "RoboTwin 积木颜色排序（Clean）",
+  "RoboTwin stamp_seal (Clean)": "RoboTwin 盖章操作（Clean）",
+  "RoboTwin move_stapler_pad (Clean)": "RoboTwin 移动订书机至垫板（Clean）",
+  "RoboTwin stack_blocks_three (Clean)": "RoboTwin 三层积木堆叠（Clean）",
+  "RoboTwin ClickBell (单头, 500条)": "RoboTwin 按铃操作（单头 500 条示范）",
+  "RoboTwin ClickBell (三视角)": "RoboTwin 按铃操作（三视角基线）",
+  "RoboTwin 原生三任务 (MFMT)": "RoboTwin 原生三任务多头统一策略",
+  "RoboTwin 14 任务 (CLN-TD90)": "RoboTwin 14 任务批量策略基准",
+  "RoboTwin Clean 50 任务 (OpenWAM)": "RoboTwin 50 任务大规模基准（OpenWAM）",
+  "RoboTwin Five-Lines No-Goal": "RoboTwin 五线无目标泛化对比",
+  "NieWorkcell coke-bottle-200 (GoalFree)": "Nie 工作站可乐瓶抓放（无目标 200 条）",
+  "GoalFreeV1 双瓶从左到右 (仿真)": "无目标条件双瓶左右搬运（仿真）",
+  "GoalFree v1 六物体入框 (100mm夹爪)": "无目标条件六物体入筐（100mm 夹爪）",
+  "4-Task (PushT/Cube/Reacher/TwoRoom)": "四任务综合基准（推T/方块/到达/双室）",
+  "4-Task (20%低数据压测)": "四任务低数据压测（20% 示范量）",
+  "4-Task 宽度缩放 (Cube/Reach/TwoRoom)": "四任务模型宽度缩放与动作续接实验",
+  "4-Task JEPA TTT (Cube S3a_low)": "四任务测试时适应：方块操作（S3a_low）",
+  "4-Task JEPA TTT (Cube S3b 反例)": "四任务测试时适应：方块操作反例分析（S3b）",
+  "4-Task JEPA TTT (PushT S1a 反例)": "四任务测试时适应：推T任务反例分析（S1a）",
+  "4-Task JEPA TTT (PushT S1b)": "四任务测试时适应：推T任务适应（S1b）",
+  "4-Task JEPA TTT (Reacher S1a)": "四任务测试时适应：机械臂到达（S1a）",
+  "4-Task JEPA TTT (Reacher 切换遗忘)": "四任务测试时适应：任务切换防遗忘分析",
+  "4-Task JEPA TTT (TwoRoom S3b)": "四任务测试时适应：双室导航适应（S3b）",
+};
+
 function cleanStudyHeading(raw) {
   return String(raw || "")
     .replace(/^\[(?:RSI|ARK[^\]]*)\]\s*/i, "")
     .trim();
+}
+
+function hasChinese(str) {
+  return /[\u4e00-\u9fff]/.test(String(str || ""));
+}
+
+/**
+ * Convert any study (or slug) into a clear Chinese title so users never see opaque directory names.
+ * @param {any} study
+ * @param {any} [mapItem]
+ */
+export function localizeStudyTitle(study, mapItem = null) {
+  const rawId = String(study?.id || "").trim();
+  const slug = rawId.toLowerCase().replace(/^rsi-/, "");
+  const rawTask = cleanStudyHeading(study?.dataset_task || "");
+  const taskSlug = rawTask.toLowerCase();
+
+  if (slug && SLUG_TITLE_ZH[slug]) return SLUG_TITLE_ZH[slug];
+  if (taskSlug && SLUG_TITLE_ZH[taskSlug]) return SLUG_TITLE_ZH[taskSlug];
+  if (rawTask && RAW_TASK_TITLE_ZH[rawTask]) return RAW_TASK_TITLE_ZH[rawTask];
+
+  // If linked evolution map already provides a Chinese title, prefer it
+  const mapTitle = String(mapItem?.title || "").trim();
+  if (mapTitle && hasChinese(mapTitle)) return mapTitle;
+
+  // If rawTask already has Chinese (and isn't a raw auto-research folder name starting with YYYYMMDD_T-)
+  if (rawTask && hasChinese(rawTask) && !/^202\d{5}_T-\d+/i.test(rawTask)) {
+    return rawTask;
+  }
+
+  // Fallback smart Chinese naming for future English campaign slugs
+  const low = (slug || taskSlug).replace(/[-_]?202\d{5}$/, "");
+  if (low.startsWith("newton-")) {
+    const rest = low.slice(7).replace(/[-_]+/g, " ").trim();
+    return `Newton 物理求解器专项${rest ? `（${rest}）` : ""}`;
+  }
+  if (low.startsWith("omniphys-")) {
+    const rest = low.slice(9).replace(/[-_]+/g, " ").trim();
+    return `OmniPhys 视触觉物理操作${rest ? `（${rest}）` : ""}`;
+  }
+  if (low.startsWith("dex-")) {
+    const rest = low.slice(4).replace(/[-_]+/g, " ").trim();
+    return `灵巧手操控专项${rest ? `（${rest}）` : ""}`;
+  }
+  if (low.startsWith("vt-jepa-")) {
+    const rest = low.slice(8).replace(/[-_]+/g, " ").trim();
+    return `VT-JEPA 视触觉表征${rest ? `（${rest}）` : ""}`;
+  }
+  if (low.startsWith("rgbd-") || low.includes("rgbd")) {
+    const rest = low.replace(/^rgbd-/, "").replace(/[-_]+/g, " ").trim();
+    return `RGB-D 深度感知实验${rest ? `（${rest}）` : ""}`;
+  }
+  if (low.startsWith("vla-")) {
+    const rest = low.slice(4).replace(/[-_]+/g, " ").trim();
+    return `VLA 后训练与强化学习${rest ? `（${rest}）` : ""}`;
+  }
+  if (low.includes("dagger")) {
+    return "在线失败回滚 DAgger-RL 专项实验";
+  }
+  if (low.includes("jepa-ttt")) {
+    return "JEPA 潜空间测试时持续适应实验";
+  }
+  if (low.includes("superufo")) {
+    return "灵巧手 SuperUFO 策略专项实验";
+  }
+  return rawTask || slug || "未命名课题";
 }
 
 function slugifyLineKey(raw) {
@@ -110,9 +307,9 @@ function slugifyLineKey(raw) {
 }
 
 /**
- * Classify a study into a canonical or dynamically derived project line ID.
- * Studies from genuinely new domains get their OWN top-level line heading instead of
- * being dumped into `intact-core`.
+ * Classify a study into a canonical or dynamically derived top-level Research Direction ID.
+ * Keeps all sub-studies cleanly nested inside their parent direction; genuinely distinct
+ * cross-domain auto-research topics open their own top-level direction.
  * @param {any} study
  * @param {any[]} [dynamicAnchors]
  */
@@ -120,7 +317,7 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
   const id = String(study?.id || "").toLowerCase();
   const trackId = String(study?.track_id || "").trim();
   const title = String(study?.dataset_task || "");
-  const low = title.toLowerCase();
+  const low = `${id} ${title}`.toLowerCase();
 
   // Explicit custom track_id isolates distinct research directions into their own top-level heading
   if (trackId && !CORE_LINE_DEFS.some((d) => d.id === trackId)) {
@@ -156,9 +353,38 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     return `dyn-${mTopic[1]}`;
   }
 
-  if (id.startsWith("ark-prj-") || title.includes("[ARK·工业")) {
+  // 1. Newton GPU Physics Solvers
+  if (
+    low.includes("newton-solver") ||
+    low.includes("newton_solver") ||
+    low.includes("newton-solvers") ||
+    title.includes("物理求解器")
+  ) {
+    return "newton-solver";
+  }
+
+  // 2. OmniPhys unified physical manipulation & precision assembly
+  if (
+    low.includes("omniphys") ||
+    low.includes("omnireset") ||
+    low.includes("ga-pencap")
+  ) {
+    return "omniphys";
+  }
+
+  // 3. Industrial Embodied Benchmarks & Factory Sim
+  if (
+    id.startsWith("ark-prj-") ||
+    title.includes("[ARK·工业") ||
+    low.includes("industrial-bench") ||
+    low.includes("isaac-sorting") ||
+    low.includes("工业分拣") ||
+    low.includes("工业具身")
+  ) {
     return "industrial-bench";
   }
+
+  // 4. INTACT-DAgger-RL
   if (
     id.includes("t-0020") ||
     low.includes("dagger-rl") ||
@@ -167,6 +393,8 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
   ) {
     return "intact-dagger-rl";
   }
+
+  // 5. JEPA-TTT
   if (
     id.includes("t-0009") ||
     low.includes("jepa ttt") ||
@@ -174,6 +402,26 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
   ) {
     return "jepa-ttt";
   }
+
+  // 6. Dexterous Hand & Whole-Body Control (includes all dex-* and superufo*)
+  if (
+    id.includes("t-0010") ||
+    id.includes("tp-0011") ||
+    low.includes("dex-") ||
+    low.includes("dex_") ||
+    low.includes("dexsolve") ||
+    low.includes("partymimic") ||
+    low.includes("superufo") ||
+    low.includes("gap:") ||
+    title.includes("灵巧手") ||
+    title.includes("全身运控") ||
+    title.includes("技能计算图") ||
+    title.includes("转魔方")
+  ) {
+    return "wholebody-agent";
+  }
+
+  // 7. Visuotactile (VT-JEPA / VLaRL-Tactile / TacSL)
   if (
     id.includes("t-0021") ||
     id.includes("t-0011") ||
@@ -182,14 +430,56 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     low.includes("tactile") ||
     low.includes("tacsl") ||
     low.includes("vt-jepa") ||
+    low.includes("vtwam") ||
     low.includes("in_hand_pivot") ||
     low.includes("peg_insert") ||
+    low.includes("fragile_slip") ||
     title.includes("触觉") ||
     title.includes("盲插拔") ||
     title.includes("物理力信号")
   ) {
     return "tactile";
   }
+
+  // 8. Real2Sim2Real & Simulation Benchmarks (RoboHome / HomeWorld / Scene2Sim / Gym-Anything)
+  if (
+    id.includes("tp-0007") ||
+    id.includes("tp-0008") ||
+    low.includes("robohome") ||
+    low.includes("homeparty") ||
+    low.includes("homeworld") ||
+    low.includes("scene2sim") ||
+    low.includes("simbench") ||
+    low.includes("gym-anything") ||
+    title.includes("动作数据生成") ||
+    title.includes("能力边界")
+  ) {
+    return "r2s2r-bench";
+  }
+
+  // 9. RGB-D Depth Representation & INTACT
+  if (
+    low.includes("rgbd") ||
+    low.includes("rgb-d") ||
+    low.includes("depth_pick") ||
+    title.includes("深度图") ||
+    title.includes("深度表征")
+  ) {
+    return "rgbd-intact";
+  }
+
+  // 10. VLA Post-Training & Flow-RL
+  if (
+    low.includes("vla-posttrain") ||
+    low.includes("vla-flow") ||
+    low.includes("flow-rl") ||
+    low.includes("reinflow") ||
+    low.includes("dsrl")
+  ) {
+    return "vla-posttrain";
+  }
+
+  // 11. Humanoid & Dual-Arm Real Robot Deployment & Calibration
   if (
     id.includes("tp-0006") ||
     low.includes("g1 ") ||
@@ -206,47 +496,8 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
   ) {
     return "humanoid-real";
   }
-  if (
-    id.includes("tp-0007") ||
-    id.includes("tp-0008") ||
-    low.includes("robohome") ||
-    low.includes("homeparty") ||
-    title.includes("动作数据生成") ||
-    title.includes("能力边界")
-  ) {
-    return "r2s2r-bench";
-  }
-  if (
-    id.includes("t-0010") ||
-    id.includes("tp-0011") ||
-    low.includes("partymimic") ||
-    low.includes("superufo") ||
-    low.includes("dex-paradigm") ||
-    low.includes("dex-superufo") ||
-    low.includes("dexsolve") ||
-    low.includes("gap:") ||
-    title.includes("灵巧手") ||
-    title.includes("全身运控") ||
-    title.includes("技能计算图")
-  ) {
-    return "wholebody-agent";
-  }
-  if (
-    low.includes("rgbd") ||
-    low.includes("depth_pick") ||
-    title.includes("深度图")
-  ) {
-    return "rgbd-intact";
-  }
-  if (
-    low.includes("vla-posttrain") ||
-    low.includes("vla-flow") ||
-    low.includes("flow-rl") ||
-    low.includes("reinflow") ||
-    low.includes("dsrl")
-  ) {
-    return "vla-posttrain";
-  }
+
+  // 12. GoalFree Cross-Task Generalization
   if (
     low.includes("goalfree") ||
     low.includes("five-lines") ||
@@ -256,6 +507,8 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
   ) {
     return "intact-goalfree";
   }
+
+  // 13. Multi-Task Baselines (ClickBell / MFMT / OpenWAM)
   if (
     low.includes("clickbell") ||
     low.includes("mfmt") ||
@@ -269,7 +522,7 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     return "intact-multitask";
   }
 
-  // Explicit INTACT / SADL core line matches only (no longer swallows unrelated domains!)
+  // 14. INTACT / SADL Core Representations & Baselines
   if (
     id.includes("intact") ||
     id.includes("sadl") ||
@@ -279,6 +532,8 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     low.includes("shake_bottle") ||
     low.includes("4-task") ||
     low.includes("flow mp") ||
+    low.includes("xcross") ||
+    low.includes("xprobe") ||
     title.includes("因子图")
   ) {
     return "intact-core";
@@ -292,19 +547,18 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     }
   }
 
-  // Distinct / cross-domain auto-research studies automatically open their own top-level heading
+  // Genuinely unrelated cross-domain auto-research opens its own top-level direction
   const autoSlug = slugifyLineKey(id || title);
   return autoSlug ? `auto-${autoSlug}` : "intact-core";
 }
 
 /**
- * Match a live AI session (from ARK, Paseo, Codex, Claude, AGY) to a research project line ID,
- * or return null for general/engineering sessions.
+ * Match a live AI session, GPU job, or Paseo auto-research schedule to a top-level Research Direction ID.
  * @param {any} session
  * @param {any[]} [lines]
  */
 export function matchSessionToLine(session, lines) {
-  const hay = `${session?.title || ""} ${session?.cwd || ""} ${
+  const hay = `${session?.title || ""} ${session?.name || ""} ${session?.cwd || ""} ${
     Array.isArray(session?.gpu_jobs)
       ? session.gpu_jobs.map((j) => j.job).join(" ")
       : ""
@@ -312,6 +566,12 @@ export function matchSessionToLine(session, lines) {
 
   if (!hay.trim()) return null;
 
+  if (hay.includes("newton-solver") || hay.includes("newton_solver") || hay.includes("物理求解器")) {
+    return "newton-solver";
+  }
+  if (hay.includes("omniphys") || hay.includes("omnireset") || hay.includes("ga-pencap")) {
+    return "omniphys";
+  }
   if (hay.includes("t-0020") || hay.includes("dagger-rl") || hay.includes("intact-dagger")) {
     return "intact-dagger-rl";
   }
@@ -319,20 +579,32 @@ export function matchSessionToLine(session, lines) {
     return "jepa-ttt";
   }
   if (
+    hay.includes("t-0010") ||
+    hay.includes("graph-as-policy") ||
+    hay.includes("gap ") ||
+    hay.includes("partymimic") ||
+    hay.includes("superufo") ||
+    hay.includes("dex-") ||
+    hay.includes("dex_") ||
+    hay.includes("dexsolve") ||
+    hay.includes("灵巧手") ||
+    hay.includes("转魔方")
+  ) {
+    return "wholebody-agent";
+  }
+  if (
     hay.includes("t-0021") ||
     hay.includes("t-0011") ||
     hay.includes("t-0015") ||
     hay.includes("vt-jepa") ||
+    hay.includes("vtwam") ||
     hay.includes("vlarl") ||
     hay.includes("tactile") ||
     hay.includes("tacsl")
   ) {
     return "tactile";
   }
-  if (hay.includes("t-0010") || hay.includes("graph-as-policy") || hay.includes("gap ") || hay.includes("partymimic") || hay.includes("superufo") || hay.includes("dex-paradigm") || hay.includes("dex-superufo") || hay.includes("灵巧手")) {
-    return "wholebody-agent";
-  }
-  if (hay.includes("rgbd") || hay.includes("深度图")) {
+  if (hay.includes("rgbd") || hay.includes("rgb-d") || hay.includes("深度图")) {
     return "rgbd-intact";
   }
   if (hay.includes("vla-posttrain") || hay.includes("vla-flow") || hay.includes("flow-rl")) {
@@ -348,7 +620,15 @@ export function matchSessionToLine(session, lines) {
   ) {
     return "humanoid-real";
   }
-  if (hay.includes("robohome") || hay.includes("homeparty") || hay.includes("inspatio") || hay.includes("real2sim")) {
+  if (
+    hay.includes("robohome") ||
+    hay.includes("homeparty") ||
+    hay.includes("homeworld") ||
+    hay.includes("scene2sim") ||
+    hay.includes("simbench") ||
+    hay.includes("inspatio") ||
+    hay.includes("real2sim")
+  ) {
     return "r2s2r-bench";
   }
   if (hay.includes("goalfree") || hay.includes("five-lines") || hay.includes("nieworkcell")) {
@@ -360,15 +640,24 @@ export function matchSessionToLine(session, lines) {
   if (hay.includes("intact") || hay.includes("sadl") || hay.includes("handover") || hay.includes("shake_bottle") || hay.includes("4-task")) {
     return "intact-core";
   }
-  if (hay.includes("simbench") || hay.includes("siemens") || hay.includes("ieb") || hay.includes("industrial bench")) {
+  if (
+    hay.includes("industrial-bench") ||
+    hay.includes("isaac-sorting") ||
+    hay.includes("siemens") ||
+    hay.includes("ieb") ||
+    hay.includes("industrial bench")
+  ) {
     return "industrial-bench";
   }
 
-  // Dynamic future line match by UID
+  // Dynamic future line match by UID or slug
   for (const l of lines || []) {
     if (l.id.startsWith("dyn-")) {
       const uid = l.id.slice(4);
       if (hay.includes(uid)) return l.id;
+    } else if (l.id.startsWith("auto-") || l.id.startsWith("track-")) {
+      const key = l.id.replace(/^(?:auto|track)-/, "");
+      if (key.length >= 4 && hay.includes(key)) return l.id;
     }
   }
   return null;
@@ -386,20 +675,21 @@ export function studyRecencyKey(st) {
 }
 
 /**
- * Dynamically build the active project-line catalog from live studies, anchors, and live AI sessions.
+ * Dynamically build the top-level Research Direction catalog from studies, live schedules, AI sessions, and GPU jobs.
  * @param {any[]} [studies]
  * @param {any} [liveData]
  */
 export function buildDynamicResearchLines(studies = [], liveData = null) {
   const anchors = Array.isArray(liveData?.anchors) ? liveData.anchors : [];
   const sessions = Array.isArray(liveData?.sessions) ? liveData.sessions : [];
+  const autoSchedules = Array.isArray(liveData?.auto_schedules) ? liveData.auto_schedules : [];
 
   const defs = new Map();
   for (const d of CORE_LINE_DEFS) {
-    defs.set(d.id, { ...d, studies: [], sessions: [], gpuJobs: [] });
+    defs.set(d.id, { ...d, studies: [], sessions: [], gpuJobs: [], autoSchedules: [] });
   }
 
-  // Register any brand-new ARK topics / Auto-Research tasks dynamically
+  // Register any brand-new dynamic anchors
   for (const a of anchors) {
     const uid = String(a.uid || "").toUpperCase();
     const mapped = classifyResearchLine({
@@ -409,35 +699,38 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     if (!defs.has(mapped)) {
       defs.set(mapped, {
         id: mapped,
-        title: `${uid} · ${a.title || "新研究线"}`,
-        subtitle: a.kind === "auto_research" ? "ARK Auto-Research 动态课题" : "ARK Studio 专题",
-        domain: a.kind === "auto_research" ? `Auto-Research · ${uid}` : `ARK · ${uid}`,
+        title: localizeStudyTitle({ id: uid, dataset_task: a.title || uid }),
+        subtitle: a.kind === "auto_research" ? "独立自动科研方向" : "研究专题方向",
+        domain: a.kind === "auto_research" ? "独立自动科研" : "研究专题",
         order: 28,
         studies: [],
         sessions: [],
         gpuJobs: [],
+        autoSchedules: [],
       });
     }
   }
 
-  // Assign studies; unrelated directions automatically open independent top-level headings
+  // Assign studies; attach localized Chinese titles to every study
   for (const st of studies) {
     const lid = classifyResearchLine(st, anchors);
+    const titleZh = localizeStudyTitle(st);
+    const enrichedStudy = { ...st, title_zh: titleZh };
     if (!defs.has(lid)) {
-      const cleanTitle = cleanStudyHeading(st.dataset_task) || lid;
       const isAuto = lid.startsWith("auto-") || lid.startsWith("track-") || String(st.id || "").startsWith("rsi-");
       defs.set(lid, {
         id: lid,
-        title: cleanTitle,
+        title: titleZh,
         subtitle: st.takeaways || st.eval_protocol || "独立自动科研方向",
         domain: isAuto ? "独立自动科研" : "科研方向",
         order: isAuto ? 15 : 80,
         studies: [],
         sessions: [],
         gpuJobs: [],
+        autoSchedules: [],
       });
     }
-    defs.get(lid).studies.push(st);
+    defs.get(lid).studies.push(enrichedStudy);
   }
 
   const allLines = [...defs.values()];
@@ -445,6 +738,15 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   const runningJobs = Array.isArray(liveData?.running_jobs)
     ? liveData.running_jobs
     : [];
+
+  // Map active Paseo auto-research schedules to their big direction
+  for (const sched of autoSchedules) {
+    if (String(sched?.status || "").toLowerCase() !== "active") continue;
+    const lid = matchSessionToLine({ title: sched.name, name: sched.name }, allLines);
+    if (lid && defs.has(lid)) {
+      defs.get(lid).autoSchedules.push(sched);
+    }
+  }
 
   // Assign live AI sessions & session-attached GPU jobs
   const seenGpuByLine = new Map();
@@ -478,7 +780,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     }
   }
 
-  // Also route top-level live GPU jobs (from WAM cluster scan) directly to their matching project line
+  // Route top-level live GPU jobs directly to their matching direction
   for (const j of runningJobs) {
     if (j.status !== "running" && j.status !== "queued") continue;
     const text = `${j.session || ""} ${j.job || ""}`.trim();
@@ -489,9 +791,16 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     addGpuToLine(lid, j);
   }
 
-  // Filter out empty lines when studies exist, compute aggregate metrics, sort newest-first (reverse chronological)
+  // Filter out empty lines when studies exist, compute aggregate metrics, sort auto-researching first then newest-first
   const activeLines = allLines
-    .filter((l) => studies.length === 0 || l.studies.length > 0 || l.sessions.length > 0 || l.gpuJobs.length > 0)
+    .filter(
+      (l) =>
+        studies.length === 0 ||
+        l.studies.length > 0 ||
+        l.sessions.length > 0 ||
+        l.gpuJobs.length > 0 ||
+        l.autoSchedules.length > 0,
+    )
     .map((l) => {
       l.studies.sort((a, b) => studyRecencyKey(b).localeCompare(studyRecencyKey(a)));
       const armsTotal = l.studies.reduce((acc, s) => acc + (Number(s.arms_count) || 0), 0);
@@ -514,6 +823,18 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       const sotaStudy =
         l.studies.find((s) => s.sota_score && s.sota_score !== "运行中") ||
         l.studies[0];
+      const hasAutoSession = l.sessions.some(
+        (s) =>
+          s.status === "running" &&
+          /自动科研|自动研究|永动闭环|auto[-_\s]?research|rsi/i.test(
+            `${s.title || ""} ${s.cwd || ""}`,
+          ),
+      );
+      const hasRsiLeaseJob = l.gpuJobs.some(
+        (j) => !String(j.id || "").startsWith("live-"),
+      );
+      const isAutoResearching =
+        l.autoSchedules.length > 0 || hasAutoSession || hasRsiLeaseJob;
       return {
         ...l,
         armsTotal,
@@ -522,11 +843,15 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
         gpuHostSummary,
         latestActivity,
         latestStudy: l.studies[0] || null,
-        hasLiveActivity: l.gpuJobs.length > 0 || runningSessions > 0,
+        hasLiveActivity: isAutoResearching || l.gpuJobs.length > 0 || runningSessions > 0,
+        isAutoResearching,
         headlineStudy: sotaStudy || null,
       };
     })
     .sort((a, b) => {
+      if (a.isAutoResearching !== b.isAutoResearching) {
+        return a.isAutoResearching ? -1 : 1;
+      }
       if (a.latestActivity !== b.latestActivity) {
         return b.latestActivity.localeCompare(a.latestActivity);
       }

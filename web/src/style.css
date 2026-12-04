@@ -2610,6 +2610,245 @@ blockquote {
   transform: translateY(-1px);
 }
 
+.researchCard.isAuto {
+  border-color: color-mix(in srgb, #10b981 48%, var(--line-strong));
+  background: color-mix(in srgb, #10b981 3.5%, var(--surface));
+}
+
+.autoResearchPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #047857;
+  background: color-mix(in srgb, #10b981 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, #10b981 38%, transparent);
+  white-space: nowrap;
+}
+
+.evoEnterLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent, #2563eb);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.researchEvoStage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dirEvoCard {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dirEvoHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dirEvoLegend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--secondary);
+  flex-wrap: wrap;
+}
+
+.dirEvoDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.dirEvoDot.map {
+  background: #059669;
+}
+
+.dirEvoDot.done {
+  background: #64748b;
+}
+
+.dirEvoDot.run {
+  background: #2563eb;
+}
+
+.dirEvoCanvas {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 6px 4px;
+}
+
+.dirEvoStageLbl {
+  fill: var(--secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--mono);
+}
+
+.dirEvoEdge {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.6;
+}
+
+.dirEvoEdge.active {
+  stroke: #059669;
+  stroke-width: 2.2;
+}
+
+.dirEvoNode {
+  cursor: pointer;
+}
+
+.dirEvoNode rect {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.3;
+  transition: stroke 120ms ease, fill 120ms ease;
+}
+
+.dirEvoNode.map rect {
+  stroke: color-mix(in srgb, #059669 45%, var(--line-strong));
+}
+
+.dirEvoNode.run rect {
+  stroke: color-mix(in srgb, #2563eb 50%, var(--line-strong));
+}
+
+.dirEvoNode:hover rect {
+  stroke: var(--accent, #2563eb);
+  stroke-width: 1.8;
+}
+
+.dirEvoNode.selected rect {
+  fill: color-mix(in srgb, #059669 8%, var(--surface));
+  stroke: #059669;
+  stroke-width: 2.4;
+}
+
+.dirEvoNodeDot.map {
+  fill: #059669;
+}
+
+.dirEvoNodeDot.done {
+  fill: #64748b;
+}
+
+.dirEvoNodeDot.run {
+  fill: #2563eb;
+}
+
+.dirEvoNodeTitle {
+  fill: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dirEvoNodeSub {
+  fill: var(--secondary);
+  font-size: 11px;
+  font-family: var(--mono);
+}
+
+.evoArmsInner {
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.studySummaryPanel {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.studySummaryHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.studySummaryHead h3 {
+  margin: 0 0 3px 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.studySummaryHead small {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.studySummaryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.studySummaryItem {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studySummaryItem.wide {
+  grid-column: 1 / -1;
+}
+
+.studySummaryItem small {
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+.studySummaryItem strong {
+  font-size: 13px;
+}
+
+.studySummaryItem p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .studySummaryGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .researchCardGpuBar {
   display: flex;
   align-items: center;

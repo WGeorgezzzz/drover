@@ -4,6 +4,7 @@ import { openFor, seedProgress } from "../src/api/filters.mjs";
 import {
   buildDynamicResearchLines,
   classifyResearchLine,
+  localizeStudyTitle,
   matchSessionToLine,
 } from "../src/api/researchLines.mjs";
 test("responsibility filters exclude terminal tasks", () => {
@@ -24,20 +25,37 @@ test("research studies and live AI sessions dynamically map to project lines", (
   assert.equal(classifyResearchLine({ id: "intact-study-g", dataset_task: "GoalFree v1 六物体入框 (100mm夹爪)" }), "intact-goalfree");
   assert.equal(classifyResearchLine({ id: "intact-study-m", dataset_task: "RoboTwin ClickBell (单头, 500条)" }), "intact-multitask");
   assert.equal(classifyResearchLine({ id: "ark-wam-study-t-0099", dataset_task: "[ARK·WAM] T-0099 Future Dynamic Topic" }), "dyn-t-0099");
+  // Sub-studies consolidate into their parent research direction instead of leaking out
+  assert.equal(classifyResearchLine({ id: "rsi-dex-lodo-20261203", dataset_task: "dex-lodo-20261203" }), "wholebody-agent");
+  assert.equal(classifyResearchLine({ id: "rsi-omniphys-b2v5-20261203", dataset_task: "omniphys-b2v5-20261203" }), "omniphys");
+  assert.equal(classifyResearchLine({ id: "rsi-newton-solver-auto-20261204", dataset_task: "newton-solver-auto-20261204" }), "newton-solver");
+  assert.equal(classifyResearchLine({ id: "rsi-scene2sim_bench_20261202", dataset_task: "scene2sim_bench_20261202" }), "r2s2r-bench");
+  assert.equal(classifyResearchLine({ id: "rsi-industrial-bench-luna-20261127", dataset_task: "industrial-bench-luna-20261127" }), "industrial-bench");
+  assert.equal(classifyResearchLine({ id: "intact-study-5a092ad43b23", dataset_task: "Isaac Lab RGB-D 变高度抓放" }), "rgbd-intact");
+  // Every study resolves to a Chinese title
+  assert.match(localizeStudyTitle({ id: "rsi-dex-lodo-20261203", dataset_task: "dex-lodo-20261203" }), /[\u4e00-\u9fff]/);
+  assert.match(localizeStudyTitle({ id: "intact-study-1", dataset_task: "handover_block (三视角)" }), /双臂传递积木/);
   // Unrelated / cross-domain auto-research studies open their own independent heading instead of merging into intact-core
   assert.equal(classifyResearchLine({ id: "rsi-pods-donor-20261204", dataset_task: "[RSI] 数据库供体约简与联合审计" }), "auto-pods-donor");
   assert.equal(classifyResearchLine({ id: "custom-1", track_id: "combinatorial-opt", dataset_task: "组合优化求解器加速" }), "track-combinatorial-opt");
   assert.equal(matchSessionToLine({ title: "[Auto-Research] INTACT-DAgger-RL (Codex)" }, []), "intact-dagger-rl");
+  assert.equal(matchSessionToLine({ title: "自动科研永动闭环｜newton-solver-auto-20261204" }, []), "newton-solver");
   assert.equal(matchSessionToLine({ title: "Fix drover CSS layout" }, []), null);
   const built = buildDynamicResearchLines(
-    [{ id: "ark-wam-study-t-0099", dataset_task: "[ARK·WAM] T-0099 Future", arms_count: "3" }],
+    [
+      { id: "ark-wam-study-t-0099", dataset_task: "[ARK·WAM] T-0099 Future", arms_count: "3" },
+      { id: "rsi-newton-solver-auto-20261204", dataset_task: "newton-solver-auto-20261204", arms_count: "16" },
+    ],
     {
       anchors: [{ uid: "T-0099", kind: "auto_research", title: "Future Auto Research" }],
+      auto_schedules: [{ id: "bc7f", name: "自动科研永动闭环｜newton-solver-auto-20261204", status: "active" }],
       sessions: [{ id: "s1", title: "T-0099 run", status: "running", model: "gpt-6.2-astra" }, { id: "s2", title: "Fix CSS", status: "idle" }],
     },
   );
-  assert.equal(built.lines.length, 1);
-  assert.equal(built.lines[0].id, "dyn-t-0099");
-  assert.equal(built.lines[0].sessions.length, 1);
+  assert.equal(built.lines.length, 2);
+  assert.equal(built.lines[0].id, "newton-solver");
+  assert.equal(built.lines[0].isAutoResearching, true);
+  assert.equal(built.lines[1].id, "dyn-t-0099");
+  assert.equal(built.lines[1].sessions.length, 1);
   assert.equal(built.generalSessions.length, 1);
 });
