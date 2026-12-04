@@ -1,6 +1,22 @@
 [
   {
     "source": "manual",
+    "source_key": "learndoc:isaac-sim-assets-real2sim-guide",
+    "category": "control",
+    "gap_focus": "仿真资产·Real2Sim与物理层",
+    "priority": "P0",
+    "title": "【互动图解 HTML】Isaac Sim 3D 仿真资产、物理层与 Real2Sim 三路线全解",
+    "summary": "一次打通视觉层（CAD/PBR Mesh、3DGS、NuRec）与物理层（Collider、Static Collider、RigidBody、Articulation）的解耦关系，理清 CAD→Mesh→PBR、材质/纹理、USD vs .blend 封装分工，并附彭云客厅四路 476 帧消融数据、12× 抖动热力图与互动选型器。",
+    "notes": "本地原文件：D:\\embodied\\docs\\IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 为什么概念这么多？一张图打通“视觉层 × 物理层”解耦\n1. 视觉层三派对比：CAD/PBR Mesh vs 3DGS vs NuRec\n2. 物理层与碰撞壳（Collider）：Visual/Collision 分离与 Static Collider → RigidBody → Articulation\n3. 概念串联：CAD → Mesh → PBR 与纹理（Texture）/材质（Material）关系\n4. 封装生态：USD（运行时总装）vs .blend（设计源文件）及跨软件材质坑\n5. 彭云客厅 476 帧实测消融：Route 0 / 1 / 2 / 3 定量表 + 四路对比图 + 12× 抖动热力图\n6. 互动选型决策器 & Isaac PathTracing / Pass-2 阴影避坑清单",
+    "url": "/learn-docs/isaac-sim-assets-real2sim-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": ["仿真", "Real2Sim", "Isaac Sim", "互动HTML", "补缺口"],
+    "meta": {"curated": true, "local_path": "D:/embodied/docs/IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html"},
+    "occurred_at": "2026-12-04T10:30:00Z"
+  },
+  {
+    "source": "manual",
     "source_key": "learndoc:intact-rl-guide",
     "category": "rl",
     "gap_focus": "RL初学者图解·INTACT全体系",

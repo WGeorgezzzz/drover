@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Isaac Sim 3D 仿真资产、物理层与 Real2Sim 三路线全解（图解手册）</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --surface-3: #e2e8f0;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --teal: #0d9488;
+    --teal-soft: #f0fdfa;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --rose: #e11d48;
+    --rose-soft: #fff1f2;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+    --radius: 14px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.04);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    line-height: 1.76;
+    font-size: 15.5px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    max-width: 1420px;
+    margin: 0 auto;
+    gap: 28px;
+    padding: 24px 24px 90px;
+  }
+  @media (max-width: 1024px) {
+    .layout { grid-template-columns: 1fr; padding: 14px 12px 60px; }
+    .sidebar { position: static !important; max-height: none !important; }
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 14px;
+    box-shadow: var(--shadow);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px 10px;
+  }
+  .nav-list { list-style: none; padding: 0; margin: 0; }
+  .nav-list li { margin-bottom: 3px; }
+  .nav-list a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--ink-2);
+    text-decoration: none;
+    font-size: 13.5px;
+    line-height: 1.4;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-list a:hover, .nav-list a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-badge {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .nav-badge.win { background: var(--emerald-soft); color: var(--emerald); font-weight: 700; }
+  .nav-badge.warn { background: var(--rose-soft); color: var(--rose); font-weight: 700; }
+  .nav-badge.info { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+
+  main { min-width: 0; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 52%, #1e3a8a 100%);
+    color: #f8fafc;
+    border-radius: 18px;
+    padding: 32px 34px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+  .hero-kicker {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.22);
+    color: #93c5fd;
+    margin-bottom: 12px;
+  }
+  .hero h1 {
+    margin: 0 0 12px;
+    font-size: 27px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+  .hero p {
+    margin: 0;
+    color: #cbd5e1;
+    max-width: 820px;
+    font-size: 15px;
+  }
+  .hero-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .hero-pill {
+    font-size: 12.5px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 26px 28px;
+    margin-bottom: 22px;
+    box-shadow: var(--shadow);
+  }
+  @media (max-width: 640px) {
+    .card { padding: 18px 16px; }
+    .hero { padding: 22px 18px; }
+    .hero h1 { font-size: 22px; }
+  }
+  .card h2 {
+    margin: 0 0 14px;
+    font-size: 21px;
+    line-height: 1.35;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .card h3 {
+    margin: 22px 0 10px;
+    font-size: 16.5px;
+    color: var(--ink);
+  }
+  p { margin: 0 0 12px; color: var(--ink-2); }
+  ul, ol { margin: 0 0 14px; padding-left: 22px; color: var(--ink-2); }
+  li { margin-bottom: 6px; }
+  code {
+    background: var(--surface-2);
+    color: #0f172a;
+    padding: 1.5px 6px;
+    border-radius: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13.5px;
+  }
+
+  .callout {
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin: 14px 0 16px;
+    border-left: 4px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-size: 14.5px;
+  }
+  .callout.emerald { border-left-color: var(--emerald); background: var(--emerald-soft); }
+  .callout.amber { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.rose { border-left-color: var(--rose); background: var(--rose-soft); }
+  .callout.purple { border-left-color: var(--purple); background: var(--purple-soft); }
+  .callout strong { color: var(--ink); }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 14px 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 14px 0; }
+  @media (max-width: 820px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+
+  .mini-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 16px;
+  }
+  .mini-card.white { background: #fff; }
+  .mini-card h4 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .tag.blue { background: var(--accent-soft); color: var(--accent); }
+  .tag.green { background: var(--emerald-soft); color: var(--emerald); }
+  .tag.red { background: var(--rose-soft); color: var(--rose); }
+  .tag.amber { background: var(--amber-soft); color: var(--amber); }
+  .tag.purple { background: var(--purple-soft); color: var(--purple); }
+
+  .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--border); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+  th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface-2); font-weight: 700; color: var(--ink); white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr.highlight { background: #f0fdf4; }
+
+  .flow-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 16px;
+    background: var(--surface-2);
+    border-radius: 12px;
+    border: 1px dashed #cbd5e1;
+    margin: 14px 0;
+  }
+  .flow-node {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    flex: 1 1 180px;
+  }
+  .flow-node .fn-label { font-size: 11.5px; font-weight: 700; color: var(--accent); text-transform: uppercase; }
+  .flow-node .fn-title { font-size: 15px; font-weight: 800; color: var(--ink); margin: 2px 0 4px; }
+  .flow-node .fn-desc { font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .flow-arrow { font-size: 20px; font-weight: 800; color: var(--muted); }
+  @media (max-width: 720px) { .flow-arrow { display: none; } }
+
+  /* Interactive Tabs & Selector */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--ink-2);
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .fig-box {
+    margin: 16px 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: #0f172a;
+  }
+  .fig-box img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .fig-cap {
+    padding: 10px 14px;
+    background: var(--surface-2);
+    color: var(--ink-2);
+    font-size: 13px;
+    border-top: 1px solid var(--border);
+  }
+
+  .decision-box {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    border: 1.5px solid #cbd5e1;
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-top: 16px;
+  }
+  .decision-q { font-weight: 700; margin-bottom: 10px; color: var(--ink); }
+  .decision-out {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--emerald-soft);
+    border: 1px solid #a7f3d0;
+    color: var(--ink);
+    font-size: 14.5px;
+  }
+  .dict-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 780px) { .dict-grid { grid-template-columns: 1fr; } }
+  .dict-item {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: #fff;
+  }
+  .dict-term { font-weight: 800; color: var(--ink); font-size: 14.5px; margin-bottom: 4px; }
+  .dict-def { font-size: 13.5px; color: var(--ink-2); margin: 0; }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-title">学习目录 · 仿真与 Real2Sim</div>
+    <ul class="nav-list" id="toc">
+      <li><a href="#sec-0"><span>0. 一张图打通“视觉×物理”</span><span class="nav-badge info">核心框架</span></a></li>
+      <li><a href="#sec-1"><span>1. 视觉层：Mesh / 3DGS / NuRec</span><span class="nav-badge">外观层</span></a></li>
+      <li><a href="#sec-2"><span>2. 物理层：Collider 与三大实体</span><span class="nav-badge">动力学</span></a></li>
+      <li><a href="#sec-3"><span>3. CAD → Mesh → PBR 与贴图</span><span class="nav-badge">材质链路</span></a></li>
+      <li><a href="#sec-4"><span>4. 封装生态：USD vs .blend</span><span class="nav-badge">格式规范</span></a></li>
+      <li><a href="#sec-5"><span>5. 实测消融：Real2Sim 三路线</span><span class="nav-badge win">数据实证</span></a></li>
+      <li><a href="#sec-6"><span>6. 互动选型器 & 避坑清单</span><span class="nav-badge warn">实战铁律</span></a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section class="hero">
+      <div class="hero-kicker">Isaac Sim 6.0 · OpenUSD · Real2Sim · 实测复盘</div>
+      <h1>3D 仿真场景、物理层与 Real2Sim 资产全解</h1>
+      <p>
+        为什么一个仿真场景里会同时冒出 <code>USD</code>、<code>.blend</code>、<code>NuRec</code>、<code>3DGS</code>、<code>CAD/PBR Mesh</code>、<code>Collider</code>、<code>RigidBody</code>、<code>Articulation</code> 这么多词？
+        本文用“<strong>视觉层 × 物理层解耦</strong>”两条主线一次讲透，并附上我们在彭云客厅场景上对三条 Real2Sim 渲染路线的完整 476 帧定量消融结果。
+      </p>
+      <div class="hero-pills">
+        <span class="hero-pill">视觉与物理彻底解耦</span>
+        <span class="hero-pill">CAD → Mesh → PBR 流水线</span>
+        <span class="hero-pill">USD 总装 vs .blend 源文件</span>
+        <span class="hero-pill">Peng Yun 客厅四路 1080p 实测</span>
+      </div>
+    </section>
+
+    <!-- Section 0 -->
+    <section class="card" id="sec-0">
+      <h2><span class="sec-num">0</span>为什么概念这么多？其实只有两个正交维度</h2>
+      <p>
+        在 Isaac Sim（基于 OpenUSD）里，<strong>“看起来长什么样（视觉层）”</strong> 和 <strong>“物理上怎么撞、怎么动（物理层）”</strong> 是完全解耦的。
+        任何一个物理实体，外面都可以随便套不同的视觉外皮——所以听起来像是十几种物体，实际只是 <code>3 种视觉皮 × 3 种物理壳</code> 的自由混搭。
+      </p>
+
+      <div class="callout emerald">
+        <strong>一句话心智模型：</strong>
+        把场景里所有“视觉层”全部隐藏，物理引擎依然靠隐形的 <code>Collider / RigidBody / Articulation</code> 把抓取、走路、开关门跑得一模一样；而我们调画质、消抖动、换打光，改的全是套在外面的“视觉皮”。
+      </div>
+
+      <h3>一般标准仿真场景 vs Real2Sim 混合场景</h3>
+      <div class="grid-2">
+        <div class="mini-card white">
+          <h4>标准纯仿真场景（90% 基准） <span class="tag green">Isaac Lab / HABI-12K / MuJoCo</span></h4>
+          <ul>
+            <li><strong>视觉层</strong>：全部是干净的 <code>CAD/PBR Mesh</code>（三角网格 + 物理材质）。</li>
+            <li><strong>物理层</strong>：地板墙面用 <code>Static Collider</code>，物品用 <code>RigidBody</code>，机器人与柜门用 <code>Articulation</code>。</li>
+            <li><strong>光影</strong>：DomeLight + 室内面光源，PathTracing 原生出阴影、反射、折射，<strong>零抖动</strong>。</li>
+          </ul>
+        </div>
+        <div class="mini-card white">
+          <h4>Real2Sim 实景扫描场景 <span class="tag amber">彭云客厅原版 Route 0</span></h4>
+          <ul>
+            <li><strong>为什么引入 NuRec / 3DGS？</strong> 为了省去人工建模，直接把手机/相机拍的真实房间搬进仿真。</li>
+            <li><strong>三套视觉混搭</strong>：静态大客厅 = <code>NuRec</code>（稳），23 个动态家具/瓶子 = <code>3DGS</code>（会抖），机器人本体 = <code>CAD/PBR Mesh</code>。</li>
+            <li><strong>物理仍靠隐形 Mesh</strong>：点云和神经场无法算碰撞，底下仍藏着一套扫描碰撞网格。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1 -->
+    <section class="card" id="sec-1">
+      <h2><span class="sec-num">1</span>视觉层：Isaac Sim 支持哪三种主流视觉皮？</h2>
+      <p>视觉层决定“画面怎么画出来、像不像实拍、会不会抖、能不能重新打光”。</p>
+
+      <div class="grid-3">
+        <div class="mini-card white">
+          <h4>① CAD / PBR Mesh <span class="tag green">一等公民</span></h4>
+          <p style="font-size:13.5px;">USD 类型：<code>UsdGeom.Mesh</code></p>
+          <ul style="font-size:13.5px;">
+            <li>传统三角网格 + PBR 光学材质。</li>
+            <li><strong>优点</strong>：彻底 0 抖动；原生支持阴影、镜面反射、玻璃折射、任意换灯与域随机化。</li>
+            <li><strong>缺点</strong>：需要建模或接入高质量 3D 资产库。</li>
+          </ul>
+        </div>
+
+        <div class="mini-card white">
+          <h4>② 3DGS 高斯点云 <span class="tag red">PathTracing 易抖</span></h4>
+          <p style="font-size:13.5px;">USD 类型：<code>ParticleField3DGaussianSplat</code></p>
+          <ul style="font-size:13.5px;">
+            <li>几十万个半透明彩色 3D 椭球，可挂在刚体/关节下跟着动。</li>
+            <li><strong>优点</strong>：免建模、能还原真实杂物外观。</li>
+            <li><strong>缺点</strong>：在 RTX PathTracing 下随机采样式体素交叠会导致<strong>严重帧间高频抖动</strong>；无真实法线/反光。</li>
+          </ul>
+        </div>
+
+        <div class="mini-card white">
+          <h4>③ NuRec 神经重建 <span class="tag blue">静态背景很稳</span></h4>
+          <p style="font-size:13.5px;">USD 类型：<code>OmniNuRecFieldAsset</code></p>
+          <ul style="font-size:13.5px;">
+            <li>NVIDIA 专为 Omniverse/Isaac 封装的 <code>.nurec</code> 神经辐射场/体积资产。</li>
+            <li><strong>优点</strong>：作为<strong>静态大背景</strong>实测抖动为 <code>0.00</code>，照片写实度极高。</li>
+            <li><strong>缺点</strong>：光照焊死不可改；机器人走上去无法原生投阴影（需靠 Pass-2 差分合成）。</li>
+          </ul>
+        </div>
+      </div>
+
+      <p style="font-size:13.5px; color:var(--muted);">
+        注：此外 Isaac Sim 还支持基础图元（Cube/Sphere）、纯点云（<code>Points</code>）与烟雾体积（<code>OpenVDB</code>），但具身操作与导航场景几乎只围绕以上 3 种视觉层展开。
+      </p>
+    </section>
+
+    <!-- Section 2 -->
+    <section class="card" id="sec-2">
+      <h2><span class="sec-num">2</span>物理层：碰撞壳（Collider）与三大物理实体</h2>
+
+      <h3>2.1 碰撞壳（Collider）一般挂在 Mesh 上吗？</h3>
+      <p>
+        底层仍是用几何网格或凸包来表示，但正规仿真几乎都会把 <strong>Visual（视觉网格）</strong> 和 <strong>Collision（碰撞壳）</strong> <strong>拆成两套</strong>，同挂在一个物体节点下（碰撞壳设为隐形）：
+      </p>
+      <ul>
+        <li><strong>算力速度</strong>：视觉精模常有几万个三角面（圆角、螺纹、品牌凸字），直接算碰撞会拖垮物理引擎；碰撞壳只保留十几个凸包（<code>convexHull</code> / <code>convexDecomposition</code>）或圆柱/盒子，500 Hz 都能瞬算。</li>
+        <li><strong>接触稳定</strong>：精模存在极薄面片和微缝，机械手一抓容易穿透或弹飞；规整凸包的法向接触力最稳定。</li>
+        <li><strong>NuRec/3DGS 强制分离</strong>：神经场与点云根本没有实体表面，必须配隐形的 <code>GroundCollision</code> / <code>SceneCollision</code> 和物体碰撞网格托底。</li>
+      </ul>
+
+      <h3>2.2 Static Collider → RigidBody → Articulation 三级递进</h3>
+      <div class="flow-strip">
+        <div class="flow-node">
+          <div class="fn-label">Level 1 · 静态</div>
+          <div class="fn-title">Static Collider</div>
+          <div class="fn-desc">只有 <code>CollisionAPI</code>，没有刚体。质量无穷大、焊死不动，只负责挡住别人。<br>例：地板、墙面、固定台面。</div>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <div class="fn-label">Level 2 · 单块可动</div>
+          <div class="fn-title">RigidBody（刚体）</div>
+          <div class="fn-desc">碰撞壳 + <code>RigidBodyAPI</code>（质量/惯性/重力/速度）。整体移动旋转、不变形、无内部关节。<br>例：水瓶、可乐罐、积木。</div>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <div class="fn-label">Level 3 · 多关节树</div>
+          <div class="fn-title">Articulation（铰接体）</div>
+          <div class="fn-desc">多个 Link 刚体用 Joint（旋转/滑动）串成树，走 Featherstone 关节空间整体求解，绝不脱节。<br>例：RP1/轮臂本体、带铰链门的水柜、抽屉。</div>
+        </div>
+      </div>
+
+      <div class="callout purple">
+        <strong>为什么机器人和柜门必须用 Articulation，而不能用普通刚体 + 普通约束硬拼？</strong><br>
+        普通刚体约束在多节串联（如 28-DoF 人形腿部/手臂）时关节容易拉长、发软、抖动；<code>Articulation</code> 直接在广义坐标（关节角 <code>q</code>）空间联立求解，关节绝对刚性，且原生支持给每个关节配置电机 PD 刚度、阻尼与力矩限幅。
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>彭云客厅里的物体</th><th>物理层类型（隐形，管受力）</th><th>原版视觉层 (Route 0)</th><th>方案 1 视觉层</th><th>方案 3 视觉层</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>地板 / 墙面 / 电视墙</td><td><code>Static Collider</code></td><td>NuRec（稳）</td><td>NuRec（保留）</td><td>CAD/PBR Mesh</td></tr>
+            <tr><td>矿泉水瓶 <code>Object_010</code></td><td><code>RigidBody</code></td><td>3DGS（抖）</td><td>CAD/PBR Mesh</td><td>CAD/PBR Mesh</td></tr>
+            <tr><td>水柜 <code>CabinetRight</code>（含门）</td><td><code>Articulation</code></td><td>3DGS（抖）</td><td>CAD/PBR Mesh</td><td>CAD/PBR Mesh</td></tr>
+            <tr><td>RP1 人形 / 轮臂机器人</td><td><code>Articulation</code></td><td>CAD/PBR Mesh</td><td>CAD/PBR Mesh</td><td>CAD/PBR Mesh</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 3 -->
+    <section class="card" id="sec-3">
+      <h2><span class="sec-num">3</span>CAD → Mesh → PBR 与材质、纹理到底是什么关系？</h2>
+      <p><code>CAD</code>、<code>Mesh</code>、<code>PBR</code> 不是三种并列的模型，而是从建模到渲染的一条<strong>上下游流水线</strong>：</p>
+
+      <div class="flow-strip">
+        <div class="flow-node">
+          <div class="fn-label">Step 1 · 几何来源</div>
+          <div class="fn-title">CAD（或扫描）</div>
+          <div class="fn-desc">决定几何“干不干净”。CAD/Blender 建模横平竖直；3D 扫描网格则容易凹凸起伏、产生融化感。</div>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <div class="fn-label">Step 2 · 引擎数据结构</div>
+          <div class="fn-title">Mesh（三角网格）</div>
+          <div class="fn-desc">显卡只认三角形。无论是 CAD 曲面还是扫描点云，进引擎渲染最终都会离散成顶点 + 三角面片。</div>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <div class="fn-label">Step 3 · 表面光学配方</div>
+          <div class="fn-title">PBR 材质 + 纹理图</div>
+          <div class="fn-desc">通过 UV 展开把 2D 纹理贴在网格上，再由 PBR 公式计算哑光漆、金属、瓷砖与玻璃折射。</div>
+        </div>
+      </div>
+
+      <h3>纹理（Texture） vs 材质（Material / Shader）</h3>
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4>纹理 Texture = 2D 图片素材</h4>
+          <ul style="font-size:13.8px; margin-bottom:0;">
+            <li><code>Albedo / BaseColor</code>：基础颜色图（不含阴影的固有色）。</li>
+            <li><code>Roughness</code>：黑白图（黑 = 镜面光滑，白 = 粗糙哑光）。</li>
+            <li><code>Normal</code>：紫蓝色微凹凸法线图（表现木纹/瓷砖缝立体感）。</li>
+            <li><code>Metallic</code>：金属度图（金属反射带自身色泽）。</li>
+          </ul>
+        </div>
+        <div class="mini-card">
+          <h4>材质 Material = 光学计算公式</h4>
+          <ul style="font-size:13.8px; margin-bottom:0;">
+            <li>把上面几张纹理喂进物理着色器（<code>Principled BSDF</code> / <code>UsdPreviewSurface</code> / <code>OmniPBR</code>）。</li>
+            <li><strong>关键区别</strong>：<strong>NuRec / 3DGS 基本没有传统纹理和材质</strong>——颜色和反光被神经网络/球谐函数直接焊死在参数里，所以无法换贴图或自然重打光。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4 -->
+    <section class="card" id="sec-4">
+      <h2><span class="sec-num">4</span>封装生态：USD 和 <code>.blend</code> 是什么关系？</h2>
+      <p>两者不是竞争替代关系，而是 <strong>“设计源文件（像 .psd）”</strong> 与 <strong>“运行时总装集装箱（像 .pdf/.exe）”</strong> 的上下游分工：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>格式</th><th>定位角色</th><th>装什么内容</th><th>能否直接跑 Isaac 物理仿真</th></tr>
+          </thead>
+          <tbody>
+            <tr class="highlight">
+              <td><code>.usd / .usda / .usdc</code></td>
+              <td><strong>运行时总装容器 / 跨软件标准</strong></td>
+              <td>Mesh、PBR 材质、灯光、相机、<strong>PhysX 物理与关节</strong>，还能引用 <code>.nurec</code> 与 3DGS</td>
+              <td><strong>原生直接运行</strong>（Isaac Sim 底座）</td>
+            </tr>
+            <tr>
+              <td><code>.blend</code></td>
+              <td><strong>Blender 工程源文件</strong></td>
+              <td>建模修改器、雕刻、UV、复杂 Cycles 材质节点、动画</td>
+              <td>不能（不含 PhysX 驱动与仿真接口），需导出为 <code>.usdc</code></td>
+            </tr>
+            <tr>
+              <td><code>.urdf / .xml (MJCF)</code></td>
+              <td><strong>机器人 / MuJoCo 物理描述</strong></td>
+              <td>连杆质量惯性、关节限位、电机参数、碰撞/视觉引用</td>
+              <td>Isaac Sim 需通过 Converter 转成 USD 后运行</td>
+            </tr>
+            <tr>
+              <td><code>.obj / .fbx / .glb</code></td>
+              <td><strong>通用纯视觉模型交换</strong></td>
+              <td>三角网格、UV、基础材质/骨骼（基本无机器人物理）</td>
+              <td>需导入转为 USD 再手动补物理属性</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout amber">
+        <strong>跨软件封装铁律（<code>.blend → .usdc</code> 实操避坑）：</strong>
+        Blender 里用数学节点现场算出来的“程序化木纹/大理石”是 Blender 专属节点，直接导出 USD 时 Isaac Sim 无法识别（会退化成纯色块）。
+        <strong>正确做法</strong>：必须生成/烘焙成实体 PNG 贴图（Albedo + Roughness + Normal），接在标准 <code>Principled BSDF</code> 上，再导出 <code>.usdc</code>，并注意导出前清理旧 <code>textures/</code> 目录防止 <code>export_textures_mode="NEW"</code> 不覆盖旧贴图！
+      </div>
+    </section>
+
+    <!-- Section 5 -->
+    <section class="card" id="sec-5">
+      <h2><span class="sec-num">5</span>彭云客厅实测：Real2Sim 三条技术路线四路消融</h2>
+      <p>
+        为了彻底验证“如何消除 3DGS 抖动并逼近 HABI-12K 光影质感”，我们在<strong>同一间彭云客厅 + 同一份 50 Hz RP1 抓取搬运水瓶物理轨迹</strong>（476 帧 1080p @ 15 fps，同 <code>/TaskCamera</code>，同 CRF 16 编码）下完整跑通并横向对比了 4 条路线：
+      </p>
+
+      <div class="tabs" id="route-tabs">
+        <button class="tab-btn active" data-tab="t-summary">四路定量总表</button>
+        <button class="tab-btn" data-tab="t-r1">Route 1：混合替换</button>
+        <button class="tab-btn" data-tab="t-r2">Route 2：3DGS→Mesh</button>
+        <button class="tab-btn" data-tab="t-r3">Route 3：全 CAD+PBR</button>
+      </div>
+
+      <div class="tab-panel active" id="t-summary">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>指标（同轨迹 476 帧 1080p）</th>
+                <th>Route 0 原版<br>NuRec + 3DGS</th>
+                <th>Route 1 混合流<br>NuRec 背景 + CAD 动态</th>
+                <th>Route 2 转化流<br>扫描 Mesh + 4K 去光照</th>
+                <th>Route 3 重建流<br>全 CAD + PBR（类 HABI）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>左侧白柜静态抖动</strong>（mean / p99）</td>
+                <td><code>2.056 / 18.0</code></td>
+                <td><strong><code>0.047 / 1.0</code></strong>（-97.7%）</td>
+                <td><strong><code>0.009 / 0.0</code></strong>（-99.6%）</td>
+                <td><strong><code>0.007 / 0.0</code></strong>（-99.7%）</td>
+              </tr>
+              <tr>
+                <td><strong>茶几物体静态抖动</strong>（mean / p99）</td>
+                <td><code>1.697 / 20.0</code></td>
+                <td><code>0.611 / 10.0</code>（-64.0%）</td>
+                <td><strong><code>0.023 / 1.0</code></strong>（-98.6%）</td>
+                <td><strong><code>0.006 / 0.0</code></strong>（-99.6%）</td>
+              </tr>
+              <tr>
+                <td><strong>1080p MP4 体积</strong>（同 CRF 16）</td>
+                <td><code>24.73 MB</code>（闪烁吃码率）</td>
+                <td><strong><code>7.80 MB</code></strong>（3.2× 更小）</td>
+                <td><code>7.21 MB</code>（3.4× 更小）</td>
+                <td><strong><code>6.19 MB</code></strong>（4.0× 更小）</td>
+              </tr>
+              <tr>
+                <td><strong>单卡渲染耗时</strong>（RTX 4090）</td>
+                <td>~4.5 s/f（含 Pass-2）</td>
+                <td><strong>3.83 s/f</strong>（+2.5m Pass-2）</td>
+                <td>8.47 s/f（原生阴影）</td>
+                <td>9.94 s/f（原生 GI/反射）</td>
+              </tr>
+              <tr>
+                <td><strong>阴影、反射与材质交互</strong></td>
+                <td>Pass-2 近似阴影，无反射</td>
+                <td>Pass-2 地面阴影 + 物体原生阴影</td>
+                <td>原生阴影（但表面凹凸扭曲）</td>
+                <td><strong>原生 GI + 电视实时倒影 + 玻璃折射</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-r1">
+        <div class="callout emerald">
+          <strong>Route 1（NuRec 静态背景 + Blender CAD/PBR 动态物体）—— 短期落地性价比最高</strong><br>
+          保留照片级真实客厅背景（电视、蝴蝶兰、实拍瓷砖），仅替换导致抖动的 23 个 3DGS 动态家具和杂物。水柜抖动直降 <strong>97.7%</strong>，渲染最快（<code>3.83 s/f</code>），视觉最接近真机实拍。<br>
+          <strong>短板</strong>：地板阴影仍需 Pass-2 差分合成；背景光照焊死，无法在电视/地板上产生机器人倒影；动态 CAD 外缘与底层 NuRec 交界仍有微量像素噪点。
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-r2">
+        <div class="callout rose">
+          <strong>Route 2（3DGS-to-Mesh + 12 视角 4K 投影烘焙 + Retinex 去光照 PBR）—— 实证不适合做高质量主路线</strong><br>
+          把扫描碰撞网（含 <code>GroundCollision</code> + <code>SceneCollision</code> + 动态网格）展开 4K UV，用 12 个标定视角 RGB + GPU Z-Buffer 遮挡反投烘焙并做去光照。彻底消抖且有原生阴影。<br>
+          <strong>致命短板</strong>：扫描几何本身坑洼起伏（75 寸黑电视表面凹凸导致反光扭曲、蝴蝶兰糊成块、透明玻璃柜门变成不透明贴片），画质有明显“扫描融化感”，仅适合低配几何占位。
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-r3">
+        <div class="callout">
+          <strong>Route 3（全房间 1:1 CAD + PBR，对标 HABI-12K）—— 综合画质、光影与泛化上限最高</strong><br>
+          以扫描坐标做毫米级布局约束，用标准 CAD 几何 + 物理 PBR 材质重建整间客厅。彻底零抖动（<code>0.007 / 0.006</code>），原生 PathTracing 直接给出<strong>电视屏幕里的 RP1 实时倒影、透明玻璃门折射与柔和全局光照</strong>；且在 Blender Cycles OptiX 下 96 spp 仅需 <code>3.6 s/帧</code>。<br>
+          <strong>短板</strong>：制作成本最高；手工/程序化小件不如实拍细节丰富，工程量产需接入高质量现成 PBR 资产库（如 PolyHaven / 内部资产库）。
+        </div>
+      </div>
+
+      <div class="fig-box">
+        <img src="/learn-docs/isaac-sim-assets-real2sim-f0200.jpg" alt="四路搬运关键帧对比 f_0200" loading="lazy" />
+        <div class="fig-cap">图 1：RP1 搬运水瓶关键帧（f_0200）四路同镜头对比。左上 Route 0 原版；右上 Route 1 混合替换（兼具照片背景与锐利动态物体）；左下 Route 2 扫描网格烘焙（可见电视表面起伏与兰花块状感）；右下 Route 3 全 CAD+PBR（可见 75" 电视屏幕中 RP1 的真实倒影与原生软阴影）。</div>
+      </div>
+
+      <div class="fig-box">
+        <img src="/learn-docs/isaac-sim-assets-real2sim-jitter.jpg" alt="12倍帧间抖动热力图对比" loading="lazy" />
+        <div class="fig-cap">图 2：12× 放大帧间差分热力图（<code>12 × |f_45 - f_44|</code>）。Route 0 左侧水柜与右侧茶几呈全片高亮高频噪点；Route 1/2/3 背景与家具彻底静止变黑，Route 3 甚至在热力图中清晰映出电视屏内随机器人移动的实时倒影轮廓。</div>
+      </div>
+    </section>
+
+    <!-- Section 6 -->
+    <section class="card" id="sec-6">
+      <h2><span class="sec-num">6</span>互动选型决策器 & 实战避坑清单</h2>
+
+      <div class="decision-box">
+        <div class="decision-q">你当前的业务目标是什么？（点击切换推荐路线）</div>
+        <div class="tabs" id="dec-tabs">
+          <button class="tab-btn active" data-dec="demo">立刻在现有 Real2Sim 场景消抖出 Demo</button>
+          <button class="tab-btn" data-dec="scale">建 HABI-12K 级大规模可随机化数据管线</button>
+          <button class="tab-btn" data-dec="fast">零美术成本快速跑物理/导航占位</button>
+        </div>
+        <div class="decision-out" id="dec-out">
+          <strong>推荐：Route 1（NuRec 静态背景 + CAD/PBR 动态物体 + Pass-2 阴影）</strong><br>
+          改动最小、渲染最快（3.83 s/f），保住实拍客厅照片感的同时把水柜抖动砍掉 97.7%，最适合基于已有扫描场景快速交付高质量视频与策略验证。
+        </div>
+      </div>
+
+      <h3>实战铁律与人话速查词典</h3>
+      <div class="dict-grid" style="margin-top:14px;">
+        <div class="dict-item">
+          <div class="dict-term">Isaac PathTracing 画面冻结坑</div>
+          <p class="dict-def">切忌在 <code>pause_timeline=True</code> 时设 <code>totalSpp &gt; spp</code>，会导致帧缓冲锁死（机器人不动）。始终保持 <code>spp == totalSpp</code>。</p>
+        </div>
+        <div class="dict-item">
+          <div class="dict-term">Pass-2 阴影残影根因与解法</div>
+          <p class="dict-def"><code>sim.pause()</code> 会冻结 <code>/physics/updateToUsd</code> 导致机器人影子留在原地。须在生成机器人前先拍 <code>flr_clean</code>，回放时零重力 <code>dt=1e-5</code> 保持 <code>sim.play()</code> 实步推进。</p>
+        </div>
+        <div class="dict-item">
+          <div class="dict-term">为什么 3DGS 在 PathTracing 下会抖？</div>
+          <p class="dict-def">静态 <code>OmniNuRecFieldAsset</code> 走确定性体渲染（实测 0 抖动），而动态 <code>ParticleField3DGaussianSplat</code> 在路径追踪中每帧随机抽样叠加半透明椭球，产生显著帧间方差。</p>
+        </div>
+        <div class="dict-item">
+          <div class="dict-term">MP4 体积是抖动的天然照妖镜</div>
+          <p class="dict-def">同等 CRF 16 编码下，有抖动的原版视频 24.73 MB，消抖后的三条路线骤降至 6.19–7.80 MB——帧间高频闪烁会彻底破坏 H.264 帧间预测压缩。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Route tabs
+  document.querySelectorAll('#route-tabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#route-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Decision helper
+  const decMap = {
+    demo: `<strong>推荐：Route 1（NuRec 静态背景 + CAD/PBR 动态物体 + Pass-2 阴影）</strong><br>改动最小、渲染最快（3.83 s/f），保住实拍客厅照片感的同时把水柜抖动砍掉 97.7%，最适合基于已有扫描场景快速交付高质量视频与策略验证。`,
+    scale: `<strong>推荐：Route 3（扫描定布局 + 高质量 CAD/PBR 资产库装配）</strong><br>彻底治本：零抖动、原生全局光照/镜面反射/玻璃折射，支持任意替换灯光、纹理和物体摆放做 Sim-to-Real 域随机化。核心前提是接入高质量现成 PBR 资产库而非手写几何。`,
+    fast: `<strong>可选：Route 2（扫描碰撞网格 + 多视角烘焙贴图）</strong><br>仅建议用于无美术资产时的低配几何调试、碰撞验证或粗粒度导航底图；不建议用于需要高视觉保真、透明/镜面材质或精细视觉策略训练的场景。`
+  };
+  document.querySelectorAll('#dec-tabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#dec-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('dec-out').innerHTML = decMap[btn.dataset.dec];
+    });
+  });
+
+  // Active TOC highlight on scroll
+  const links = Array.from(document.querySelectorAll('#toc a'));
+  const secs = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const onScroll = () => {
+    const y = window.scrollY + 120;
+    let cur = secs[0];
+    for (const s of secs) { if (s.offsetTop <= y) cur = s; }
+    links.forEach(a => a.classList.toggle('active', cur && a.getAttribute('href') === '#' + cur.id));
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+</script>
+</body>
+</html>
