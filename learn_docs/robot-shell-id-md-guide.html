@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>工业机器人外壳（ID 外观 + MD 拆件 + DFM 工艺）全流程与审图指南</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --surface-3: #e2e8f0;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --teal: #0d9488;
+    --teal-soft: #f0fdfa;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --rose: #e11d48;
+    --rose-soft: #fff1f2;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+    --radius: 14px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.04);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    line-height: 1.75;
+    font-size: 15.5px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 265px minmax(0, 1fr);
+    max-width: 1400px;
+    margin: 0 auto;
+    gap: 26px;
+    padding: 24px 24px 90px;
+  }
+  @media (max-width: 1024px) {
+    .layout { grid-template-columns: 1fr; padding: 14px 12px 60px; }
+    .sidebar { position: static !important; max-height: none !important; }
+  }
+  .sidebar {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 14px;
+    box-shadow: var(--shadow);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px 10px;
+  }
+  .nav-list { list-style: none; padding: 0; margin: 0; }
+  .nav-list li { margin-bottom: 4px; }
+  .nav-list a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    color: var(--ink-2);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 600;
+    transition: background .15s, color .15s;
+  }
+  .nav-list a:hover { background: var(--accent-soft); color: var(--accent); }
+  .nav-num {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--surface-2); color: var(--muted);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.5px; font-weight: 800; flex-shrink: 0;
+  }
+  main { min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0f766e 100%);
+    color: #fff;
+    border-radius: 18px;
+    padding: 30px 32px;
+    box-shadow: var(--shadow);
+  }
+  .hero-kicker {
+    display: inline-flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .pill {
+    font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.16); color: #e0f2fe; border: 1px solid rgba(255,255,255,0.22);
+  }
+  .hero h1 { margin: 0 0 10px; font-size: 26px; line-height: 1.3; }
+  .hero p { margin: 0; color: #dbeafe; font-size: 15px; max-width: 880px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px 26px;
+    box-shadow: var(--shadow);
+  }
+  .card h2 {
+    margin: 0 0 14px;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink);
+  }
+  .sec-badge {
+    font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 8px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .card h3 { margin: 18px 0 8px; font-size: 16px; color: var(--ink); }
+  .callout {
+    border-left: 4px solid var(--accent);
+    background: var(--accent-soft);
+    padding: 13px 16px;
+    border-radius: 0 10px 10px 0;
+    margin: 14px 0;
+    color: var(--ink-2);
+    font-size: 14.5px;
+  }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.good { border-left-color: var(--emerald); background: var(--emerald-soft); }
+  .callout.danger { border-left-color: var(--rose); background: var(--rose-soft); }
+  table {
+    width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px;
+    overflow: hidden; border-radius: 10px; border: 1px solid var(--border);
+  }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface-2); font-weight: 700; color: var(--ink); }
+  tr:last-child td { border-bottom: none; }
+  .tag {
+    display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 8px;
+    border-radius: 6px; margin-right: 4px; margin-bottom: 2px;
+  }
+  .tag.blue { background: var(--accent-soft); color: var(--accent); }
+  .tag.teal { background: var(--teal-soft); color: var(--teal); }
+  .tag.amber { background: var(--amber-soft); color: var(--amber); }
+  .tag.purple { background: var(--purple-soft); color: var(--purple); }
+  .tag.rose { background: var(--rose-soft); color: var(--rose); }
+  .tag.green { background: var(--emerald-soft); color: var(--emerald); }
+
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 14px 0;
+  }
+  .step-box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 15px;
+    background: var(--bg);
+    position: relative;
+  }
+  .step-box .s-num {
+    font-size: 11.5px; font-weight: 800; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;
+  }
+  .step-box .s-title { font-weight: 800; font-size: 15px; margin-bottom: 6px; color: var(--ink); }
+  .step-box p { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+
+  .tab-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  .tab-btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--ink-2);
+    padding: 8px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 700;
+    cursor: pointer; transition: all .15s;
+  }
+  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .dfm-panel {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+  }
+  .dfm-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+  }
+  .kpi .k-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi .k-val { font-size: 16px; font-weight: 800; color: var(--ink); margin-top: 2px; }
+
+  .checklist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .chk-item {
+    display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+    cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  .chk-item:hover { border-color: #93c5fd; background: #f8fbff; }
+  .chk-item.done { background: var(--emerald-soft); border-color: #6ee7b7; }
+  .chk-item input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--emerald); flex-shrink: 0; }
+  .chk-text { font-size: 14px; color: var(--ink-2); }
+  .chk-text b { color: var(--ink); }
+  .score-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 16px; border-radius: 10px; background: var(--surface-2);
+    border: 1px solid var(--border); font-weight: 700; font-size: 14px; margin-bottom: 10px;
+  }
+  .fig-wrap {
+    margin: 14px 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #0f172a;
+  }
+  .fig-wrap img { width: 100%; display: block; }
+  .fig-cap {
+    padding: 10px 14px; font-size: 13px; color: #cbd5e1; background: #1e293b;
+  }
+  .learn-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 12px;
+  }
+  .learn-card {
+    border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--bg);
+  }
+  .learn-card h4 { margin: 0 0 8px; font-size: 15.5px; color: var(--ink); }
+  .learn-card ul { margin: 0; padding-left: 18px; font-size: 13.8px; color: var(--ink-2); }
+  .learn-card li { margin-bottom: 5px; }
+  .res-links a {
+    color: var(--accent); font-weight: 600; text-decoration: none;
+  }
+  .res-links a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-title">章节导航 · 外壳 ID & MD</div>
+    <ul class="nav-list">
+      <li><a href="#sec-0"><span class="nav-num">0</span>为什么分 ID 与 MD？</a></li>
+      <li><a href="#sec-1"><span class="nav-num">1</span>行业软件栈全对比</a></li>
+      <li><a href="#sec-2"><span class="nav-num">2</span>6 步工业外壳标准流程</a></li>
+      <li><a href="#sec-3"><span class="nav-num">3</span>真实案例：YITA-LB-000 约束</a></li>
+      <li><a href="#sec-4"><span class="nav-num">4</span>互动：小批工艺选型器</a></li>
+      <li><a href="#sec-5"><span class="nav-num">5</span>互动：PM 审图防坑清单</a></li>
+      <li><a href="#sec-6"><span class="nav-num">6</span>2–4 周最小学习路线</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section class="hero">
+      <div class="hero-kicker">
+        <span class="pill">Drover 补缺口指南 · 运控与硬件制造</span>
+        <span class="pill">基于 RPW-H5 / YITA-LB-000 实战</span>
+        <span class="pill">2026-12-04</span>
+      </div>
+      <h1>工业机器人外壳（ID 外观 + MD 拆件 + DFM 工艺）全流程与审图指南</h1>
+      <p>面向具身/轮臂机器人产品与工程负责人：一次理清为什么外壳绝不是“SolidWorks 从头画到底”，看懂 Rhino / SolidWorks / Blender / KeyShot 各自的角色、6 步从骨架 STEP 到手板装机的真实工程流程、1~500 台各批量制造工艺账本，以及 2–4 周最省时间的学习路径。</p>
+    </section>
+
+    <section class="card" id="sec-0">
+      <h2><span class="sec-badge">00</span> 为什么机器人外壳要拆成 ID（A 面）与 MD（B 面）？</h2>
+      <p>初学者最常踩的坑，是把机器人“好看的外表面”和“能装螺丝、能拆装、能散热的内部结构”混在同一个环节里硬做。在工业界，外壳设计严格拆成两棒交接：</p>
+      <div class="pipeline">
+        <div class="step-box">
+          <div class="s-num">第一棒 · ID（工业设计）</div>
+          <div class="s-title">定“皮”（A 面外表面 + CMF）</div>
+          <p>负责比例、流线/切面造型、品牌辨识度、配色材质工艺（CMF）与人机亲和感。交付物是光滑封闭的<strong>外表面（A-Surface）</strong>，不包含内部壁厚与卡扣。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">第二棒 · MD（结构工程）</div>
+          <div class="s-title">造“骨”（B 面拆件 + 可制造性）</div>
+          <p>接过 A 面导入参数化 CAD（SolidWorks/Creo），抽壳加壁厚（2.5–3.5 mm）、切分左右/前后盖板、加止口/加强筋/螺柱/防尘风道，确保<strong>装得上、拆得快、不干涉、能加工</strong>。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">第三棒 · DFM（制造工艺）</div>
+          <div class="s-title">算“账”（按批量选工艺）</div>
+          <p>1–5 台样机靠 3D 打印手板，10–100 台靠硅胶复模/吸塑/钣金，500+ 台才开注塑钢模。<strong>外壳结构细节必须反过来迁就制造工艺</strong>（脱模斜度、壁厚均匀性）。</p>
+        </div>
+      </div>
+      <div class="callout warn">
+        <strong>铁律：结构与外观彻底分离。</strong>外壳只做防护、防尘、美观与线束遮蔽，<strong>严禁承受电机或机械臂结构受力</strong>，也严禁直接借用谐波减速器/核心受力螺栓孔来固定外壳（否则拆一次外壳要重新标定整机）。
+      </div>
+    </section>
+
+    <section class="card" id="sec-1">
+      <h2><span class="sec-badge">01</span> 行业主流软件栈全对比（谁画什么、你怎么用）</h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:15%">环节</th>
+            <th style="width:22%">主流软件</th>
+            <th style="width:35%">擅长与工程定位</th>
+            <th style="width:28%">与 RPW-H5（SolidWorks）衔接 &amp; 学习建议</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>概念草图 &amp; 视觉</strong></td>
+            <td><span class="tag purple">Midjourney / AI</span><span class="tag blue">PS / Procreate</span></td>
+            <td>在真实骨架正/侧/后视图上快速迭代风格、分色与 CMF，1–2 天定方向</td>
+            <td><strong>PM 必用</strong>：把真实骨架渲染图垫底给 AI/ID 设计师，防止画成“脱离骨架的科幻废稿”</td>
+          </tr>
+          <tr>
+            <td><strong>ID 曲面（A 面）</strong></td>
+            <td><span class="tag teal">Rhino 犀牛</span><span class="tag teal">Grasshopper</span><br><span class="tag amber">Autodesk Alias</span></td>
+            <td><strong>机器人圈最常用 Rhino</strong>：NURBS 曲面自由度极高，建流线型/多面体外壳比 SW 快 5 倍；Alias 用于汽车级 G2/G3 严苛曲面</td>
+            <td>输出 <code>.STEP / .IGES</code> 曲面交给 SolidWorks 做结构拆件；<strong>负责人不必自己硬啃 Rhino</strong>，外包 ID 效率高 10 倍</td>
+          </tr>
+          <tr>
+            <td><strong>MD 结构拆件（B 面）</strong></td>
+            <td><span class="tag blue">SolidWorks</span><span class="tag blue">Creo / NX</span></td>
+            <td><strong>YITA 正在用 SolidWorks 2025</strong>！做抽壳、止口、卡扣、铜螺母柱、散热孔、运动干涉检查与 2D 工程图</td>
+            <td><strong>必学基础看图与测量</strong>（用 SW 或免费 eDrawings/FreeCAD 开 STEP 切剖面、量间隙、查干涉）</td>
+          </tr>
+          <tr>
+            <td><strong>概念 3D &amp; 仿真打通</strong></td>
+            <td><span class="tag green">Blender</span></td>
+            <td>免费开源，可直接导入 GLB/STL 骨架做外壳体量快模、材质预览，且天然打通 RoboHome / MuJoCo / OVRTX 渲染链</td>
+            <td><strong>选学高性价比</strong>：想自己快速摆体量、出宣传渲染或做仿真可视模型，学 Blender 收益最大</td>
+          </tr>
+          <tr>
+            <td><strong>工业材质渲染</strong></td>
+            <td><span class="tag amber">KeyShot</span><span class="tag green">Blender Cycles</span></td>
+            <td>几分钟套出真实哑光喷漆、磨砂塑料、阳极氧化铝、碳纤维与状态灯带效果，供高管/客户拍板 CMF</td>
+            <td>KeyShot 零门槛上手，直接拖入 STEP 换材质出图</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="sec-2">
+      <h2><span class="sec-badge">02</span> 工业机器人外壳 6 步标准落地流程</h2>
+      <div class="pipeline">
+        <div class="step-box">
+          <div class="s-num">Step 1 · 冻结输入</div>
+          <div class="s-title">冻结骨架“黑盒包络”</div>
+          <p>拿到机械 <code>STEP</code>，画出所有关节极限扫掠体（弯腰、升降、双臂收拢）、激光雷达/相机 FOV 视锥、发热件与急停/网口位置，形成“不可侵入禁区”。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">Step 2 · 概念收敛</div>
+          <div class="s-title">ID 方向与 CMF 定案</div>
+          <p>严格贴合骨架三视图比例，产出 2–3 套风格（如硬朗切面 vs 洁净室圆润 vs 极简工程），评审锁定 1 套主造型 + 主辅配色与表面纹理。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">Step 3 · A 面校核</div>
+          <div class="s-title">3D 外型动态防撞评审</div>
+          <p>在 Rhino/Blender 建出外表面，叠回骨架跑站立、满载弯腰 45°、升顶 400 mm、窄缝直穿四个姿态，核查是否臃肿、露馅或挡视野。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">Step 4 · MD 拆件</div>
+          <div class="s-title">分件、壁厚、止口与快拆</div>
+          <p>在 SolidWorks 拆成头罩、胸前/后快拆盖、腰部防夹罩、升降护套、臂壳与底盘包边；加 2.5–3.5 mm 壁厚、0.5–1 mm 美工缝藏公差、防脱螺钉与滤网风道。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">Step 5 · DFM 打样</div>
+          <div class="s-title">按批量选工艺打手板</div>
+          <p>首轮 1–5 台强烈推荐工业级 SLA 高韧树脂或 SLS PA12 尼龙打印 + 喷防静电哑光漆（3–5 天出件），先验证装机再决定复模/吸塑。</p>
+        </div>
+        <div class="step-box">
+          <div class="s-num">Step 6 · 实装验证</div>
+          <div class="s-title">试装、72 h 烤机与改版</div>
+          <p>实装必查三大问题：<strong>线束是否顶壳、算力风道是否热回流降频、换主板/维修拆装是否超 5 分钟</strong>。修完一轮再冻结小批图纸。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="sec-3">
+      <h2><span class="sec-badge">03</span> 实战锚点：以 RPW-H5（<code>YITA-LB-000</code>）骨架为例</h2>
+      <p>纸上谈兵没用，直接拿我们刚跑完仿真的 <code>YITA-LB-000.STEP</code> 当第一道考题——给它套壳时，下面这 6 个数字是写进《ID 设计任务书》的硬红线：</p>
+      <div class="fig-wrap">
+        <img src="./robot-shell-yita-skeleton.jpg" alt="YITA-LB-000 真实骨架与 CATL 下盖板仿真" />
+        <div class="fig-cap">实测骨架参照（YITA-LB-000.STEP）：底盘 645×585×410 mm、400 mm 升降柱、Z=781.8 mm 单轴腰（45°）、701.9 mm 双臂、Gemini 335L 头部。</div>
+      </div>
+      <ul>
+        <li><strong>宽度红线 ≤ 640 mm（优先 585–610 mm）</strong>：底盘实测宽 <code>585 mm</code>、双臂收拢 <code>563.4 mm</code>，要直穿 <code>800 mm</code> 电池盖板间隙且单侧留足 <code>≥ 80–100 mm</code> 安全裕量，肩壳和腰壳绝不能横向堆厚。</li>
+        <li><strong>腰部 45° 弯腰防夹区</strong>：腰轴在 <code>Z = 781.8 mm</code>，俯仰 <code>-15° ~ +45°</code>，胸腔下缘与立柱间必须做嵌套弧面或伸缩风琴罩，并遵守 ISO 机械防夹手间隙规范（<code>≤ 5 mm</code> 或 <code>≥ 25 mm</code>）。</li>
+        <li><strong>单臂壳严格限重 ≤ 1.0 kg/臂</strong>：<code>YITA-5K-000</code> 现版 J1/J2 用 20 系谐波（额定 <code>48 N·m</code>），抓 <code>3 kg</code> 已触顶；臂壳必须做轻量化薄壁半包（如 PA12/碳纤感薄壳），绝不能做成厚重“铁甲”。</li>
+        <li><strong>背部双任务窗口</strong>：既要直接裸露急停 <code>AB6E</code>、电源/复位键、RJ45 与 <code>2×Type-C</code>，又要在胸腔中下部预留<strong>外挂快拆算力背包（Orin 64G / Thor 128G，最高 130 W）</strong>的导轨位与独立进出风道。</li>
+        <li><strong>新能源产线合规</strong>：壳体与紧固件严禁裸露铜、锌、镍析出颗粒，外露塑料须做 <strong>ESD 防静电涂层/改性料</strong> 并可靠接地，防护等级达 <code>IP54</code>。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec-4">
+      <h2><span class="sec-badge">04</span> 互动选型器：不同批量该选哪种外壳制造工艺？</h2>
+      <p>点击你当前所处的量产阶段，查看最合理的制造工艺、模具费、单套成本与避坑要点：</p>
+      <div class="tab-bar" id="dfmTabs">
+        <button class="tab-btn active" data-key="proto">1–5 台 · 样机 / 展会 / POC 验证</button>
+        <button class="tab-btn" data-key="pilot">10–100 台 · 小批试产 / 种子客户交付</button>
+        <button class="tab-btn" data-key="mass">500+ 台 · 规模量产</button>
+      </div>
+      <div class="dfm-panel" id="dfmPanel"></div>
+    </section>
+
+    <section class="card" id="sec-5">
+      <h2><span class="sec-badge">05</span> 互动清单：PM / 负责人外壳审图 10 条防坑红线</h2>
+      <p>外包 ID/MD 团队每次提交 3D 方案（STEP / KeyShot 渲染）时，打开本清单逐条打勾，10 分钟挑出 90% 的返工隐患：</p>
+      <div class="score-bar">
+        <span id="chkScore">已核查：0 / 10 项</span>
+        <button class="tab-btn" id="chkReset" style="padding:5px 12px;font-size:12.5px;">重置勾选</button>
+      </div>
+      <div class="checklist" id="chkList"></div>
+    </section>
+
+    <section class="card" id="sec-6">
+      <h2><span class="sec-badge">06</span> 2–4 周最小可行学习路线（抓大放小，不当专职画图员）</h2>
+      <div class="callout good">
+        <strong>核心策略：</strong>你的核心杠杆不是自己用 Rhino 拉 G3 曲面，而是<strong>「能写死不翻车的 ID 任务书 + 能开 STEP 10 分钟审出结构硬伤 + 懂各批量 DFM 成本账」</strong>；若想亲手快速出概念/打小样，再加选 Blender 或 SolidWorks 基础。
+      </div>
+      <div class="learn-grid">
+        <div class="learn-card">
+          <h4>🟢 第 1 周（必学）· 3D 审图与干涉核查</h4>
+          <ul>
+            <li>安装 <strong>eDrawings（免费）</strong> 或 <strong>SolidWorks / FreeCAD</strong>，拿 <code>YITA-LB-000.STEP</code> 实操：隐藏零件、切 X/Y/Z 剖面、量两面净距、看壁厚与装配关系。</li>
+            <li>学会核对三件套：<strong>包络尺寸、运动极限扫掠、相机/雷达 FOV 视锥</strong>。</li>
+          </ul>
+        </div>
+        <div class="learn-card">
+          <h4>🟢 第 2 周（必学）· DFM 工艺与 CMF 成本账</h4>
+          <ul>
+            <li>精读 <strong>Protolabs / Xometry 免费 DFM 设计手册</strong>（3D 打印、硅胶复模、钣金、注塑 4 篇核心章节），掌握壁厚、筋位、脱模斜度、公差与美工缝常识。</li>
+            <li>背熟工业产线 4 条准入线：<strong>IP54、ESD 防静电、UL94 V-0 阻燃、禁铜锌镍</strong>。</li>
+          </ul>
+        </div>
+        <div class="learn-card">
+          <h4>🔵 第 3–4 周（选学）· 亲手做概念壳与小样</h4>
+          <ul>
+            <li><strong>偏视觉/仿真验证 → 学 Blender</strong>：直接导入 <code>yita_lb_000_full.glb</code> 骨架，用 Box Modeling + Subdivision + Mirror 搭出外壳体量，用 Cycles 出真实 CMF 渲染。</li>
+            <li><strong>偏工程改件/打样 → 学 SolidWorks 基础</strong>：草图 → 拉伸/放样 → 抽壳 → 装配配合 → 导出 STL 丢 3D 打印机试装。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>精选免费一手学习资料</h3>
+      <ul class="res-links">
+        <li><a href="https://www.protolabs.com/resources/design-tips/" target="_blank" rel="noopener">Protolabs Design Tips（工业级 DFM 黄金手册：3D打印/CNC/钣金/注塑壁厚与公差）</a></li>
+        <li><a href="https://www.xometry.com/resources/design-guides/" target="_blank" rel="noopener">Xometry Engineering Design Guides（含硅胶复模 Urethane Casting 与小批工艺指南）</a></li>
+        <li><a href="https://my.solidworks.com/training" target="_blank" rel="noopener">MySolidWorks 官方入门课（装配体、剖面视图、干涉检查与基础实体建模）</a></li>
+        <li><a href="https://www.blender.org/support/tutorials/" target="_blank" rel="noopener">Blender 官方教程（配合本地 GLB/STL 骨架做产品外观与 PBR 渲染）</a></li>
+        <li><a href="https://pub.cba.mit.edu/863.26/site/" target="_blank" rel="noopener">MIT MAS.863《制造万物》（已在 Drover 书单中，可重点挑读 CAD、3D 打印与模具铸造周）</a></li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<script>
+const DFM_DATA = {
+  proto: {
+    process: "工业级 SLA 高韧树脂（如 Somos / 未来 R4600）或 SLS PA12 尼龙 3D 打印 + 喷防静电哑光漆",
+    moldCost: "¥0（无模具费）",
+    unitCost: "¥8,000 ~ ¥20,000 / 整机套",
+    leadTime: "3 ~ 7 天",
+    pros: "改动零成本，今天改图下周装机；特别适合验证 45° 弯腰避让、散热风道和线束排布。",
+    pitfalls: "普通光敏树脂脆、耐温差（>55°C 易软化变形），务必指定耐高温高韧料（HDT ≥ 70°C）或 PA12 尼龙；受力安装位埋热熔铜/不锈钢螺母（锂电产线用不锈钢！）。"
+  },
+  pilot: {
+    process: "硅胶复模（真空注型聚氨酯类 ABS/PC） + 大件厚片吸塑（ABS/PC 板） + 承重支架钣金",
+    moldCost: "¥15,000 ~ ¥60,000（硅胶模/铝吸塑模）",
+    unitCost: "¥3,500 ~ ¥9,000 / 整机套",
+    leadTime: "10 ~ 20 天",
+    pros: "强度、韧性与阻燃/防静电性能远超 3D 打印，表面喷漆质感接近量产注塑件，最适合 10~100 台种子客户交付。",
+    pitfalls: "单套硅胶模寿命仅约 15~25 件；吸塑件背面精度低、无法直接做复杂卡扣，须靠 CNC 五轴后加工切孔并配内部钣金支架固定。"
+  },
+  mass: {
+    process: "多腔注塑钢模（PC/ABS 阻燃抗静电合金） + 关键结构件压铸铝",
+    moldCost: "¥500,000 ~ ¥1,500,000+（整机多套钢模）",
+    unitCost: "¥800 ~ ¥2,200 / 整机套",
+    leadTime: "45 ~ 75 天（含 T0/T1/T2 试模）",
+    pros: "单套成本极低、一致性极高、装配节拍最快，易于通过 IP54 / UL94 V-0 / 跌落与老化认证。",
+    pitfalls: "开模前必须彻底冻结骨架与所有接口！严格遵守脱模斜度（≥ 1.5°~2°）、壁厚均匀（防缩水）、尽量减少滑块/斜顶以控模具费。"
+  }
+};
+
+function renderDfm(key) {
+  const d = DFM_DATA[key];
+  document.getElementById("dfmPanel").innerHTML = `
+    <div style="font-size:15.5px;font-weight:800;color:#0f172a;margin-bottom:12px;">推荐工艺：${d.process}</div>
+    <div class="dfm-grid">
+      <div class="kpi"><div class="k-lbl">前期模具费</div><div class="k-val">${d.moldCost}</div></div>
+      <div class="kpi"><div class="k-lbl">单套整机壳成本</div><div class="k-val">${d.unitCost}</div></div>
+      <div class="kpi"><div class="k-lbl">典型交付周期</div><div class="k-val">${d.leadTime}</div></div>
+    </div>
+    <p style="margin:6px 0;font-size:14px;"><strong>✅ 核心优势：</strong>${d.pros}</p>
+    <p style="margin:6px 0 0;font-size:14px;"><strong>⚠️ 必避大坑：</strong>${d.pitfalls}</p>
+  `;
+}
+document.querySelectorAll("#dfmTabs .tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#dfmTabs .tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderDfm(btn.dataset.key);
+  });
+});
+renderDfm("proto");
+
+const CHECKS = [
+  ["整机最宽处与窄道包络", "含肩壳、腰壳与底盘包边后，总宽是否 ≤ 640 mm（适配 800 mm 间隙）？360° 旋转扫掠圆是否校核 Φ ≤ 800 mm？"],
+  ["极限姿态零干涉", "在 CAD 中把腰拉到 +45° / -15°、升降柱拉到 0 / 400 mm、双臂完全收拢，是否确认零打架、零露内部线束？"],
+  ["防夹手安全缝", "腰部、肩部、升降柱等运动交界处，间隙是否符合 ≤ 5 mm（手指伸不进）或 ≥ 25 mm（伸进不夹伤），或加装柔性格栅/风琴罩？"],
+  ["传感器视野零遮挡", "头部 Gemini 335L 与底盘双 3D 雷达视锥（含 15% 装配公差）是否完全无遮挡？头罩内框是否做哑光黑防反光？"],
+  ["独立固定，不借受力孔", "外壳是否全部固定在独立支架/翻边上，严禁借用电机/减速器承力螺栓？"],
+  ["5 分钟快拆可维护性", "更换胸腔主控、算力背包或排查急停线束，是否只需卸 ≤ 4 颗防脱螺钉打开独立检修门，无需拆双臂？"],
+  ["热管理独立风道", "胸腔 x86 + 背部算力背包（60~130 W）是否明确下进上出/后出风道、加防尘网，且热风不会回吸？"],
+  ["交互面板与急停直达", "背部急停按钮、电源/复位键、RJ45、2×Type-C 是否齐平易操作，急停拍下无外壳凸缘阻挡？"],
+  ["单臂外壳轻量化限重", "双臂护壳是否严格控制在 ≤ 1.0 kg/臂，避免吞噬 20 系肩关节 J1/J2 宝贵扭矩裕量？"],
+  ["锂电产线材料与工艺合规", "是否明确 ESD 防静电指标、阻燃等级、IP54 防滴百叶以及严禁裸露铜/锌/镍紧固件？"]
+];
+
+const chkList = document.getElementById("chkList");
+const state = new Array(CHECKS.length).fill(false);
+function renderChecks() {
+  chkList.innerHTML = "";
+  let done = 0;
+  CHECKS.forEach((c, idx) => {
+    if (state[idx]) done++;
+    const label = document.createElement("label");
+    label.className = "chk-item" + (state[idx] ? " done" : "");
+    label.innerHTML = `<input type="checkbox" ${state[idx] ? "checked" : ""} /><div class="chk-text"><b>${idx+1}. ${c[0]}：</b>${c[1]}</div>`;
+    label.querySelector("input").addEventListener("change", (e) => {
+      state[idx] = e.target.checked;
+      renderChecks();
+    });
+    chkList.appendChild(label);
+  });
+  document.getElementById("chkScore").textContent = `已核查：${done} / ${CHECKS.length} 项` + (done === CHECKS.length ? " 🎉 可放行打样！" : "");
+}
+document.getElementById("chkReset").addEventListener("click", () => {
+  state.fill(false);
+  renderChecks();
+});
+renderChecks();
+</script>
+</body>
+</html>

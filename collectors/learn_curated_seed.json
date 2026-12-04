@@ -1,6 +1,103 @@
 [
   {
     "source": "manual",
+    "source_key": "learndoc:robot-shell-id-md-guide",
+    "category": "control",
+    "gap_focus": "硬件·机器人外壳ID与MD",
+    "priority": "P0",
+    "title": "【互动图解 HTML】工业机器人外壳（ID 外观 + MD 拆件 + DFM 工艺）全流程与审图指南",
+    "summary": "基于 RPW-H5（YITA-LB-000）实战一次打通机器人外壳软件栈（Rhino A 面 / SolidWorks B 面 / Blender / KeyShot）、6 步从骨架 STEP 到装机流程，内置小批量制造工艺选型器（1–5 / 10–100 / 500+ 台成本账）与 PM 10 条审图防坑自检清单。",
+    "notes": "本地原文件：D:\\embodied\\docs\\工业机器人外壳_ID曲面与MD结构拆件设计指南_20261204.html\n已托管至 Drover（点上方「打开互动图解 HTML 页面」可直接在线浏览，手机与电脑均可直接打开）。\n\n章节目录：\n0. 为什么要分 ID（A 面）与 MD（B 面）？结构与外观分离铁律\n1. 行业软件栈全对比：AI/PS、Rhino+GH、SolidWorks/Creo、Blender、KeyShot\n2. 工业机器人外壳 6 步标准落地流程（冻结黑盒包络 → ID 概念 → A 面动态校核 → MD 拆件 → DFM 打样 → 72h 烤机复盘）\n3. 实战锚点：YITA-LB-000（RPW-H5）真实骨架 6 条硬红线（≤640mm 宽、45° 防夹、≤1kg/臂限重、背部背包风道、锂电 ESD/IP54）\n4. 互动选型器：1–5 台 SLA/SLS vs 10–100 台硅胶复模/吸塑/钣金 vs 500+ 注塑钢模\n5. 互动清单：PM / 负责人外壳审图 10 条防坑红线（可勾选打分）\n6. 2–4 周最小可行学习路线（必学审图控外包 vs 选学亲手建模）",
+    "url": "/learn-docs/robot-shell-id-md-guide.html",
+    "channel": "自建互动图解",
+    "sender": "本地学习文档",
+    "tags": [
+      "硬件制造",
+      "工业设计ID",
+      "外壳MD",
+      "互动HTML",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/工业机器人外壳_ID曲面与MD结构拆件设计指南_20261204.html"
+    },
+    "occurred_at": "2026-12-04T13:50:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "url:protolabs.com/resources/design-tips",
+    "category": "control",
+    "gap_focus": "硬件·外壳DFM与制造工艺",
+    "priority": "P1",
+    "title": "Protolabs & Xometry 工业外壳 DFM 设计手册（3D打印 / 硅胶复模 / 吸塑钣金 / 注塑）",
+    "summary": "工业硬件最权威的免费 DFM 工程指南：系统补齐壁厚、加强筋、脱模斜度、热熔螺母柱、公差与美工缝、SLA/SLS 尼龙、硅胶复模（Urethane Casting）及钣金/注塑成本与结构红线。",
+    "notes": "配合 RPW-H5（YITA-LB-000）第一版小批量外壳打样必读：\n1. 第 1 优先读 3D Printing（SLA/SLS 最小壁厚与防变形）与 Urethane Casting（10–100 台硅胶复模工艺）\n2. 第 2 优先读 Sheet Metal（内部承重支架/转接钣金）与 Injection Molding（壁厚均匀、脱模斜度、防缩水筋位）\n3. 补充工业产线准入 4 红线：IP54、ESD 防静电、UL94 V-0 阻燃、新能源车间禁裸露铜/锌/镍。\n\nXometry 配套工程手册：https://www.xometry.com/resources/design-guides/",
+    "url": "https://www.protolabs.com/resources/design-tips/",
+    "channel": "工程手册",
+    "sender": "用户指定",
+    "tags": [
+      "硬件制造",
+      "外壳MD",
+      "DFM工艺",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://www.xometry.com/resources/design-guides/"
+      ]
+    },
+    "occurred_at": "2026-12-04T13:49:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "url:my.solidworks.com/training",
+    "category": "control",
+    "gap_focus": "硬件·CAD审图与SolidWorks",
+    "priority": "P1",
+    "title": "SolidWorks 装配体审图、剖面测量与外壳拆件基础（对接 YITA 骨架必备）",
+    "summary": "针对产品与工程负责人的最小 SolidWorks / eDrawings / FreeCAD 实战技能：打开 STEP 装配体、切剖面看壁厚与间隙、测距与运动干涉检查、理解抽壳/止口/螺柱与工程出图。",
+    "notes": "YITA 合作方原文件即为 SolidWorks 2025（如 YITA-LB-000.STEP）。\n推荐按以下顺序实操（1 周内掌握即可高效审图）：\n1. 必学（审图）：打开 STEP → 隐藏/透明外罩 → X/Y/Z 剖面视图 → 测量两面最小间隙 → 干涉检查（Interference Detection）\n2. 选学（改小件/打样）：草图 → 拉伸/放样 → 抽壳（Shell 2.5–3.5mm）→ 装配配合 → 导出 STL 给 3D 打印机试装。\n如暂不装 SolidWorks，可用免费 eDrawings Viewer 或 FreeCAD 直接看 STEP 并测量。",
+    "url": "https://my.solidworks.com/training",
+    "channel": "官方教程",
+    "sender": "用户指定",
+    "tags": [
+      "硬件制造",
+      "SolidWorks",
+      "CAD审图",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
+    "occurred_at": "2026-12-04T13:48:00Z"
+  },
+  {
+    "source": "manual",
+    "source_key": "url:blender.org/support/tutorials",
+    "category": "control",
+    "gap_focus": "硬件·Blender外壳概念与渲染",
+    "priority": "P2",
+    "title": "Blender 工业产品外壳体量建模与 Cycles CMF 渲染速通（衔接 GLB/STL 仿真链）",
+    "summary": "选学高性价比技能：直接导入 YITA-LB-000 的 GLB/STL 骨架做外壳概念体量建模（Box Modeling + Mirror + Subdivision）、贴真实哑光漆/氧化铝材质渲染，并无缝打通 RoboHome / OVRTX 仿真管线。",
+    "notes": "适用定位：不想硬啃 Rhino/Alias 专业曲面，但希望自己能快速围绕真实机器人骨架（如 yita_lb_000_full.glb）搭出外观体量、出高清 CMF 评审图并直接送进仿真场景验证。\n重点挑学：网格多边形建模基础、Modifier（Mirror/Subdivision/Bevel/Solidify）、Principled BSDF 工业材质与 Cycles 棚拍布光。",
+    "url": "https://www.blender.org/support/tutorials/",
+    "channel": "官方教程",
+    "sender": "用户指定",
+    "tags": [
+      "工业设计ID",
+      "Blender",
+      "渲染",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
+    "occurred_at": "2026-12-04T13:47:00Z"
+  },
+  {
+    "source": "manual",
     "source_key": "learndoc:isaac-sim-assets-real2sim-guide",
     "category": "control",
     "gap_focus": "仿真资产·Real2Sim与物理层",
@@ -11,8 +108,17 @@
     "url": "/learn-docs/isaac-sim-assets-real2sim-guide.html",
     "channel": "自建互动图解",
     "sender": "本地学习文档",
-    "tags": ["仿真", "Real2Sim", "Isaac Sim", "互动HTML", "补缺口"],
-    "meta": {"curated": true, "local_path": "D:/embodied/docs/IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html"},
+    "tags": [
+      "仿真",
+      "Real2Sim",
+      "Isaac Sim",
+      "互动HTML",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/IsaacSim_3D仿真资产_物理层与Real2Sim渲染全解_20261204.html"
+    },
     "occurred_at": "2026-12-04T10:30:00Z"
   },
   {
@@ -27,8 +133,16 @@
     "url": "/learn-docs/intact-rl-guide.html",
     "channel": "自建互动图解",
     "sender": "本地学习文档",
-    "tags": ["RL", "互动HTML", "补缺口", "INTACT"],
-    "meta": {"curated": true, "local_path": "D:/embodied/docs/INTACT_强化学习与纠偏方法全解析_初学者指南_20261129.html"},
+    "tags": [
+      "RL",
+      "互动HTML",
+      "补缺口",
+      "INTACT"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/INTACT_强化学习与纠偏方法全解析_初学者指南_20261129.html"
+    },
     "occurred_at": "2026-11-29T05:25:00Z"
   },
   {
@@ -43,8 +157,16 @@
     "url": "/learn-docs/mbrl-factor-graph-guide.html",
     "channel": "自建互动图解",
     "sender": "本地学习文档",
-    "tags": ["RL", "世界模型", "互动HTML", "补缺口"],
-    "meta": {"curated": true, "local_path": "D:/embodied/docs/mbrl_supermimic_acp_factor_graph_guide.html"},
+    "tags": [
+      "RL",
+      "世界模型",
+      "互动HTML",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "local_path": "D:/embodied/docs/mbrl_supermimic_acp_factor_graph_guide.html"
+    },
     "occurred_at": "2026-11-25T23:11:00Z"
   },
   {
@@ -59,8 +181,14 @@
     "url": "/learn-docs/world-models-factor-graph.html",
     "channel": "自建互动图解",
     "sender": "本地学习文档",
-    "tags": ["世界模型", "互动HTML", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "世界模型",
+      "互动HTML",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-25T22:00:00Z"
   },
   {
@@ -75,8 +203,15 @@
     "url": "/learn-docs/bfm-zero-wbc-guide.html",
     "channel": "自建互动图解",
     "sender": "本地学习文档",
-    "tags": ["运控", "RL", "互动HTML", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "运控",
+      "RL",
+      "互动HTML",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-09-26T16:50:00Z"
   },
   {
@@ -91,8 +226,17 @@
     "url": "https://pub.cba.mit.edu/863.26/site/",
     "channel": "MIT 公开课",
     "sender": "用户指定",
-    "tags": ["课程/教材", "硬件制造", "补缺口"],
-    "meta": {"curated": true, "extra_urls": ["https://fab.cba.mit.edu/"]},
+    "tags": [
+      "课程/教材",
+      "硬件制造",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://fab.cba.mit.edu/"
+      ]
+    },
     "occurred_at": "2026-11-28T01:45:00Z"
   },
   {
@@ -107,8 +251,15 @@
     "url": "https://16-831-s24.github.io/lectures",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "RL", "课程/教材", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "徐灵昀推荐",
+      "RL",
+      "课程/教材",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-25T10:00:00Z"
   },
   {
@@ -123,8 +274,14 @@
     "url": "https://wenhaochai.com/blogs/scaling-generative-models-101.html",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "扩散/流匹配", "基础"],
-    "meta": {"curated": true},
+    "tags": [
+      "徐灵昀推荐",
+      "扩散/流匹配",
+      "基础"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-26T09:00:00Z"
   },
   {
@@ -139,8 +296,18 @@
     "url": "https://arxiv.org/abs/2502.16982",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "论文", "优化器"],
-    "meta": {"curated": true, "arxiv_id": "2502.16982", "extra_urls": ["https://spaces.ac.cn/archives/11917"]},
+    "tags": [
+      "徐灵昀推荐",
+      "论文",
+      "优化器"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2502.16982",
+      "extra_urls": [
+        "https://spaces.ac.cn/archives/11917"
+      ]
+    },
     "occurred_at": "2026-11-22T12:00:00Z"
   },
   {
@@ -155,8 +322,15 @@
     "url": "https://arxiv.org/abs/2610.39451",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "论文", "动作平滑"],
-    "meta": {"curated": true, "arxiv_id": "2610.39451"},
+    "tags": [
+      "徐灵昀推荐",
+      "论文",
+      "动作平滑"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2610.39451"
+    },
     "occurred_at": "2026-11-21T10:00:00Z"
   },
   {
@@ -171,8 +345,17 @@
     "url": "https://www.xiaohongshu.com/discovery/item/6adaaa2b000000002c012cf2",
     "channel": "Humanoid Party OS",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "课程/教材", "运控"],
-    "meta": {"curated": true, "extra_urls": ["https://www.xiaohongshu.com/discovery/item/6aae24e70000000026031f10"]},
+    "tags": [
+      "徐灵昀推荐",
+      "课程/教材",
+      "运控"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://www.xiaohongshu.com/discovery/item/6aae24e70000000026031f10"
+      ]
+    },
     "occurred_at": "2026-10-23T10:00:00Z"
   },
   {
@@ -187,8 +370,15 @@
     "url": "https://arxiv.org/abs/2610.35862",
     "channel": "Humanoid Party OS",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "运控", "论文"],
-    "meta": {"curated": true, "arxiv_id": "2610.35862"},
+    "tags": [
+      "徐灵昀推荐",
+      "运控",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2610.35862"
+    },
     "occurred_at": "2026-11-02T10:00:00Z"
   },
   {
@@ -203,8 +393,18 @@
     "url": "https://github.com/robfiras/loco-mujoco",
     "channel": "Humanoid Party OS",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "仿真", "开源", "运控"],
-    "meta": {"curated": true, "extra_urls": ["https://arxiv.org/abs/2611.26293"]},
+    "tags": [
+      "徐灵昀推荐",
+      "仿真",
+      "开源",
+      "运控"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://arxiv.org/abs/2611.26293"
+      ]
+    },
     "occurred_at": "2026-11-25T14:00:00Z"
   },
   {
@@ -219,8 +419,18 @@
     "url": "https://arxiv.org/abs/2310.17596",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "论文", "开源"],
-    "meta": {"curated": true, "arxiv_id": "2310.17596", "extra_urls": ["https://github.com/NVlabs/mimicgen"]},
+    "tags": [
+      "徐灵昀推荐",
+      "论文",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2310.17596",
+      "extra_urls": [
+        "https://github.com/NVlabs/mimicgen"
+      ]
+    },
     "occurred_at": "2026-11-24T11:00:00Z"
   },
   {
@@ -235,8 +445,17 @@
     "url": "https://github.com/NVlabs/DEXTRAH",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "RL", "开源"],
-    "meta": {"curated": true, "extra_urls": ["https://dextrah-rgb.github.io/"]},
+    "tags": [
+      "徐灵昀推荐",
+      "RL",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://dextrah-rgb.github.io/"
+      ]
+    },
     "occurred_at": "2026-11-21T15:00:00Z"
   },
   {
@@ -251,8 +470,17 @@
     "url": "https://github.com/Axellwppr/HITCH",
     "channel": "Humanoid Party OS",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "Agent", "开源"],
-    "meta": {"curated": true, "extra_urls": ["https://hitch.axell.top/"]},
+    "tags": [
+      "徐灵昀推荐",
+      "Agent",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://hitch.axell.top/"
+      ]
+    },
     "occurred_at": "2026-11-20T10:00:00Z"
   },
   {
@@ -267,8 +495,19 @@
     "url": "https://arxiv.org/abs/2609.22978",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "Agent", "论文"],
-    "meta": {"curated": true, "arxiv_id": "2609.22978", "extra_urls": ["https://zhuanlan.zhihu.com/p/2088265189233779592", "https://github.com/Prism-Shadow/penguin-harness-community"]},
+    "tags": [
+      "徐灵昀推荐",
+      "Agent",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2609.22978",
+      "extra_urls": [
+        "https://zhuanlan.zhihu.com/p/2088265189233779592",
+        "https://github.com/Prism-Shadow/penguin-harness-community"
+      ]
+    },
     "occurred_at": "2026-11-19T12:00:00Z"
   },
   {
@@ -283,8 +522,16 @@
     "url": "https://www.xiaohongshu.com/discovery/item/6ad77263000000000c00cf4b",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "RL"],
-    "meta": {"curated": true, "extra_urls": ["https://cel-robot-learning.github.io/"]},
+    "tags": [
+      "徐灵昀推荐",
+      "RL"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://cel-robot-learning.github.io/"
+      ]
+    },
     "occurred_at": "2026-11-13T10:00:00Z"
   },
   {
@@ -299,8 +546,15 @@
     "url": "",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "RL", "Agent", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "徐灵昀推荐",
+      "RL",
+      "Agent",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-26T15:00:00Z"
   },
   {
@@ -315,8 +569,13 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzkyMDMxOTAwMw%3D%3D&mid=2247487618&idx=1&sn=7d545f428a865dcd33303a9b06483970",
     "channel": "Qwen Embedding Benchmark",
     "sender": "徐灵昀",
-    "tags": ["徐灵昀推荐", "基础"],
-    "meta": {"curated": true},
+    "tags": [
+      "徐灵昀推荐",
+      "基础"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-26T11:00:00Z"
   },
   {
@@ -331,8 +590,18 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzY4NzQwNzAyMw%3D%3D&mid=2247484810&idx=1&sn=cfe5dc42c279c685ffdf673c0a988d6d",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "RL", "世界模型", "补缺口"],
-    "meta": {"curated": true, "extra_urls": ["https://www.bilibili.com/video/BV1gWxV6sEaZ/"]},
+    "tags": [
+      "山樵Q",
+      "RL",
+      "世界模型",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://www.bilibili.com/video/BV1gWxV6sEaZ/"
+      ]
+    },
     "occurred_at": "2026-11-01T10:00:00Z"
   },
   {
@@ -347,8 +616,15 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzIyNTQzMjE2NQ%3D%3D&mid=2247483706&idx=1&sn=71ac22765bb94a86c76813e454e35fce",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "RL", "世界模型", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "RL",
+      "世界模型",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-20T10:00:00Z"
   },
   {
@@ -363,8 +639,14 @@
     "url": "https://github.com/HybridRobotics/supermimic",
     "channel": "机器人强化学习与运动控制",
     "sender": "余涵 / 孙俊涵 / Jagger",
-    "tags": ["RL", "世界模型", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "RL",
+      "世界模型",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-10-27T14:00:00Z"
   },
   {
@@ -379,8 +661,14 @@
     "url": "",
     "channel": "机器人强化学习与运动控制",
     "sender": "庄子文 / 叶雷",
-    "tags": ["运控", "RL", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "运控",
+      "RL",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-10-30T15:00:00Z"
   },
   {
@@ -395,8 +683,19 @@
     "url": "https://rl-robotics.github.io/",
     "channel": "机器人强化学习与运动控制",
     "sender": "Jagger",
-    "tags": ["运控", "RL", "课程/教材", "补缺口"],
-    "meta": {"curated": true, "extra_urls": ["https://imchong.github.io/Robotics_Notebooks/index.html", "https://miao-org.github.io/white-paper/#/zh-CN/"]},
+    "tags": [
+      "运控",
+      "RL",
+      "课程/教材",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://imchong.github.io/Robotics_Notebooks/index.html",
+        "https://miao-org.github.io/white-paper/#/zh-CN/"
+      ]
+    },
     "occurred_at": "2026-11-13T11:00:00Z"
   },
   {
@@ -411,8 +710,14 @@
     "url": "https://github.com/Michael-Jetson/Robotics_Tutorial",
     "channel": "机器人强化学习与运动控制",
     "sender": "暮雨倾晨",
-    "tags": ["运控", "课程/教材", "开源"],
-    "meta": {"curated": true},
+    "tags": [
+      "运控",
+      "课程/教材",
+      "开源"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-04T12:00:00Z"
   },
   {
@@ -427,8 +732,14 @@
     "url": "https://github.com/LufanM/WBC_from_scratch",
     "channel": "RoboParty Lab-吃喝玩乐",
     "sender": "Jagger",
-    "tags": ["运控", "开源", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "运控",
+      "开源",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-13T16:00:00Z"
   },
   {
@@ -443,8 +754,18 @@
     "url": "https://github.com/leggedrobotics/pace-sim2real",
     "channel": "机器人强化学习与运动控制",
     "sender": "运控群精选",
-    "tags": ["运控", "仿真", "开源", "补缺口"],
-    "meta": {"curated": true, "extra_urls": ["https://www.moonlakeai.com/blog/how-to-close-the-sim-to-real-gap#inverse-physics-calibration"]},
+    "tags": [
+      "运控",
+      "仿真",
+      "开源",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://www.moonlakeai.com/blog/how-to-close-the-sim-to-real-gap#inverse-physics-calibration"
+      ]
+    },
     "occurred_at": "2026-11-15T10:00:00Z"
   },
   {
@@ -459,8 +780,19 @@
     "url": "https://leggedrobotics.github.io/ACP/",
     "channel": "Humanoid Party OS",
     "sender": "Jagger / 赵昊",
-    "tags": ["运控", "世界模型", "开源"],
-    "meta": {"curated": true, "extra_urls": ["https://github.com/project-instinct/InstinctLab/tree/integrate/ACP-SuperMimic", "https://github.com/project-instinct/InstinctMJ/tree/acp", "https://arxiv.org/pdf/2610.18835v1"]},
+    "tags": [
+      "运控",
+      "世界模型",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://github.com/project-instinct/InstinctLab/tree/integrate/ACP-SuperMimic",
+        "https://github.com/project-instinct/InstinctMJ/tree/acp",
+        "https://arxiv.org/pdf/2610.18835v1"
+      ]
+    },
     "occurred_at": "2026-11-18T10:00:00Z"
   },
   {
@@ -475,8 +807,13 @@
     "url": "https://github.com/StanfordASL/frax",
     "channel": "机器人强化学习与运动控制",
     "sender": "运控群精选",
-    "tags": ["运控", "开源"],
-    "meta": {"curated": true},
+    "tags": [
+      "运控",
+      "开源"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-19T10:00:00Z"
   },
   {
@@ -491,8 +828,17 @@
     "url": "https://de-fm.github.io/",
     "channel": "机器人强化学习与运动控制",
     "sender": "运控群精选",
-    "tags": ["运控", "开源"],
-    "meta": {"curated": true, "extra_urls": ["https://github.com/leggedrobotics/ame2_minimal", "https://github.com/qiayuanl/legged_perceptive"]},
+    "tags": [
+      "运控",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://github.com/leggedrobotics/ame2_minimal",
+        "https://github.com/qiayuanl/legged_perceptive"
+      ]
+    },
     "occurred_at": "2026-11-17T10:00:00Z"
   },
   {
@@ -507,8 +853,18 @@
     "url": "https://arxiv.org/abs/2611.18359",
     "channel": "BFM 1/2群",
     "sender": "叶雷",
-    "tags": ["Agent", "论文", "补缺口"],
-    "meta": {"curated": true, "arxiv_id": "2611.18359", "extra_urls": ["https://grid-robotics-official.github.io/agentic-robotics-roadmap/"]},
+    "tags": [
+      "Agent",
+      "论文",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2611.18359",
+      "extra_urls": [
+        "https://grid-robotics-official.github.io/agentic-robotics-roadmap/"
+      ]
+    },
     "occurred_at": "2026-11-22T09:00:00Z"
   },
   {
@@ -523,8 +879,16 @@
     "url": "https://daybraeklaxry.github.io/criticjepa/",
     "channel": "JEPA&WM 1群",
     "sender": "JEPA群精选",
-    "tags": ["世界模型", "论文"],
-    "meta": {"curated": true, "extra_urls": ["https://daybraeklaxry.github.io/criticjepa/assets/CriticJEPA.pdf"]},
+    "tags": [
+      "世界模型",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://daybraeklaxry.github.io/criticjepa/assets/CriticJEPA.pdf"
+      ]
+    },
     "occurred_at": "2026-11-24T12:00:00Z"
   },
   {
@@ -539,8 +903,12 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzY4MTMyNzk5MA%3D%3D&mid=2247484453&idx=1&sn=1991619ab8ca874fed4b5eeb1294d36b",
     "channel": "JEPA&WM 1群",
     "sender": "JEPA群精选",
-    "tags": ["世界模型"],
-    "meta": {"curated": true},
+    "tags": [
+      "世界模型"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-23T10:00:00Z"
   },
   {
@@ -555,8 +923,18 @@
     "url": "https://arxiv.org/abs/2610.28259",
     "channel": "GPT 6 Astra降临具身 交流群",
     "sender": "前沿群精选",
-    "tags": ["Agent", "论文"],
-    "meta": {"curated": true, "arxiv_id": "2610.28259", "extra_urls": ["https://github.com/6UOOON9/GPT-GEAR", "https://www.gt-rail.com/blog/astra-beyond-tabletop/"]},
+    "tags": [
+      "Agent",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2610.28259",
+      "extra_urls": [
+        "https://github.com/6UOOON9/GPT-GEAR",
+        "https://www.gt-rail.com/blog/astra-beyond-tabletop/"
+      ]
+    },
     "occurred_at": "2026-11-25T09:00:00Z"
   },
   {
@@ -571,8 +949,19 @@
     "url": "https://github.com/OamIcs/NablaMimic",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "运控", "仿真", "开源"],
-    "meta": {"curated": true, "extra_urls": ["https://github.com/DollhouseRobotics/super-gpc", "https://github.com/nico-bohlinger/xmimic"]},
+    "tags": [
+      "山樵Q",
+      "运控",
+      "仿真",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://github.com/DollhouseRobotics/super-gpc",
+        "https://github.com/nico-bohlinger/xmimic"
+      ]
+    },
     "occurred_at": "2026-11-05T11:00:00Z"
   },
   {
@@ -587,8 +976,14 @@
     "url": "https://zhuanlan.zhihu.com/p/1930426075978106540",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "基础", "课程/教材"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "基础",
+      "课程/教材"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-09T10:00:00Z"
   },
   {
@@ -603,8 +998,13 @@
     "url": "https://www.zhihu.com/question/2015477375933096972/answer/2104953678079735429",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "基础"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "基础"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-15T12:00:00Z"
   },
   {
@@ -619,8 +1019,14 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzIzMjc5OTcyOQ%3D%3D&mid=2247484818&idx=1&sn=a9e687a21b4963105210afebdb6b92ba",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "基础", "RL"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "基础",
+      "RL"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-04T10:00:00Z"
   },
   {
@@ -635,8 +1041,17 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzY0MDIyODg5MQ%3D%3D&mid=2247483903&idx=1&sn=7c9d9d922a17490f538ef316378806cb",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "世界模型"],
-    "meta": {"curated": true, "extra_urls": ["https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf", "https://arxiv.org/abs/2611.30120"]},
+    "tags": [
+      "山樵Q",
+      "世界模型"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf",
+        "https://arxiv.org/abs/2611.30120"
+      ]
+    },
     "occurred_at": "2026-11-09T11:00:00Z"
   },
   {
@@ -651,8 +1066,13 @@
     "url": "https://mp.weixin.qq.com/s?__biz=Mzg5MDkwOTA0Mw%3D%3D&mid=2247489466&idx=1&sn=de65dcdde0feddb35f14ad2ba001ae8e",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "开源"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "开源"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-09T09:00:00Z"
   },
   {
@@ -667,8 +1087,13 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzAwMTY3NjA1OA%3D%3D&mid=2247491314&idx=1&sn=ec5e1b2ad7b3642a547f3e992a24f234",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "Agent"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "Agent"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-09T14:00:00Z"
   },
   {
@@ -683,8 +1108,18 @@
     "url": "https://www.xiaohongshu.com/discovery/item/6af6bcfc000000002b03aec2",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "扩散/流匹配", "动作平滑"],
-    "meta": {"curated": true, "extra_urls": ["https://b23.tv/w79sajQ", "https://b23.tv/lMW6vze"]},
+    "tags": [
+      "山樵Q",
+      "扩散/流匹配",
+      "动作平滑"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://b23.tv/w79sajQ",
+        "https://b23.tv/lMW6vze"
+      ]
+    },
     "occurred_at": "2026-11-14T10:00:00Z"
   },
   {
@@ -699,8 +1134,17 @@
     "url": "https://zhuanlan.zhihu.com/p/2105579798772953300",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "Agent"],
-    "meta": {"curated": true, "extra_urls": ["https://ai4ai-for-anything.github.io/blog/rsi-infra-bench", "https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench"]},
+    "tags": [
+      "山樵Q",
+      "Agent"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://ai4ai-for-anything.github.io/blog/rsi-infra-bench",
+        "https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench"
+      ]
+    },
     "occurred_at": "2026-11-16T10:00:00Z"
   },
   {
@@ -715,8 +1159,14 @@
     "url": "https://mp.weixin.qq.com/s?__biz=Mzg5MDE3OTQ2NA%3D%3D&mid=2247487546&idx=1&sn=34de2a3b6f96be88335fe7e532d8f8bb",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "运控", "开源"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "运控",
+      "开源"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-22T15:00:00Z"
   },
   {
@@ -731,8 +1181,14 @@
     "url": "",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "RL", "世界模型"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "RL",
+      "世界模型"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-27T10:00:00Z"
   },
   {
@@ -747,8 +1203,12 @@
     "url": "https://mp.weixin.qq.com/s?__biz=Mzg5Mzg3ODEwNA%3D%3D&mid=2247512548&idx=2&sn=95def1430ba2c9a24fa6ba34a9c2e683",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-27T09:00:00Z"
   },
   {
@@ -763,8 +1223,13 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzkxMTg4MDkwMA%3D%3D&mid=2247486167&idx=1&sn=3e29ec3c64d598f3552098847e4148a1",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "仿真"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "仿真"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-09T09:30:00Z"
   },
   {
@@ -779,8 +1244,13 @@
     "url": "https://www.zhihu.com/question/551747204/answer/2034074411893003184",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "基础"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "基础"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-05T09:00:00Z"
   },
   {
@@ -795,8 +1265,18 @@
     "url": "https://arxiv.org/pdf/2609.31025",
     "channel": "机器人强化学习与运动控制",
     "sender": "运控群精选",
-    "tags": ["RL", "论文"],
-    "meta": {"curated": true, "arxiv_id": "2609.31025", "extra_urls": ["https://arxiv.org/pdf/2504.16680", "https://arxiv.org/pdf/2603.02115"]},
+    "tags": [
+      "RL",
+      "论文"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2609.31025",
+      "extra_urls": [
+        "https://arxiv.org/pdf/2504.16680",
+        "https://arxiv.org/pdf/2603.02115"
+      ]
+    },
     "occurred_at": "2026-11-17T16:00:00Z"
   },
   {
@@ -811,8 +1291,14 @@
     "url": "",
     "channel": "paper加油干群",
     "sender": "孙俊涵 / JEPA群",
-    "tags": ["RL", "基础", "补缺口"],
-    "meta": {"curated": true},
+    "tags": [
+      "RL",
+      "基础",
+      "补缺口"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-10-29T10:00:00Z"
   },
   {
@@ -827,8 +1313,17 @@
     "url": "https://github.com/skild-ai/steel",
     "channel": "Humanoid Party OS",
     "sender": "工程群精选",
-    "tags": ["仿真", "开源"],
-    "meta": {"curated": true, "extra_urls": ["https://github.com/zsibot/matrix", "https://github.com/DiaoOrg/RoboRadar"]},
+    "tags": [
+      "仿真",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "extra_urls": [
+        "https://github.com/zsibot/matrix",
+        "https://github.com/DiaoOrg/RoboRadar"
+      ]
+    },
     "occurred_at": "2026-11-24T09:00:00Z"
   },
   {
@@ -843,8 +1338,21 @@
     "url": "https://arxiv.org/abs/2611.21596",
     "channel": "JEPA&WM 1群",
     "sender": "JEPA群精选",
-    "tags": ["世界模型", "RL", "论文", "开源"],
-    "meta": {"curated": true, "arxiv_id": "2611.21596", "extra_urls": ["https://github.com/zju3dv/SADL", "https://arxiv.org/abs/2606.24742", "https://arxiv.org/abs/2510.22686"]},
+    "tags": [
+      "世界模型",
+      "RL",
+      "论文",
+      "开源"
+    ],
+    "meta": {
+      "curated": true,
+      "arxiv_id": "2611.21596",
+      "extra_urls": [
+        "https://github.com/zju3dv/SADL",
+        "https://arxiv.org/abs/2606.24742",
+        "https://arxiv.org/abs/2510.22686"
+      ]
+    },
     "occurred_at": "2026-11-25T16:00:00Z"
   },
   {
@@ -859,8 +1367,13 @@
     "url": "https://mp.weixin.qq.com/s?__biz=MzYzNzk3MDg3OA%3D%3D&mid=2247485061&idx=1&sn=e6e5d3689cf4bf4ce224d735fbfc92d8",
     "channel": "BFM 1/2群",
     "sender": "前沿群精选",
-    "tags": ["运控", "Agent"],
-    "meta": {"curated": true},
+    "tags": [
+      "运控",
+      "Agent"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-23T14:00:00Z"
   },
   {
@@ -875,8 +1388,13 @@
     "url": "https://github.com/openfilm/openfilm",
     "channel": "山樵Q",
     "sender": "山樵Q",
-    "tags": ["山樵Q", "开源"],
-    "meta": {"curated": true},
+    "tags": [
+      "山樵Q",
+      "开源"
+    ],
+    "meta": {
+      "curated": true
+    },
     "occurred_at": "2026-11-15T15:00:00Z"
   }
 ]
