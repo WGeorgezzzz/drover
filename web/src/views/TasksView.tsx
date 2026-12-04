@@ -269,10 +269,12 @@ export default function TasksView() {
           typeof r.source_ref === "string" &&
           r.source_ref.startsWith("paseo:") ? (
             <Badge tone="blue">Paseo</Badge>
-          ) : r.source_type === "ark" ? (
-            <Badge tone="blue">ARK</Badge>
           ) : r.source_type === "feishu" ? (
             <Badge>飞书</Badge>
+          ) : r.source_type === "research" ? (
+            <Badge tone="blue">科研</Badge>
+          ) : r.source_type === "manual" ? (
+            <Badge>自建</Badge>
           ) : (
             "—"
           ),
@@ -333,7 +335,7 @@ export default function TasksView() {
     },
     {
       key: "active",
-      label: "📋 正常推进 & ARK / Agent 执行中",
+      label: "📋 正常推进 & Agent 执行中",
       tone: "blue",
       items: bActive,
       defaultOpen: true,
@@ -434,34 +436,45 @@ export default function TasksView() {
             </div>
           </div>
           {briefOpen && (
-            <div className="cockpitBriefGrid">
-              <div className="briefCol">
-                <h4>
-                  <Flame size={13} /> 紧迫 DDL
-                </h4>
-                {(overview.urgent_ddls || []).length > 0 ? (
-                  <ul>
-                    {(overview.urgent_ddls || []).map((line, i) => (
-                      <li key={i}>{line}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mutedText briefEmpty">
-                    本次巡检未单列紧迫 DDL，逾期与今日到期事项见下方分组。
-                  </p>
-                )}
+            <>
+              <div className="cockpitBriefGrid">
+                <div className="briefCol">
+                  <h4>
+                    <Flame size={13} /> 紧迫 DDL / 今日必办
+                  </h4>
+                  {(overview.urgent_ddls || []).length > 0 ? (
+                    <ul>
+                      {(overview.urgent_ddls || []).map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mutedText briefEmpty">
+                      本次巡检未单列紧迫 DDL，逾期与今日到期事项见下方分组。
+                    </p>
+                  )}
+                </div>
+                <div className="briefCol">
+                  <h4>
+                    <Pin size={13} /> 最新进展 / 增量
+                  </h4>
+                  {(overview.recent_progress || []).length > 0 ? (
+                    <ul>
+                      {(overview.recent_progress || []).map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mutedText briefEmpty">暂无新增进展摘要。</p>
+                  )}
+                </div>
               </div>
-              <div className="briefCol">
-                <h4>
-                  <Pin size={13} /> 最新进展
-                </h4>
-                <ul>
-                  {(overview.recent_progress || []).map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+              {overview.counts_line && (
+                <p className="mutedText" style={{ margin: "8px 0 0", fontSize: 12 }}>
+                  {overview.counts_line}
+                </p>
+              )}
+            </>
           )}
         </section>
       )}

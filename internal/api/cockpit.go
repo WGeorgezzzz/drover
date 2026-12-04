@@ -33,6 +33,23 @@ func feishuRunJSPath() string {
 
 var mdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)]+)\)`)
 
+func stripSummaryMarkdown(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimLeft(s, "#")
+	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "**", "")
+	return strings.TrimSpace(s)
+}
+
+func isSummaryLinkLine(line string) bool {
+	if !mdLinkRe.MatchString(line) {
+		return false
+	}
+	rest := mdLinkRe.ReplaceAllString(line, "")
+	rest = strings.NewReplacer("|", "", "｜", "", "·", "", " ", "", "\t", "", "👉", "", "链接", "", ":", "", "：", "").Replace(rest)
+	return rest == ""
+}
+
 func (s *Server) cockpitRoutes() {
 	s.route("GET "+prefix+"/cockpit/overview", func(r *http.Request, b Row) (any, error) {
 		p := strings.TrimSpace(os.Getenv("DROVER_DAILY_SUMMARY_PATH"))
@@ -76,36 +93,43 @@ func (s *Server) cockpitRoutes() {
 			if line == "" {
 				continue
 			}
-			if headline == "" {
-				headline = line
-				continue
-			}
-			if strings.Contains(line, "http://") || strings.Contains(line, "https://") {
-				matches := mdLinkRe.FindAllStringSubmatch(line, -1)
-				if len(matches) > 0 && len(links) == 0 && section == "" {
-					for _, m := range matches {
-						links = append(links, Row{"label": m[1], "url": m[2]})
-					}
-					continue
+			if isSummaryLinkLine(line) {
+				for _, m := range mdLinkRe.FindAllStringSubmatch(line, -1) {
+					links = append(links, Row{"label": strings.TrimSpace(m[1]), "url": strings.TrimSpace(m[2])})
 				}
-			}
-			if strings.HasPrefix(line, "未闭环") && countsLine == "" {
-				countsLine = line
 				continue
 			}
-			if strings.Contains(line, "紧迫") || strings.Contains(line, "DDL") && strings.HasPrefix(line, "🔥") {
-				section = "urgent"
+			isBullet := strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "• ") || strings.HasPrefix(line, "* ")
+			plain := stripSummaryMarkdown(line)
+			if headline == "" && !isBullet {
+				headline = plain
 				continue
 			}
-			if strings.Contains(line, "新进展") || strings.HasPrefix(line, "📌") {
-				section = "progress"
-				continue
-			}
-			if strings.HasPrefix(line, "👉") {
+			if !isBullet && (strings.HasPrefix(plain, "未闭环") || strings.HasPrefix(plain, "⚠") || strings.HasPrefix(plain, "数据源")) {
+				if countsLine == "" {
+					countsLine = plain
+				} else {
+					countsLine += " · " + plain
+				}
 				section = ""
 				continue
 			}
-			clean := strings.TrimSpace(strings.TrimLeft(line, "-•* "))
+			if !isBullet && (strings.Contains(plain, "紧迫") || strings.Contains(plain, "全天必办") || strings.Contains(plain, "今日必办") || strings.HasPrefix(plain, "🔥")) {
+				section = "urgent"
+				continue
+			}
+			if !isBullet && (strings.Contains(plain, "新进展") || strings.Contains(plain, "增量") || strings.HasPrefix(plain, "📌") || strings.HasPrefix(plain, "📈")) {
+				section = "progress"
+				continue
+			}
+			if strings.HasPrefix(plain, "👉") {
+				section = ""
+				continue
+			}
+			clean := stripSummaryMarkdown(strings.TrimLeft(line, "-•* "))
+			if clean == "" {
+				continue
+			}
 			if section == "urgent" {
 				urgent = append(urgent, clean)
 			} else if section == "progress" {
