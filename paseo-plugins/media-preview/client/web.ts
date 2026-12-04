@@ -8,6 +8,7 @@ import type { ParsedMesh } from "./mesh-parsers";
 declare const window: {
   __DROVER_MEDIA_STREAM_BASE__?: string;
   devicePixelRatio?: number;
+  location?: { hostname?: string; protocol?: string };
   sessionStorage?: { getItem(key: string): string | null };
   open(url: string, target: string, features: string): unknown;
   requestAnimationFrame(cb: () => void): number;
@@ -29,14 +30,32 @@ export function isWebPlatform(): boolean {
   return Platform.OS === "web";
 }
 
-export function resolveDroverStreamUrl(absPath: string): string | null {
+export function isLocalBrowserHost(): boolean {
+  if (Platform.OS !== "web") return false;
+  try {
+    const proto = (window.location?.protocol ?? "").toLowerCase();
+    if (proto === "file:" || proto === "app:" || proto === "capacitor:") return true;
+    const host = (window.location?.hostname ?? "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveDroverStreamUrl(
+  absPath: string,
+  opts?: { thumb?: boolean; preview?: "720p" },
+): string | null {
   if (Platform.OS !== "web" || !absPath) return null;
   try {
     const base = window.__DROVER_MEDIA_STREAM_BASE__;
     if (!base) return null;
     const token = window.sessionStorage?.getItem("drover-token") ?? "";
-    const qs = `path=${encodeURIComponent(absPath)}${token ? `&token=${encodeURIComponent(token)}` : ""}`;
-    return `${base}?${qs}`;
+    const parts = [`path=${encodeURIComponent(absPath)}`];
+    if (opts?.thumb) parts.push("thumb=1");
+    if (opts?.preview === "720p") parts.push("preview=720p");
+    if (token) parts.push(`token=${encodeURIComponent(token)}`);
+    return `${base}?${parts.join("&")}`;
   } catch {
     return null;
   }
@@ -117,6 +136,8 @@ export interface WebVideoViewProps {
   theme: PluginTheme;
   playbackRate: number;
   loop: boolean;
+  initialSeek?: number;
+  loadingLabel?: string;
   onMeta?: (meta: { width: number; height: number; duration: number }) => void;
   onTimeUpdate?: (currentTime: number) => void;
   onError?: () => void;
@@ -135,12 +156,21 @@ export function WebVideoView({
   theme,
   playbackRate,
   loop,
+  initialSeek,
+  loadingLabel,
   onMeta,
   onTimeUpdate,
   onError,
   controlRef,
 }: WebVideoViewProps) {
   const videoRef = useRef<any>(null);
+  const [buffering, setBuffering] = useState(true);
+  const appliedSeekRef = useRef(false);
+
+  useEffect(() => {
+    setBuffering(true);
+    appliedSeekRef.current = false;
+  }, [src]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || !videoRef.current) return;
@@ -236,20 +266,63 @@ export function WebVideoView({
         const el = e?.currentTarget;
         if (!el) return;
         el.playbackRate = playbackRate;
+        setBuffering(false);
+        if (
+          !appliedSeekRef.current &&
+          initialSeek &&
+          initialSeek > 0.2 &&
+          Number.isFinite(el.duration) &&
+          initialSeek < el.duration - 0.2
+        ) {
+          appliedSeekRef.current = true;
+          try {
+            el.currentTime = initialSeek;
+          } catch {
+            // ignore
+          }
+        }
         onMeta?.({
           width: el.videoWidth || 0,
           height: el.videoHeight || 0,
           duration: Number.isFinite(el.duration) ? el.duration : 0,
         });
       },
+      onLoadedData: () => setBuffering(false),
+      onCanPlay: () => setBuffering(false),
+      onPlaying: () => setBuffering(false),
+      onWaiting: () => setBuffering(true),
       onTimeUpdate: (e: any) => {
         const el = e?.currentTarget;
         if (el) onTimeUpdate?.(el.currentTime || 0);
       },
       onError: () => {
+        setBuffering(false);
         onError?.();
       },
     }),
+    buffering
+      ? createElement(
+          "div",
+          {
+            style: {
+              position: "absolute",
+              top: 12,
+              left: "50%",
+              transform: "translateX(-50%)",
+              padding: "6px 12px",
+              borderRadius: 999,
+              backgroundColor: "rgba(15, 18, 22, 0.82)",
+              color: "#eef2f7",
+              fontSize: 12,
+              fontWeight: 500,
+              border: "1px solid rgba(255,255,255,0.14)",
+              pointerEvents: "none",
+              whiteSpace: "nowrap",
+            },
+          },
+          loadingLabel || "正在缓冲首帧…",
+        )
+      : null,
   );
 }
 
@@ -401,35 +474,49 @@ export function WebExtraImageView({
 export interface WebGalleryThumbProps {
   kind: "image" | "video" | "audio" | "pdf" | "document" | "table" | "html" | "model3d";
   src: string | null;
+  hoverVideoSrc?: string | null;
   alt: string;
   theme: PluginTheme;
+  onImageError?: () => void;
 }
 
-export function WebGalleryThumb({ kind, src, alt, theme }: WebGalleryThumbProps) {
-  const [hovered, setHovered] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const videoRef = useRef<any>(null);
+export function WebGalleryThumb({
+  kind,
+  src,
+  hoverVideoSrc,
+  alt,
+  theme,
+  onImageError,
+}: WebGalleryThumbProps) {
+  const [hoverPlay, setHoverPlay] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    setFailed(false);
+    setImgFailed(false);
   }, [src]);
 
   useEffect(() => {
-    if (Platform.OS !== "web" || kind !== "video" || !videoRef.current) return;
-    if (hovered) {
-      videoRef.current.play?.().catch?.(() => {});
-    } else {
-      videoRef.current.pause?.();
-    }
-  }, [hovered, kind]);
+    setVideoFailed(false);
+    setHoverPlay(false);
+  }, [hoverVideoSrc]);
 
-  if (Platform.OS !== "web" || !src || failed) return null;
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  if (Platform.OS !== "web") return null;
 
   if (kind === "image") {
+    if (!src || imgFailed) return null;
     return createElement("img", {
       src,
       alt,
       loading: "lazy",
+      decoding: "async",
       style: {
         width: "100%",
         height: "100%",
@@ -437,29 +524,107 @@ export function WebGalleryThumb({ kind, src, alt, theme }: WebGalleryThumbProps)
         display: "block",
         backgroundColor: theme.colors.surface2,
       },
-      onError: () => setFailed(true),
+      onError: () => {
+        setImgFailed(true);
+        onImageError?.();
+      },
     });
   }
 
   if (kind === "video") {
-    return createElement("video", {
-      ref: videoRef,
-      src,
-      muted: true,
-      loop: true,
-      playsInline: true,
-      preload: "metadata",
-      style: {
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        display: "block",
-        backgroundColor: "#0c0e11",
+    const showPoster = Boolean(src && !imgFailed);
+    const showHoverVideo = Boolean(hoverPlay && hoverVideoSrc && !videoFailed);
+    if (!showPoster && !hoverVideoSrc) return null;
+
+    return createElement(
+      "div",
+      {
+        style: {
+          width: "100%",
+          height: "100%",
+          position: "relative",
+          backgroundColor: showPoster ? "#0c0e11" : "transparent",
+          overflow: "hidden",
+        },
+        onMouseEnter: () => {
+          if (!hoverVideoSrc || videoFailed) return;
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = setTimeout(() => setHoverPlay(true), 350);
+        },
+        onMouseLeave: () => {
+          if (timerRef.current) {
+            clearTimeout(timerRef.current);
+            timerRef.current = null;
+          }
+          setHoverPlay(false);
+        },
       },
-      onMouseEnter: () => setHovered(true),
-      onMouseLeave: () => setHovered(false),
-      onError: () => setFailed(true),
-    });
+      showPoster
+        ? createElement("img", {
+            src,
+            alt,
+            loading: "lazy",
+            decoding: "async",
+            style: {
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+            },
+            onError: () => {
+              setImgFailed(true);
+              onImageError?.();
+            },
+          })
+        : null,
+      showHoverVideo
+        ? createElement("video", {
+            src: hoverVideoSrc,
+            autoPlay: true,
+            muted: true,
+            loop: true,
+            playsInline: true,
+            preload: "metadata",
+            style: {
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+              backgroundColor: "#0c0e11",
+            },
+            onError: () => {
+              setVideoFailed(true);
+              setHoverPlay(false);
+            },
+          })
+        : null,
+      showPoster && !showHoverVideo
+        ? createElement(
+            "div",
+            {
+              style: {
+                position: "absolute",
+                left: 8,
+                bottom: 8,
+                width: 24,
+                height: 24,
+                borderRadius: 999,
+                backgroundColor: "rgba(10, 12, 16, 0.72)",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 10,
+                pointerEvents: "none",
+                border: "1px solid rgba(255,255,255,0.22)",
+              },
+            },
+            "▶",
+          )
+        : null,
+    );
   }
 
   return null;

@@ -205,6 +205,33 @@ export const readMediaThumbRpc = defineRpc({
   }),
 });
 
+export const readVideoThumbRpc = defineRpc({
+  name: "media.read_video_thumb",
+  input: z.object({
+    workspaceDir: z.string().min(1),
+    relPath: z.string().min(1),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    dataUrl: z.string().optional(),
+    reason: z.string().optional(),
+  }),
+});
+
+export const getMediaStreamRpc = defineRpc({
+  name: "media.get_stream_url",
+  input: z.object({
+    workspaceDir: z.string().min(1),
+    filePath: z.string().min(1),
+  }),
+  output: z.object({
+    localUrl: z.string(),
+    preview720Url: z.string().optional(),
+    hasFfmpeg: z.boolean(),
+    size: z.number(),
+  }),
+});
+
 export const docxBlockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("heading"), level: z.number(), text: z.string() }),
   z.object({ type: z.literal("paragraph"), text: z.string(), isList: z.boolean().optional() }),

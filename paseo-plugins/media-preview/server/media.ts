@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   classifyMediaExt,
   type FolderItem,
+  type getMediaStreamRpc,
   mimeForExt,
   type listWorkspaceMediaRpc,
   type MediaItem,
@@ -12,9 +13,11 @@ import {
   type parsePptxRpc,
   type parseXlsxRpc,
   type readMediaThumbRpc,
+  type readVideoThumbRpc,
   type revealInFolderRpc,
 } from "../shared/media";
 import { parseDocxFile, parsePptxFile, parseXlsxFile } from "./office";
+import { extractVideoThumbDataUrl, registerLocalStream } from "./stream";
 
 const IGNORED_DIRS = new Set([
   ".git",
@@ -275,6 +278,19 @@ export async function handleParsePptx(input: RpcInput<typeof parsePptxRpc>) {
   const resolved = await resolveSafePath(input.workspaceDir, input.filePath);
   if (!resolved) throw new Error("文件不在当前工作区内或不存在");
   return parsePptxFile(resolved);
+}
+
+export async function handleReadVideoThumb(input: RpcInput<typeof readVideoThumbRpc>) {
+  const resolved = await resolveSafePath(input.workspaceDir, input.relPath);
+  if (!resolved) return { ok: false, reason: "Path outside workspace or missing" };
+  if (classifyMediaExt(resolved) !== "video") return { ok: false, reason: "Not a video file" };
+  return extractVideoThumbDataUrl(resolved);
+}
+
+export async function handleGetMediaStream(input: RpcInput<typeof getMediaStreamRpc>) {
+  const resolved = await resolveSafePath(input.workspaceDir, input.filePath);
+  if (!resolved) throw new Error("文件不在当前工作区内或不存在");
+  return registerLocalStream(resolved);
 }
 
 export async function handleRevealInFolder(input: RpcInput<typeof revealInFolderRpc>) {

@@ -312,6 +312,31 @@ func Artifact(roots []string) http.HandlerFunc {
 			if e != nil || !st.Mode().IsRegular() {
 				continue
 			}
+
+			// Resolve canonical path (safe-checked within root) for ffmpeg/cache keying.
+			realPath := filepath.Join(abs, rel)
+			if evalRoot, rErr := filepath.EvalSymlinks(abs); rErr == nil {
+				if evalFile, fErr := filepath.EvalSymlinks(realPath); fErr == nil {
+					if checkRel, cErr := filepath.Rel(evalRoot, evalFile); cErr == nil && filepath.IsLocal(checkRel) {
+						realPath = evalFile
+					} else {
+						continue
+					}
+				}
+			}
+
+			// Optional video thumbnail (?thumb=1) and 720p faststart preview (?preview=720p)
+			if isVideoArtifactExt(ext) {
+				if r.URL.Query().Get("thumb") == "1" {
+					serveVideoThumb(w, r, realPath, st)
+					return
+				}
+				if r.URL.Query().Get("preview") == "720p" {
+					serveVideoPreview720p(w, r, realPath, st)
+					return
+				}
+			}
+
 			if ext == ".pdf" {
 				w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'")
 			} else {
@@ -319,7 +344,16 @@ func Artifact(roots []string) http.HandlerFunc {
 			}
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Content-Type", mimeType)
-			http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+			w.Header().Set("Cache-Control", "private, max-age=300")
+
+			var content io.ReadSeeker = f
+			if isFaststartMP4Ext(ext) {
+				if virtual, faststarted := maybeFaststartMP4(f, realPath, st.Size(), st.ModTime().UnixNano()); faststarted {
+					content = virtual
+					w.Header().Set("X-Drover-Faststart", "virtual")
+				}
+			}
+			http.ServeContent(w, r, st.Name(), st.ModTime(), content)
 			return
 		}
 		http.Error(w, "artifact outside allowed roots or missing", 403)

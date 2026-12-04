@@ -22,18 +22,20 @@ import { Image, Pressable, Text, View } from "react-native";
 import {
   formatBytes,
   formatDuration,
+  getMediaStreamRpc,
   listWorkspaceMediaRpc,
   type MediaItem,
   type MediaKind,
   readMediaThumbRpc,
+  readVideoThumbRpc,
   revealInFolderRpc,
 } from "../shared/media";
 import { type ParsedMesh, parse3DModel } from "./mesh-parsers";
 import {
   downloadUrl,
+  isLocalBrowserHost,
   isWebPlatform,
   openExternalUrl,
-  probeDroverStream,
   type RenderMode3D,
   resolveDroverStreamUrl,
   Web3DView,
@@ -43,25 +45,47 @@ import {
   WebVideoView,
 } from "./web";
 
-// ---------------- Shared Media Source Hook (Stream-First + Fallback) ----------------
+// ---------------- Shared Media Source Hook (Optimistic Direct Stream + Local Range + Blob) ----------------
+
+type StreamTransport = "drover" | "drover-720p" | "local-range" | "local-720p" | "blob";
 
 type ResolvedMediaUrl =
   | { status: "loading" }
-  | { status: "ready"; url: string; mode: "stream" | "blob" }
+  | {
+      status: "ready";
+      url: string;
+      downloadUrl: string;
+      mode: StreamTransport;
+      canToggle720p: boolean;
+    }
   | { status: "error"; message: string };
 
-function useMediaSourceUrl(file: PluginFile, preferStream: boolean): {
+function useMediaSourceUrl(
+  file: PluginFile,
+  workspaceId: string,
+  preferStream: boolean,
+  quality: "original" | "720p" = "original",
+): {
   state: ResolvedMediaUrl;
-  fallbackToBlob: () => void;
+  fallbackNext: () => "downgraded-quality" | "fallback" | "exhausted";
 } {
-  const [forceBlob, setForceBlob] = useState(false);
+  const workspaceDir = useWorkspace(workspaceId, (w) => w.directory);
+  const getMediaStream = useRpc(getMediaStreamRpc);
+  // 0 = try drover, 1 = try local loopback Range server, 2 = force Paseo blob
+  const [stage, setStage] = useState<0 | 1 | 2>(0);
+  const [proxyFailed, setProxyFailed] = useState(false);
   const [version, setVersion] = useState(0);
   const [state, setState] = useState<ResolvedMediaUrl>({ status: "loading" });
 
   useEffect(() => {
-    setForceBlob(false);
+    setStage(0);
+    setProxyFailed(false);
     setVersion(0);
   }, [file]);
+
+  useEffect(() => {
+    setProxyFailed(false);
+  }, [quality]);
 
   useEffect(() => {
     return file.watch((ev) => {
@@ -75,25 +99,63 @@ function useMediaSourceUrl(file: PluginFile, preferStream: boolean): {
 
   useEffect(() => {
     let active = true;
-    setState({ status: "loading" });
 
     const load = async () => {
-      if (preferStream && !forceBlob) {
-        const streamBase = resolveDroverStreamUrl(file.path);
-        if (streamBase) {
-          const ok = await probeDroverStream(streamBase);
-          if (!active) return;
-          if (ok) {
-            const bust = version > 0 ? `&v=${version}` : "";
-            setState({ status: "ready", url: `${streamBase}${bust}`, mode: "stream" });
-            return;
-          }
+      const want720p = quality === "720p" && !proxyFailed;
+      const bust = version > 0 ? `&v=${version}` : "";
+
+      // Tier 1: Optimistic direct Drover HTTP Range stream (0 HEAD RTT!)
+      if (preferStream && stage === 0) {
+        const origUrl = resolveDroverStreamUrl(file.path);
+        if (origUrl) {
+          const playUrl = want720p
+            ? resolveDroverStreamUrl(file.path, { preview: "720p" }) ?? origUrl
+            : origUrl;
+          setState({
+            status: "ready",
+            url: `${playUrl}${bust}`,
+            downloadUrl: `${origUrl}${bust}`,
+            mode: want720p ? "drover-720p" : "drover",
+            canToggle720p: true,
+          });
+          return;
         }
       }
+
+      // Tier 2: Localhost loopback HTTP Range server (instant seek in Paseo Desktop / local web)
+      if (preferStream && stage <= 1 && isLocalBrowserHost() && workspaceDir) {
+        setState({ status: "loading" });
+        try {
+          const info = await getMediaStream({ workspaceDir, filePath: file.path });
+          if (!active) return;
+          const qBust = version > 0 ? `?v=${version}` : "";
+          const use720 = want720p && Boolean(info.preview720Url);
+          setState({
+            status: "ready",
+            url: `${use720 ? info.preview720Url! : info.localUrl}${qBust}`,
+            downloadUrl: `${info.localUrl}${qBust}`,
+            mode: use720 ? "local-720p" : "local-range",
+            canToggle720p: info.hasFfmpeg,
+          });
+          return;
+        } catch {
+          if (!active) return;
+          // Fall through to Paseo native blob URL
+        }
+      }
+
+      // Tier 3: Paseo native file.url() Blob fallback
+      setState({ status: "loading" });
       try {
         const blobUrl = await file.url();
         if (!active) return;
-        setState({ status: "ready", url: blobUrl, mode: "blob" });
+        setState({
+          status: "ready",
+          url: blobUrl,
+          downloadUrl: blobUrl,
+          mode: "blob",
+          canToggle720p: false,
+        });
       } catch (err) {
         if (!active) return;
         setState({
@@ -107,13 +169,39 @@ function useMediaSourceUrl(file: PluginFile, preferStream: boolean): {
     return () => {
       active = false;
     };
-  }, [file, preferStream, forceBlob, version]);
+  }, [file, workspaceDir, preferStream, quality, stage, proxyFailed, version, getMediaStream]);
 
-  const fallbackToBlob = useCallback(() => {
-    setForceBlob(true);
-  }, []);
+  const fallbackNext = useCallback((): "downgraded-quality" | "fallback" | "exhausted" => {
+    if (quality === "720p" && !proxyFailed) {
+      setProxyFailed(true);
+      return "downgraded-quality";
+    }
+    if (stage === 0) {
+      setStage(1);
+      return "fallback";
+    }
+    if (stage === 1) {
+      setStage(2);
+      return "fallback";
+    }
+    return "exhausted";
+  }, [quality, proxyFailed, stage]);
 
-  return { state, fallbackToBlob };
+  return { state, fallbackNext };
+}
+
+function transportBadge(mode: StreamTransport): string {
+  switch (mode) {
+    case "drover-720p":
+    case "local-720p":
+      return "720p 流畅";
+    case "drover":
+      return "流式 Range";
+    case "local-range":
+      return "本地 Range";
+    case "blob":
+      return "LOCAL";
+  }
 }
 
 // ---------------- Shared UI Primitives ----------------
@@ -252,7 +340,16 @@ export function PanelHeader({
         ) : null}
       </View>
       {children ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            maxWidth: "100%",
+            flexShrink: 1,
+          }}
+        >
           {children}
         </View>
       ) : null}
@@ -322,16 +419,26 @@ export function RevealFolderButton({
 const VIDEO_RATES = [0.25, 0.5, 1, 1.5, 2] as const;
 
 export function VideoFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
-  const { state, fallbackToBlob } = useMediaSourceUrl(file, true);
+  const toast = useToast();
+  const [quality, setQuality] = useState<"original" | "720p">("original");
+  const { state, fallbackNext } = useMediaSourceUrl(file, workspaceId, true, quality);
   const [rateIdx, setRateIdx] = useState(2); // 1x
   const [loop, setLoop] = useState(false);
   const [meta, setMeta] = useState<{ width: number; height: number; duration: number } | null>(null);
   const [curTime, setCurTime] = useState(0);
+  const [resumeSeek, setResumeSeek] = useState(0);
   const controlRef = useRef<{
     stepFrame: (delta: number) => void;
     captureFrame: () => void;
     togglePlay: () => void;
   } | null>(null);
+
+  useEffect(() => {
+    setQuality("original");
+    setCurTime(0);
+    setResumeSeek(0);
+    setMeta(null);
+  }, [file]);
 
   const rate = VIDEO_RATES[rateIdx];
 
@@ -342,15 +449,30 @@ export function VideoFilePanel({ file, workspaceId, theme, layout }: PluginFileP
     return parts.join(" · ");
   }, [file.size, meta, curTime]);
 
+  const is720pActive = state.status === "ready" && (state.mode === "drover-720p" || state.mode === "local-720p");
+
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 }}>
       <PanelHeader
         title={file.name}
         meta={metaLine}
-        badge={state.status === "ready" ? (state.mode === "stream" ? "RANGE 流式" : "LOCAL") : undefined}
+        badge={state.status === "ready" ? transportBadge(state.mode) : undefined}
         theme={theme}
         compact={layout.compact}
       >
+        {state.status === "ready" && state.canToggle720p && isWebPlatform() ? (
+          <PillButton
+            label={is720pActive ? "流畅 720p" : "原画"}
+            icon={is720pActive ? "Zap" : "Sparkles"}
+            active={is720pActive}
+            onPress={() => {
+              setResumeSeek(curTime);
+              setQuality((q) => (q === "original" ? "720p" : "original"));
+            }}
+            theme={theme}
+            compact={layout.compact}
+          />
+        ) : null}
         <PillButton
           label={`${rate}x`}
           icon="Gauge"
@@ -401,7 +523,7 @@ export function VideoFilePanel({ file, workspaceId, theme, layout }: PluginFileP
           <PillButton
             label="下载"
             icon="Download"
-            onPress={() => downloadUrl(state.url, file.name)}
+            onPress={() => downloadUrl(state.downloadUrl, file.name)}
             theme={theme}
             compact={layout.compact}
           />
@@ -420,11 +542,19 @@ export function VideoFilePanel({ file, workspaceId, theme, layout }: PluginFileP
             theme={theme}
             playbackRate={rate}
             loop={loop}
+            initialSeek={resumeSeek}
+            loadingLabel={
+              is720pActive ? "正在生成 720p 流畅预览（首次转码后缓存）…" : "正在缓冲首帧…"
+            }
             controlRef={controlRef}
             onMeta={setMeta}
             onTimeUpdate={setCurTime}
             onError={() => {
-              if (state.mode === "stream") fallbackToBlob();
+              const res = fallbackNext();
+              if (res === "downgraded-quality") {
+                setQuality("original");
+                toast.show("720p 流畅预览不可用，已自动切回原画流式播放", { variant: "info" });
+              }
             }}
           />
         ) : (
@@ -455,7 +585,7 @@ export function VideoFilePanel({ file, workspaceId, theme, layout }: PluginFileP
 const AUDIO_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 
 export function AudioFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
-  const { state, fallbackToBlob } = useMediaSourceUrl(file, true);
+  const { state, fallbackNext } = useMediaSourceUrl(file, workspaceId, true);
   const [rateIdx, setRateIdx] = useState(1);
   const [loop, setLoop] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -471,7 +601,7 @@ export function AudioFilePanel({ file, workspaceId, theme, layout }: PluginFileP
       <PanelHeader
         title={file.name}
         meta={metaLine}
-        badge={state.status === "ready" ? (state.mode === "stream" ? "RANGE 流式" : "LOCAL") : undefined}
+        badge={state.status === "ready" ? transportBadge(state.mode) : undefined}
         theme={theme}
         compact={layout.compact}
       >
@@ -500,7 +630,7 @@ export function AudioFilePanel({ file, workspaceId, theme, layout }: PluginFileP
           <PillButton
             label="下载"
             icon="Download"
-            onPress={() => downloadUrl(state.url, file.name)}
+            onPress={() => downloadUrl(state.downloadUrl, file.name)}
             theme={theme}
             compact={layout.compact}
           />
@@ -549,7 +679,7 @@ export function AudioFilePanel({ file, workspaceId, theme, layout }: PluginFileP
                 onMeta={(m) => setDuration(m.duration)}
                 onPlayStateChange={setPlaying}
                 onError={() => {
-                  if (state.mode === "stream") fallbackToBlob();
+                  fallbackNext();
                 }}
               />
             ) : (
@@ -572,7 +702,7 @@ export function AudioFilePanel({ file, workspaceId, theme, layout }: PluginFileP
 
 export function PdfFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   // DocumentFrame requires a blob: URL from Paseo's file.url() for cross-platform sandbox-free PDF rendering.
-  const { state } = useMediaSourceUrl(file, false);
+  const { state } = useMediaSourceUrl(file, workspaceId, false);
   const streamUrl = useMemo(() => resolveDroverStreamUrl(file.path), [file.path]);
 
   return (
@@ -650,10 +780,14 @@ export function Model3DFilePanel({ file, workspaceId, theme, layout }: PluginFil
       try {
         let bytes: Uint8Array | null = null;
         const streamUrl = resolveDroverStreamUrl(file.path);
-        if (streamUrl && (await probeDroverStream(streamUrl))) {
-          const res = await fetch(`${streamUrl}${rev > 0 ? `&v=${rev}` : ""}`);
-          if (res.ok) {
-            bytes = new Uint8Array(await res.arrayBuffer());
+        if (streamUrl) {
+          try {
+            const res = await fetch(`${streamUrl}${rev > 0 ? `&v=${rev}` : ""}`);
+            if (res.ok) {
+              bytes = new Uint8Array(await res.arrayBuffer());
+            }
+          } catch {
+            // fall back to file.readBytes()
           }
         }
         if (!bytes) {
@@ -791,7 +925,7 @@ export function Model3DFilePanel({ file, workspaceId, theme, layout }: PluginFil
 const ZOOM_STEPS: Array<number | "fit"> = ["fit", 0.5, 1, 1.5, 2];
 
 export function ExtraImageFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
-  const { state, fallbackToBlob } = useMediaSourceUrl(file, true);
+  const { state, fallbackNext } = useMediaSourceUrl(file, workspaceId, true);
   const [zoomIdx, setZoomIdx] = useState(0);
   const [checker, setChecker] = useState(true);
   const [dims, setDims] = useState<{ width: number; height: number } | null>(null);
@@ -833,7 +967,7 @@ export function ExtraImageFilePanel({ file, workspaceId, theme, layout }: Plugin
           <PillButton
             label="下载"
             icon="Download"
-            onPress={() => downloadUrl(state.url, file.name)}
+            onPress={() => downloadUrl(state.downloadUrl, file.name)}
             theme={theme}
             compact={layout.compact}
           />
@@ -854,7 +988,7 @@ export function ExtraImageFilePanel({ file, workspaceId, theme, layout }: Plugin
             theme={theme}
             onMeta={setDims}
             onError={() => {
-              if (state.mode === "stream") fallbackToBlob();
+              fallbackNext();
             }}
           />
         ) : (
@@ -908,41 +1042,57 @@ function GalleryCard({
   onOpen: (item: MediaItem) => void;
 }) {
   const readThumb = useRpc(readMediaThumbRpc);
-  const droverUrl = useMemo(
-    () => (item.kind === "image" || item.kind === "video" ? resolveDroverStreamUrl(item.absPath) : null),
+  const readVideoThumb = useRpc(readVideoThumbRpc);
+  const droverImageUrl = useMemo(
+    () => (item.kind === "image" ? resolveDroverStreamUrl(item.absPath) : null),
     [item.absPath, item.kind],
   );
-  const [streamReady, setStreamReady] = useState<boolean | null>(null);
+  const droverVideoThumbUrl = useMemo(
+    () => (item.kind === "video" ? resolveDroverStreamUrl(item.absPath, { thumb: true }) : null),
+    [item.absPath, item.kind],
+  );
+  const droverVideoHoverUrl = useMemo(
+    () => (item.kind === "video" ? resolveDroverStreamUrl(item.absPath) : null),
+    [item.absPath, item.kind],
+  );
+  const [droverFailed, setDroverFailed] = useState(false);
 
   useEffect(() => {
-    if (!droverUrl) {
-      setStreamReady(false);
-      return;
-    }
-    let alive = true;
-    void probeDroverStream(droverUrl).then((ok) => {
-      if (alive) setStreamReady(ok);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [droverUrl]);
+    setDroverFailed(false);
+  }, [item.absPath, item.modifiedAt]);
 
-  const needInlineThumb =
-    item.kind === "image" && streamReady === false && item.size <= 1.5 * 1024 * 1024;
+  const needInlineImageThumb =
+    item.kind === "image" && (!droverImageUrl || droverFailed) && item.size <= 1.5 * 1024 * 1024;
+  const needRpcVideoThumb = item.kind === "video" && !droverVideoThumbUrl;
 
-  const thumbQuery = useQuery({
+  const imageThumbQuery = useQuery({
     queryKey: ["media-thumb", workspaceDir, item.relPath, item.modifiedAt],
     queryFn: () => readThumb({ workspaceDir, relPath: item.relPath }),
-    enabled: needInlineThumb,
+    enabled: needInlineImageThumb,
     staleTime: 60_000,
   });
 
-  const thumbSrc =
-    streamReady && droverUrl
-      ? droverUrl
-      : thumbQuery.data?.ok && thumbQuery.data.dataUrl
-        ? thumbQuery.data.dataUrl
+  const videoThumbQuery = useQuery({
+    queryKey: ["media-video-thumb", workspaceDir, item.relPath, item.modifiedAt],
+    queryFn: () => readVideoThumb({ workspaceDir, relPath: item.relPath }),
+    enabled: needRpcVideoThumb,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const posterSrc =
+    item.kind === "image"
+      ? !droverFailed && droverImageUrl
+        ? droverImageUrl
+        : imageThumbQuery.data?.ok && imageThumbQuery.data.dataUrl
+          ? imageThumbQuery.data.dataUrl
+          : null
+      : item.kind === "video"
+        ? !droverFailed && droverVideoThumbUrl
+          ? droverVideoThumbUrl
+          : videoThumbQuery.data?.ok && videoThumbQuery.data.dataUrl
+            ? videoThumbQuery.data.dataUrl
+            : null
         : null;
 
   return (
@@ -971,22 +1121,42 @@ function GalleryCard({
           overflow: "hidden",
         }}
       >
-        {thumbSrc && isWebPlatform() ? (
-          <WebGalleryThumb kind={item.kind} src={thumbSrc} alt={item.name} theme={theme} />
-        ) : thumbSrc && item.kind === "image" ? (
-          <Image
-            source={{ uri: thumbSrc }}
-            resizeMode="cover"
-            style={{ width: "100%", height: "100%" }}
-          />
-        ) : (
-          <View style={{ alignItems: "center", gap: 6 }}>
-            <Icon name={KIND_ICON[item.kind]} size={30} color={theme.colors.foregroundMuted} />
-            <Text style={{ fontSize: 11, fontWeight: "600", color: theme.colors.foregroundMuted }}>
-              {item.ext.toUpperCase()}
-            </Text>
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+          }}
+        >
+          <Icon name={KIND_ICON[item.kind]} size={30} color={theme.colors.foregroundMuted} />
+          <Text style={{ fontSize: 11, fontWeight: "600", color: theme.colors.foregroundMuted }}>
+            {item.ext.toUpperCase()}
+          </Text>
+        </View>
+
+        {(posterSrc || (item.kind === "video" && droverVideoHoverUrl)) && isWebPlatform() ? (
+          <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+            <WebGalleryThumb
+              kind={item.kind}
+              src={posterSrc}
+              hoverVideoSrc={item.kind === "video" ? droverVideoHoverUrl : null}
+              alt={item.name}
+              theme={theme}
+              onImageError={() => setDroverFailed(true)}
+            />
           </View>
-        )}
+        ) : posterSrc && (item.kind === "image" || item.kind === "video") ? (
+          <Image
+            source={{ uri: posterSrc }}
+            resizeMode="cover"
+            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, width: "100%", height: "100%" }}
+          />
+        ) : null}
 
         <View
           style={{
@@ -1031,6 +1201,8 @@ function GalleryCard({
   );
 }
 
+const GALLERY_PAGE_SIZE = 48;
+
 export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspacePanelProps) {
   const workspaceDir = useWorkspace(workspaceId, (w) => w.directory);
   const workspaceLayout = useWorkspaceLayout(workspaceId);
@@ -1043,6 +1215,7 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
   const [queryText, setQueryText] = useState("");
   const [debouncedSubDir, setDebouncedSubDir] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -1051,6 +1224,10 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
     }, 250);
     return () => clearTimeout(t);
   }, [subDir, queryText]);
+
+  useEffect(() => {
+    setVisibleCount(GALLERY_PAGE_SIZE);
+  }, [kind, sort, debouncedSubDir, debouncedQuery]);
 
   const mediaQuery = useQuery({
     queryKey: ["workspace-media", workspaceDir, debouncedSubDir, kind, sort, debouncedQuery],
@@ -1328,21 +1505,37 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
           style={{ flex: 1 }}
           contentContainerStyle={{
             padding: layout.compact ? 10 : 14,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: 12,
+            gap: 14,
           }}
         >
-          {mediaQuery.data!.items.map((item) => (
-            <GalleryCard
-              key={item.relPath}
-              item={item}
-              workspaceDir={workspaceDir}
-              theme={theme}
-              compact={layout.compact}
-              onOpen={handleOpenItem}
-            />
-          ))}
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            {mediaQuery.data!.items.slice(0, visibleCount).map((item) => (
+              <GalleryCard
+                key={item.relPath}
+                item={item}
+                workspaceDir={workspaceDir}
+                theme={theme}
+                compact={layout.compact}
+                onOpen={handleOpenItem}
+              />
+            ))}
+          </View>
+          {mediaQuery.data!.items.length > visibleCount ? (
+            <View style={{ alignItems: "center", paddingVertical: 8 }}>
+              <PillButton
+                label={`加载更多（已显示 ${visibleCount} / ${mediaQuery.data!.items.length}）`}
+                icon="ChevronDown"
+                onPress={() => setVisibleCount((n) => n + GALLERY_PAGE_SIZE)}
+                theme={theme}
+              />
+            </View>
+          ) : null}
         </ScrollView>
       )}
     </View>
