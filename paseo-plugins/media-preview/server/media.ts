@@ -1,8 +1,10 @@
 import type { RpcInput } from "@getpaseo/plugin";
+import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   classifyMediaExt,
+  type FolderItem,
   mimeForExt,
   type listWorkspaceMediaRpc,
   type MediaItem,
@@ -10,6 +12,7 @@ import {
   type parsePptxRpc,
   type parseXlsxRpc,
   type readMediaThumbRpc,
+  type revealInFolderRpc,
 } from "../shared/media";
 import { parseDocxFile, parsePptxFile, parseXlsxFile } from "./office";
 
@@ -79,20 +82,21 @@ export async function listWorkspaceMedia(
     model3d: 0,
   };
   const allItems: MediaItem[] = [];
+  const immediateDirs: FolderItem[] = [];
   let truncated = false;
 
   let startDir = root;
   if (rawSubDir) {
     const resolvedSub = await resolveSafePath(root, rawSubDir);
     if (!resolvedSub) {
-      return { root, subDir: rawSubDir, total: 0, truncated: false, counts, items: [] };
+      return { root, subDir: rawSubDir, total: 0, truncated: false, counts, dirs: [], items: [] };
     }
     startDir = resolvedSub;
   }
 
   const startStat = await fs.stat(startDir).catch(() => null);
   if (!startStat || !startStat.isDirectory()) {
-    return { root, subDir: rawSubDir, total: 0, truncated: false, counts, items: [] };
+    return { root, subDir: rawSubDir, total: 0, truncated: false, counts, dirs: [], items: [] };
   }
 
   const deadline = Date.now() + TIME_BUDGET_MS;
@@ -141,15 +145,22 @@ export async function listWorkspaceMedia(
       candidateFiles.push({ fullPath, name: entry.name, ext, kind });
     }
 
-    if (current.depth === 0 && childDirs.length > 1) {
+    if (current.depth === 0 && childDirs.length > 0) {
       const dirStats = await Promise.all(
         childDirs.map(async (d) => {
           const st = await fs.stat(d).catch(() => null);
-          return { d, mtime: st?.mtimeMs ?? 0 };
+          return { d, mtime: st?.mtimeMs ?? 0, iso: st?.mtime.toISOString() ?? "" };
         }),
       );
       dirStats.sort((a, b) => b.mtime - a.mtime);
       for (const ds of dirStats) {
+        if (immediateDirs.length < 60) {
+          immediateDirs.push({
+            name: path.basename(ds.d),
+            relPath: toPosixRel(path.relative(root, ds.d)),
+            modifiedAt: ds.iso,
+          });
+        }
         queue.push({ dir: ds.d, depth: 1 });
       }
     } else {
@@ -216,6 +227,7 @@ export async function listWorkspaceMedia(
     total,
     truncated,
     counts,
+    dirs: immediateDirs,
     items,
   };
 }
@@ -263,4 +275,74 @@ export async function handleParsePptx(input: RpcInput<typeof parsePptxRpc>) {
   const resolved = await resolveSafePath(input.workspaceDir, input.filePath);
   if (!resolved) throw new Error("文件不在当前工作区内或不存在");
   return parsePptxFile(resolved);
+}
+
+export async function handleRevealInFolder(input: RpcInput<typeof revealInFolderRpc>) {
+  const target = (input.targetPath ?? "").trim();
+  const resolved = target
+    ? await resolveSafePath(input.workspaceDir, target)
+    : await resolveSafePath(input.workspaceDir, ".");
+  if (!resolved) {
+    throw new Error("目标路径不在当前工作区内或不存在");
+  }
+  const st = await fs.stat(resolved).catch(() => null);
+  if (!st) throw new Error("目标路径不存在");
+  const isFile = st.isFile();
+  const dirPath = isFile ? path.dirname(resolved) : resolved;
+
+  const spawnDetached = (cmd: string, args: string[]) =>
+    new Promise<boolean>((resolve) => {
+      try {
+        const child = spawn(cmd, args, {
+          detached: true,
+          stdio: "ignore",
+          shell: false,
+        });
+        child.once("error", () => resolve(false));
+        child.unref();
+        // Give spawn a brief tick to surface ENOENT errors
+        setTimeout(() => resolve(true), 80);
+      } catch {
+        resolve(false);
+      }
+    });
+
+  if (process.platform === "win32") {
+    const args = isFile ? [`/select,${resolved}`] : [dirPath];
+    const ok = await spawnDetached("explorer.exe", args);
+    return {
+      opened: ok,
+      headless: false,
+      path: dirPath,
+      message: ok ? undefined : "无法启动资源管理器",
+    };
+  }
+
+  if (process.platform === "darwin") {
+    const args = isFile ? ["-R", resolved] : [dirPath];
+    const ok = await spawnDetached("open", args);
+    return {
+      opened: ok,
+      headless: false,
+      path: dirPath,
+      message: ok ? undefined : "无法启动 Finder",
+    };
+  }
+
+  // Linux: check graphical desktop session before attempting xdg-open
+  if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+    return {
+      opened: false,
+      headless: true,
+      path: dirPath,
+      message: "远端服务器无图形桌面环境",
+    };
+  }
+  const ok = await spawnDetached("xdg-open", [dirPath]);
+  return {
+    opened: ok,
+    headless: !ok,
+    path: dirPath,
+    message: ok ? undefined : "未找到可用的文件管理器 (xdg-open)",
+  };
 }

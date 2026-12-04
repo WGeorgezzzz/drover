@@ -3,6 +3,7 @@ import {
   handleParseDocx,
   handleParsePptx,
   handleParseXlsx,
+  handleRevealInFolder,
   listWorkspaceMedia,
   readMediaThumb,
 } from "./server/media";
@@ -12,6 +13,7 @@ import {
   parsePptxRpc,
   parseXlsxRpc,
   readMediaThumbRpc,
+  revealInFolderRpc,
 } from "./shared/media";
 
 export default function contribute(server: PluginServerContext) {
@@ -20,5 +22,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(parseDocxRpc, handleParseDocx);
   server.handle(parseXlsxRpc, handleParseXlsx);
   server.handle(parsePptxRpc, handleParsePptx);
+  server.handle(revealInFolderRpc, handleRevealInFolder);
   return () => {};
 }

@@ -8,6 +8,7 @@ import {
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import {
+  copyText,
   DocumentFrame,
   Icon,
   Loading,
@@ -25,6 +26,7 @@ import {
   type MediaItem,
   type MediaKind,
   readMediaThumbRpc,
+  revealInFolderRpc,
 } from "../shared/media";
 import { type ParsedMesh, parse3DModel } from "./mesh-parsers";
 import {
@@ -269,11 +271,57 @@ export function ErrorBox({ message, theme }: { message: string; theme: PluginThe
   );
 }
 
+export function RevealFolderButton({
+  workspaceId,
+  targetPath,
+  theme,
+  compact,
+  label = "打开文件夹",
+}: {
+  workspaceId: string;
+  targetPath?: string;
+  theme: PluginTheme;
+  compact?: boolean;
+  label?: string;
+}) {
+  const workspaceDir = useWorkspace(workspaceId, (w) => w.directory);
+  const reveal = useRpc(revealInFolderRpc);
+  const toast = useToast();
+
+  if (!workspaceDir) return null;
+
+  return (
+    <PillButton
+      label={label}
+      icon="FolderOpen"
+      theme={theme}
+      compact={compact}
+      onPress={() => {
+        void reveal({ workspaceDir, targetPath })
+          .then(async (res) => {
+            if (res.opened) {
+              toast.show(`已打开目录：${res.path}`, { variant: "success" });
+            } else {
+              await copyText(res.path).catch(() => {});
+              toast.show(
+                `${res.message ?? "当前主机无桌面环境"}，已复制路径：${res.path}`,
+                { variant: "info" },
+              );
+            }
+          })
+          .catch((err) => {
+            toast.error(err instanceof Error ? err.message : "打开文件夹失败");
+          });
+      }}
+    />
+  );
+}
+
 // ---------------- 1. Video File Panel ----------------
 
 const VIDEO_RATES = [0.25, 0.5, 1, 1.5, 2] as const;
 
-export function VideoFilePanel({ file, theme, layout }: PluginFilePanelProps) {
+export function VideoFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   const { state, fallbackToBlob } = useMediaSourceUrl(file, true);
   const [rateIdx, setRateIdx] = useState(2); // 1x
   const [loop, setLoop] = useState(false);
@@ -343,6 +391,12 @@ export function VideoFilePanel({ file, theme, layout }: PluginFilePanelProps) {
             />
           </>
         ) : null}
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
         {state.status === "ready" ? (
           <PillButton
             label="下载"
@@ -400,7 +454,7 @@ export function VideoFilePanel({ file, theme, layout }: PluginFilePanelProps) {
 
 const AUDIO_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 
-export function AudioFilePanel({ file, theme, layout }: PluginFilePanelProps) {
+export function AudioFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   const { state, fallbackToBlob } = useMediaSourceUrl(file, true);
   const [rateIdx, setRateIdx] = useState(1);
   const [loop, setLoop] = useState(false);
@@ -433,6 +487,12 @@ export function AudioFilePanel({ file, theme, layout }: PluginFilePanelProps) {
           icon="Repeat"
           active={loop}
           onPress={() => setLoop((v) => !v)}
+          theme={theme}
+          compact={layout.compact}
+        />
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
           theme={theme}
           compact={layout.compact}
         />
@@ -510,7 +570,7 @@ export function AudioFilePanel({ file, theme, layout }: PluginFilePanelProps) {
 
 // ---------------- 3. PDF File Panel ----------------
 
-export function PdfFilePanel({ file, theme, layout }: PluginFilePanelProps) {
+export function PdfFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   // DocumentFrame requires a blob: URL from Paseo's file.url() for cross-platform sandbox-free PDF rendering.
   const { state } = useMediaSourceUrl(file, false);
   const streamUrl = useMemo(() => resolveDroverStreamUrl(file.path), [file.path]);
@@ -523,6 +583,12 @@ export function PdfFilePanel({ file, theme, layout }: PluginFilePanelProps) {
         theme={theme}
         compact={layout.compact}
       >
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
         {state.status === "ready" ? (
           <>
             <PillButton
@@ -557,7 +623,7 @@ export function PdfFilePanel({ file, theme, layout }: PluginFilePanelProps) {
 
 // ---------------- 4. 3D Model / Point Cloud File Panel ----------------
 
-export function Model3DFilePanel({ file, theme, layout }: PluginFilePanelProps) {
+export function Model3DFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   const [status, setStatus] = useState<
     { kind: "loading" } | { kind: "ready"; mesh: ParsedMesh } | { kind: "error"; message: string }
   >({ kind: "loading" });
@@ -683,6 +749,12 @@ export function Model3DFilePanel({ file, theme, layout }: PluginFilePanelProps) 
             />
           </>
         ) : null}
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
       </PanelHeader>
 
       <View style={{ flex: 1, minHeight: 0, padding: layout.compact ? 8 : 12 }}>
@@ -718,7 +790,7 @@ export function Model3DFilePanel({ file, theme, layout }: PluginFilePanelProps) 
 
 const ZOOM_STEPS: Array<number | "fit"> = ["fit", 0.5, 1, 1.5, 2];
 
-export function ExtraImageFilePanel({ file, theme, layout }: PluginFilePanelProps) {
+export function ExtraImageFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   const { state, fallbackToBlob } = useMediaSourceUrl(file, true);
   const [zoomIdx, setZoomIdx] = useState(0);
   const [checker, setChecker] = useState(true);
@@ -751,6 +823,12 @@ export function ExtraImageFilePanel({ file, theme, layout }: PluginFilePanelProp
             />
           </>
         ) : null}
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
         {state.status === "ready" ? (
           <PillButton
             label="下载"
@@ -1027,6 +1105,12 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
         theme={theme}
         compact={layout.compact}
       >
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={debouncedSubDir || "."}
+          theme={theme}
+          compact={layout.compact}
+        />
         <PillButton
           label={sort === "newest" ? "按时间" : sort === "size" ? "按大小" : "按名称"}
           icon="ArrowUpDown"
@@ -1154,6 +1238,66 @@ export function MediaGalleryPanel({ workspaceId, theme, layout }: PluginWorkspac
             ) : null}
           </View>
         </View>
+
+        {/* Breadcrumb + immediate subdirectories for folder browsing */}
+        {(() => {
+          const normSub = subDir.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+          const segs = normSub ? normSub.split("/") : [];
+          const dirs = mediaQuery.data?.dirs ?? [];
+          if (segs.length === 0 && dirs.length === 0) return null;
+          return (
+            <View style={{ gap: 6 }}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                <PillButton
+                  label="根目录"
+                  icon="Home"
+                  active={segs.length === 0}
+                  onPress={() => setSubDir("")}
+                  theme={theme}
+                  compact
+                />
+                {segs.map((seg, idx) => {
+                  const target = segs.slice(0, idx + 1).join("/");
+                  return (
+                    <View key={target} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>/</Text>
+                      <PillButton
+                        label={seg}
+                        active={idx === segs.length - 1}
+                        onPress={() => setSubDir(target)}
+                        theme={theme}
+                        compact
+                      />
+                    </View>
+                  );
+                })}
+                {segs.length > 0 ? (
+                  <PillButton
+                    label="上级"
+                    icon="CornerLeftUp"
+                    onPress={() => setSubDir(segs.slice(0, -1).join("/"))}
+                    theme={theme}
+                    compact
+                  />
+                ) : null}
+              </View>
+              {dirs.length > 0 ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {dirs.slice(0, 14).map((d) => (
+                    <PillButton
+                      key={d.relPath}
+                      label={d.name}
+                      icon="Folder"
+                      onPress={() => setSubDir(d.relPath)}
+                      theme={theme}
+                      compact
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          );
+        })()}
       </View>
 
       {!workspaceDir ? (

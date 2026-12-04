@@ -21,7 +21,7 @@ import {
   parsePptxRpc,
   parseXlsxRpc,
 } from "../shared/media";
-import { ErrorBox, PanelHeader, PillButton } from "./panels";
+import { ErrorBox, PanelHeader, PillButton, RevealFolderButton } from "./panels";
 import {
   downloadUrl,
   isWebPlatform,
@@ -152,6 +152,12 @@ export function DocxFilePanel({ file, workspaceId, theme, layout }: PluginFilePa
           label="刷新"
           icon="RefreshCw"
           onPress={() => void query.refetch()}
+          theme={theme}
+          compact={layout.compact}
+        />
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
           theme={theme}
           compact={layout.compact}
         />
@@ -567,6 +573,12 @@ export function PptxFilePanel({ file, workspaceId, theme, layout }: PluginFilePa
           theme={theme}
           compact={layout.compact}
         />
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
         {streamUrl ? (
           <PillButton
             label="下载"
@@ -615,6 +627,7 @@ interface SheetData {
 
 function TableViewScaffold({
   file,
+  workspaceId,
   sheets,
   loading,
   errMsg,
@@ -622,6 +635,7 @@ function TableViewScaffold({
   layout,
 }: {
   file: PluginFilePanelProps["file"];
+  workspaceId: string;
   sheets: SheetData[];
   loading: boolean;
   errMsg: string | null;
@@ -694,6 +708,12 @@ function TableViewScaffold({
             compact={layout.compact}
           />
         ) : null}
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
         {streamUrl ? (
           <PillButton
             label="下载"
@@ -869,6 +889,7 @@ function XlsxTablePanel(props: PluginFilePanelProps) {
   return (
     <TableViewScaffold
       file={props.file}
+      workspaceId={props.workspaceId}
       sheets={xlsxQuery.data?.sheets ?? []}
       loading={xlsxQuery.isLoading}
       errMsg={
@@ -904,6 +925,7 @@ function DelimitedTablePanel(props: PluginFilePanelProps) {
   return (
     <TableViewScaffold
       file={props.file}
+      workspaceId={props.workspaceId}
       sheets={sheets}
       loading={textState.status === "loading"}
       errMsg={textState.status === "error" ? textState.error.message : null}
@@ -923,7 +945,7 @@ export function TableFilePanel(props: PluginFilePanelProps) {
 
 // ---------------- 4. Enhanced HTML File Panel ----------------
 
-export function HtmlFilePanel({ file, theme, layout }: PluginFilePanelProps) {
+export function HtmlFilePanel({ file, workspaceId, theme, layout }: PluginFilePanelProps) {
   const textState = useFileText(file);
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
   const [allowScripts, setAllowScripts] = useState(true);
@@ -960,6 +982,12 @@ export function HtmlFilePanel({ file, theme, layout }: PluginFilePanelProps) {
             compact={layout.compact}
           />
         ) : null}
+        <RevealFolderButton
+          workspaceId={workspaceId}
+          targetPath={file.path}
+          theme={theme}
+          compact={layout.compact}
+        />
         {streamUrl ? (
           <>
             <PillButton

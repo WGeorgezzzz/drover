@@ -134,6 +134,14 @@ export const mediaItemSchema = z.object({
 
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 
+export const folderItemSchema = z.object({
+  name: z.string(),
+  relPath: z.string(),
+  modifiedAt: z.string(),
+});
+
+export type FolderItem = z.infer<typeof folderItemSchema>;
+
 export const listWorkspaceMediaRpc = defineRpc({
   name: "media.list_workspace",
   input: z.object({
@@ -162,7 +170,22 @@ export const listWorkspaceMediaRpc = defineRpc({
       html: z.number(),
       model3d: z.number(),
     }),
+    dirs: z.array(folderItemSchema),
     items: z.array(mediaItemSchema),
+  }),
+});
+
+export const revealInFolderRpc = defineRpc({
+  name: "media.reveal_in_folder",
+  input: z.object({
+    workspaceDir: z.string().min(1),
+    targetPath: z.string().optional(),
+  }),
+  output: z.object({
+    opened: z.boolean(),
+    headless: z.boolean(),
+    path: z.string(),
+    message: z.string().optional(),
   }),
 });
 
