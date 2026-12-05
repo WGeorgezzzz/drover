@@ -20,27 +20,29 @@ var (
 )
 
 type liveGPUJob struct {
-	ID         string `json:"id"`
-	Status     string `json:"status"`
-	Server     string `json:"server"`
-	GPUIndices string `json:"gpu_indices"`
-	Job        string `json:"job"`
-	Session    string `json:"session"`
-	StartedAt  string `json:"started_at"`
-	UpdatedAt  string `json:"updated_at"`
+	ID         string   `json:"id"`
+	Status     string   `json:"status"`
+	Server     string   `json:"server"`
+	GPUIndices string   `json:"gpu_indices"`
+	Job        string   `json:"job"`
+	Session    string   `json:"session"`
+	Campaigns  []string `json:"campaigns,omitempty"`
+	StartedAt  string   `json:"started_at"`
+	UpdatedAt  string   `json:"updated_at"`
 }
 
 type liveAISession struct {
-	ID         string       `json:"id"`
-	Source     string       `json:"source"` // ark | paseo | codex | claude | agy
-	Title      string       `json:"title"`
-	Provider   string       `json:"provider"`
-	Model      string       `json:"model"`
-	Status     string       `json:"status"` // running | active | idle
-	Cwd        string       `json:"cwd"`
-	UpdatedAt  string       `json:"updated_at"`
-	GPUJobs    []liveGPUJob `json:"gpu_jobs,omitempty"`
-	Detail     string       `json:"detail,omitempty"`
+	ID        string       `json:"id"`
+	Source    string       `json:"source"` // ark | paseo | codex | claude | agy
+	Title     string       `json:"title"`
+	Provider  string       `json:"provider"`
+	Model     string       `json:"model"`
+	Status    string       `json:"status"` // running | active | idle
+	Cwd       string       `json:"cwd"`
+	UpdatedAt string       `json:"updated_at"`
+	GPUJobs   []liveGPUJob `json:"gpu_jobs,omitempty"`
+	Campaigns []string     `json:"campaigns,omitempty"`
+	Detail    string       `json:"detail,omitempty"`
 }
 
 type dynamicAnchor struct {
@@ -54,13 +56,23 @@ type dynamicAnchor struct {
 }
 
 type liveAutoSchedule struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	PromptHint string `json:"prompt_hint,omitempty"`
-	Status     string `json:"status"`
-	UpdatedAt  string `json:"updated_at"`
-	NextRunAt  string `json:"next_run_at,omitempty"`
-	LastRunAt  string `json:"last_run_at,omitempty"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	PromptHint string   `json:"prompt_hint,omitempty"`
+	Campaigns  []string `json:"campaigns,omitempty"`
+	Status     string   `json:"status"`
+	UpdatedAt  string   `json:"updated_at"`
+	NextRunAt  string   `json:"next_run_at,omitempty"`
+	LastRunAt  string   `json:"last_run_at,omitempty"`
+}
+
+type campaignMeta struct {
+	Slug           string `json:"slug"`
+	Title          string `json:"title,omitempty"`
+	Summary        string `json:"summary,omitempty"`
+	DirectionID    string `json:"direction_id,omitempty"`
+	DirectionTitle string `json:"direction_title,omitempty"`
+	Domain         string `json:"domain,omitempty"`
 }
 
 func (s *Server) researchLiveRoutes() {
@@ -74,6 +86,13 @@ func (s *Server) researchLiveRoutes() {
 		}
 		researchLiveMu.Unlock()
 
+		campaignMetaMap := readCampaignMetadataMap()
+		knownSlugs := make([]string, 0, len(campaignMetaMap))
+		for k := range campaignMetaMap {
+			knownSlugs = append(knownSlugs, k)
+		}
+		sort.Strings(knownSlugs)
+
 		jobs := readRSIGPUJobs()
 		jobs = append(jobs, readLiveGPUJobsFile()...)
 		jobs = append(jobs, s.readColabGPUJobs()...)
@@ -85,6 +104,7 @@ func (s *Server) researchLiveRoutes() {
 				continue
 			}
 			seenJobs[j.ID] = true
+			j.Campaigns = extractCampaignSlugs(j.Session+" "+j.Job, knownSlugs)
 			if j.Session != "" {
 				jobsBySession[j.Session] = append(jobsBySession[j.Session], j)
 			}
@@ -99,6 +119,9 @@ func (s *Server) researchLiveRoutes() {
 		sessions = append(sessions, readLocalClaudeSessions(24*time.Hour)...)
 		sessions = append(sessions, readLocalAgySessions(24*time.Hour)...)
 		sessions = append(sessions, s.readEdgeLocalAISessions(24*time.Hour)...)
+		for i := range sessions {
+			sessions[i].Campaigns = extractCampaignSlugs(sessions[i].Title+" "+sessions[i].Detail+" "+sessions[i].Cwd, knownSlugs)
+		}
 
 		// Sort: running first, then active, then newest updated_at
 		rank := func(st string) int {
@@ -120,7 +143,7 @@ func (s *Server) researchLiveRoutes() {
 		})
 
 		anchors := readRSICampaignAnchors()
-		autoSchedules := readPaseoAutoResearchSchedules()
+		autoSchedules := readPaseoAutoResearchSchedules(knownSlugs)
 
 		result := Row{
 			"captured_at":    time.Now().UTC().Format(time.RFC3339),
@@ -128,6 +151,7 @@ func (s *Server) researchLiveRoutes() {
 			"running_jobs":   runningJobs,
 			"anchors":        anchors,
 			"auto_schedules": autoSchedules,
+			"campaign_meta":  campaignMetaMap,
 		}
 		researchLiveMu.Lock()
 		researchLiveCache = result
@@ -571,7 +595,131 @@ func readAgyBrainTitle(dir string) string {
 	return ""
 }
 
-func readPaseoAutoResearchSchedules() []liveAutoSchedule {
+var campaignSlugRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9_-]{2,}-202\d{4,5})\b`)
+
+func extractCampaignSlugs(text string, knownSlugs []string) []string {
+	low := strings.ToLower(text)
+	if strings.TrimSpace(low) == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(s string) {
+		k := strings.ToLower(strings.TrimSpace(s))
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	for _, slug := range knownSlugs {
+		if len(slug) >= 4 && strings.Contains(low, slug) {
+			add(slug)
+		}
+	}
+	for _, m := range campaignSlugRe.FindAllStringSubmatch(low, -1) {
+		if len(m) > 1 {
+			add(m[1])
+		}
+	}
+	return out
+}
+
+func parseSimpleYAMLField(text string, keys ...string) string {
+	for _, ln := range strings.Split(text, "\n") {
+		trim := strings.TrimSpace(ln)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		for _, k := range keys {
+			prefix := k + ":"
+			if strings.HasPrefix(trim, prefix) {
+				val := strings.TrimSpace(strings.TrimPrefix(trim, prefix))
+				if val == ">" || val == "|" || val == "" {
+					continue
+				}
+				val = strings.Trim(val, `"'`)
+				if val != "" {
+					return val
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func readCampaignMetadataMap() map[string]campaignMeta {
+	dir := os.Getenv("DROVER_CAMPAIGNS_DIR")
+	if dir == "" {
+		dir = "/home/drover/embodied/docs/research_campaigns"
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := map[string]campaignMeta{}
+	for _, ent := range entries {
+		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") {
+			continue
+		}
+		slug := strings.ToLower(ent.Name())
+		cdir := filepath.Join(dir, ent.Name())
+		meta := campaignMeta{Slug: slug}
+
+		if raw, err := os.ReadFile(filepath.Join(cdir, "campaign.yaml")); err == nil {
+			s := string(raw)
+			meta.Title = compactRunes(parseSimpleYAMLField(s, "title"), 60)
+			meta.Summary = compactRunes(parseSimpleYAMLField(s, "summary", "dataset_task"), 140)
+			meta.DirectionID = parseSimpleYAMLField(s, "direction_id", "direction")
+			meta.DirectionTitle = compactRunes(parseSimpleYAMLField(s, "direction_title"), 48)
+			meta.Domain = compactRunes(parseSimpleYAMLField(s, "domain"), 24)
+			if meta.Domain == "" {
+				meta.Domain = "前沿研究"
+			}
+		} else if raw, err := os.ReadFile(filepath.Join(cdir, "infra_contract.yaml")); err == nil {
+			s := string(raw)
+			meta.Title = compactRunes(parseSimpleYAMLField(s, "title"), 60)
+			meta.Summary = compactRunes(parseSimpleYAMLField(s, "summary", "goal"), 140)
+			meta.DirectionID = parseSimpleYAMLField(s, "direction_id", "direction")
+			meta.DirectionTitle = compactRunes(parseSimpleYAMLField(s, "direction_title"), 48)
+			meta.Domain = compactRunes(parseSimpleYAMLField(s, "domain"), 24)
+			if meta.Domain == "" {
+				meta.Domain = "工程系统"
+			}
+		}
+
+		// Fallback to report heading / first body line when yaml has no Chinese title or doesn't exist
+		for _, fn := range []string{"campaign_report.md", "infra_report.md", "kickoff_report.md", "research_master_plan.md"} {
+			if meta.Title != "" && meta.Summary != "" {
+				break
+			}
+			raw, err := os.ReadFile(filepath.Join(cdir, fn))
+			if err != nil {
+				continue
+			}
+			for _, ln := range strings.Split(string(raw), "\n") {
+				t := strings.TrimSpace(ln)
+				if meta.Title == "" && strings.HasPrefix(t, "# ") {
+					h := strings.TrimSpace(strings.TrimPrefix(t, "# "))
+					h = strings.TrimLeft(h, "*` ")
+					meta.Title = compactRunes(h, 60)
+				} else if meta.Summary == "" && t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "---") && !strings.HasPrefix(t, "|") && !strings.HasPrefix(t, "```") && !strings.HasPrefix(t, "!") {
+					clean := strings.TrimSpace(strings.NewReplacer("*", "", "`", "", ">", "").Replace(t))
+					if len([]rune(clean)) >= 12 {
+						meta.Summary = compactRunes(clean, 140)
+					}
+				}
+				if meta.Title != "" && meta.Summary != "" {
+					break
+				}
+			}
+		}
+		out[slug] = meta
+	}
+	return out
+}
+
+func readPaseoAutoResearchSchedules(knownSlugs []string) []liveAutoSchedule {
 	home, _ := os.UserHomeDir()
 	root := filepath.Join(home, ".paseo", "schedules")
 	entries, err := os.ReadDir(root)
@@ -614,6 +762,7 @@ func readPaseoAutoResearchSchedules() []liveAutoSchedule {
 			ID:         item.ID,
 			Name:       strings.TrimSpace(item.Name),
 			PromptHint: compactRunes(item.Prompt, 600),
+			Campaigns:  extractCampaignSlugs(item.Name+" "+item.Prompt, knownSlugs),
 			Status:     "active",
 			UpdatedAt:  item.UpdatedAt,
 			NextRunAt:  item.NextRunAt,

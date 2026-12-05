@@ -281,12 +281,22 @@ function hasChinese(str) {
   return /[\u4e00-\u9fff]/.test(String(str || ""));
 }
 
+function cleanChineseMetaTitle(raw) {
+  return String(raw || "")
+    .replace(/^(?:课题\s*[A-Z]?\s*启动汇报|研究进展报告|自动整理|自动科研)\s*[：:·]\s*/i, "")
+    .replace(/[`*_]+/g, "")
+    .replace(/[（(][a-z0-9_.\-\s]{6,}[)）]/gi, "")
+    .trim();
+}
+
 /**
  * Convert any study (or slug) into a clear Chinese title so users never see opaque directory names.
+ * Dynamically prefers live campaign metadata (`campaign.yaml` / report heading) for any new direction.
  * @param {any} study
  * @param {any} [mapItem]
+ * @param {Record<string, any>} [campaignMeta]
  */
-export function localizeStudyTitle(study, mapItem = null) {
+export function localizeStudyTitle(study, mapItem = null, campaignMeta = null) {
   const rawId = String(study?.id || "").trim();
   const slug = rawId.toLowerCase().replace(/^rsi-/, "");
   const rawTask = cleanStudyHeading(study?.dataset_task || "");
@@ -295,6 +305,11 @@ export function localizeStudyTitle(study, mapItem = null) {
   if (slug && SLUG_TITLE_ZH[slug]) return SLUG_TITLE_ZH[slug];
   if (taskSlug && SLUG_TITLE_ZH[taskSlug]) return SLUG_TITLE_ZH[taskSlug];
   if (rawTask && RAW_TASK_TITLE_ZH[rawTask]) return RAW_TASK_TITLE_ZH[rawTask];
+
+  // Dynamically read Chinese title from campaign.yaml / report heading (no hardcoding needed for new campaigns)
+  const meta = (campaignMeta && (campaignMeta[slug] || campaignMeta[taskSlug])) || null;
+  const metaTitle = cleanChineseMetaTitle(meta?.direction_title || meta?.title || "");
+  if (metaTitle && hasChinese(metaTitle)) return metaTitle.slice(0, 48);
 
   // If linked evolution map already provides a Chinese title, prefer it
   const mapTitle = String(mapItem?.title || "").trim();
@@ -385,11 +400,21 @@ function slugifyLineKey(raw) {
  * @param {any} study
  * @param {any[]} [dynamicAnchors]
  */
-export function classifyResearchLine(study, dynamicAnchors = []) {
+export function classifyResearchLine(study, dynamicAnchors = [], campaignMeta = null) {
   const id = String(study?.id || "").toLowerCase();
+  const slug = id.replace(/^rsi-/, "");
   const trackId = String(study?.track_id || "").trim();
   const title = String(study?.dataset_task || "");
   const low = `${id} ${title}`.toLowerCase();
+
+  // Dynamic direction override from campaign.yaml / infra_contract.yaml (`direction_id` / `direction`)
+  const cmeta = (campaignMeta && (campaignMeta[slug] || campaignMeta[title.toLowerCase()])) || null;
+  if (cmeta?.direction_id) {
+    const dirKey = slugifyLineKey(cmeta.direction_id);
+    if (dirKey) {
+      return CORE_LINE_DEFS.some((d) => d.id === dirKey) ? dirKey : `dyn-dir-${dirKey}`;
+    }
+  }
 
   // Explicit custom track_id isolates distinct research directions into their own top-level heading
   if (trackId && !CORE_LINE_DEFS.some((d) => d.id === trackId)) {
@@ -821,69 +846,112 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   const anchors = Array.isArray(liveData?.anchors) ? liveData.anchors : [];
   const sessions = Array.isArray(liveData?.sessions) ? liveData.sessions : [];
   const autoSchedules = Array.isArray(liveData?.auto_schedules) ? liveData.auto_schedules : [];
+  const campaignMeta = liveData?.campaign_meta && typeof liveData.campaign_meta === "object"
+    ? liveData.campaign_meta
+    : {};
 
   const defs = new Map();
   for (const d of CORE_LINE_DEFS) {
     defs.set(d.id, { ...d, studies: [], sessions: [], gpuJobs: [], autoSchedules: [] });
   }
 
+  const ensureDynamicLine = (lid, fallbackTitle, meta = null, fallbackSub = "") => {
+    if (defs.has(lid)) return defs.get(lid);
+    const cleanTitle =
+      cleanChineseMetaTitle(meta?.direction_title || meta?.title || "") ||
+      fallbackTitle ||
+      lid;
+    const cleanSub = meta?.summary || fallbackSub || "动态演进中的研究方向";
+    const domain = meta?.domain || "动态研究方向";
+    const line = {
+      id: lid,
+      title: cleanTitle.slice(0, 48),
+      subtitle: String(cleanSub).slice(0, 140),
+      domain,
+      order: 12,
+      studies: [],
+      sessions: [],
+      gpuJobs: [],
+      autoSchedules: [],
+    };
+    defs.set(lid, line);
+    return line;
+  };
+
   // Register any brand-new dynamic anchors
   for (const a of anchors) {
     const uid = String(a.uid || "").toUpperCase();
-    const mapped = classifyResearchLine({
-      id: `ark-wam-study-${uid.toLowerCase()}`,
-      dataset_task: a.title || uid,
-    });
-    if (!defs.has(mapped)) {
-      defs.set(mapped, {
-        id: mapped,
-        title: localizeStudyTitle({ id: uid, dataset_task: a.title || uid }),
-        subtitle: a.kind === "auto_research" ? "独立自动科研方向" : "研究专题方向",
-        domain: a.kind === "auto_research" ? "独立自动科研" : "研究专题",
-        order: 28,
-        studies: [],
-        sessions: [],
-        gpuJobs: [],
-        autoSchedules: [],
-      });
-    }
+    const meta = campaignMeta[uid.toLowerCase()] || null;
+    const mapped = classifyResearchLine(
+      { id: `ark-wam-study-${uid.toLowerCase()}`, dataset_task: a.title || uid },
+      [],
+      campaignMeta,
+    );
+    ensureDynamicLine(
+      mapped,
+      localizeStudyTitle({ id: uid, dataset_task: a.title || uid }, null, campaignMeta),
+      meta,
+      a.title || "动态研究方向",
+    );
   }
 
-  // Assign studies; attach localized Chinese titles to every study
+  // Assign studies; attach localized Chinese titles and build dynamic slug -> direction index
+  const slugToLine = new Map();
   for (const st of studies) {
-    const lid = classifyResearchLine(st, anchors);
-    const titleZh = localizeStudyTitle(st);
+    const slug = String(st.id || "").toLowerCase().replace(/^rsi-/, "");
+    const meta = campaignMeta[slug] || campaignMeta[String(st.dataset_task || "").toLowerCase()] || null;
+    const lid = classifyResearchLine(st, anchors, campaignMeta);
+    const titleZh = localizeStudyTitle(st, null, campaignMeta);
     const enrichedStudy = { ...st, title_zh: titleZh };
-    if (!defs.has(lid)) {
-      const isAuto = lid.startsWith("auto-") || lid.startsWith("track-") || String(st.id || "").startsWith("rsi-");
-      defs.set(lid, {
-        id: lid,
-        title: titleZh,
-        subtitle: st.takeaways || st.eval_protocol || "独立自动科研方向",
-        domain: isAuto ? "独立自动科研" : "科研方向",
-        order: isAuto ? 15 : 80,
-        studies: [],
-        sessions: [],
-        gpuJobs: [],
-        autoSchedules: [],
-      });
-    }
+    ensureDynamicLine(lid, titleZh, meta, st.takeaways || st.eval_protocol || "");
     defs.get(lid).studies.push(enrichedStudy);
+    if (slug) slugToLine.set(slug, lid);
   }
 
-  const allLines = [...defs.values()];
-  const generalSessions = [];
+  // Also index any brand-new campaign dirs discovered on disk (even before first study row exists)
+  for (const [slug, meta] of Object.entries(campaignMeta)) {
+    if (!slug || slugToLine.has(slug)) continue;
+    const lid = classifyResearchLine({ id: `rsi-${slug}`, dataset_task: meta?.title || slug }, anchors, campaignMeta);
+    slugToLine.set(slug, lid);
+  }
+
+  const resolveCampaignTargets = (item) => {
+    const out = new Set();
+    if (Array.isArray(item?.campaigns)) {
+      for (const rawSlug of item.campaigns) {
+        const s = String(rawSlug || "").toLowerCase();
+        if (!s) continue;
+        let lid = slugToLine.get(s);
+        if (!lid) {
+          const meta = campaignMeta[s] || null;
+          lid = classifyResearchLine({ id: `rsi-${s}`, dataset_task: meta?.title || s }, anchors, campaignMeta);
+          slugToLine.set(s, lid);
+        }
+        if (lid) {
+          ensureDynamicLine(lid, localizeStudyTitle({ id: `rsi-${s}`, dataset_task: s }, null, campaignMeta), campaignMeta[s]);
+          out.add(lid);
+        }
+      }
+    }
+    for (const lid of matchSessionToLines(item, [...defs.values()])) {
+      if (defs.has(lid)) out.add(lid);
+    }
+    return [...out];
+  };
+
   const runningJobs = Array.isArray(liveData?.running_jobs)
     ? liveData.running_jobs
     : [];
 
-  // Map active Paseo auto-research schedules to ALL their matching big directions
+  // Map active Paseo auto-research schedules generically via campaigns[] + keyword fallback
   for (const sched of autoSchedules) {
     if (String(sched?.status || "").toLowerCase() !== "active") continue;
-    const lids = matchSessionToLines(
-      { title: sched.name, name: sched.name, prompt_hint: sched.prompt_hint || "" },
-      allLines,
-    );
+    const lids = resolveCampaignTargets({
+      title: sched.name,
+      name: sched.name,
+      prompt_hint: sched.prompt_hint || "",
+      campaigns: sched.campaigns,
+    });
     for (const lid of lids) {
       if (defs.has(lid)) {
         defs.get(lid).autoSchedules.push(sched);
@@ -892,6 +960,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   }
 
   // Assign live AI sessions & session-attached GPU jobs
+  const generalSessions = [];
   const seenGpuByLine = new Map();
   const addGpuToLine = (lid, job) => {
     if (!lid || !defs.has(lid) || !job) return;
@@ -907,7 +976,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   };
 
   for (const sess of sessions) {
-    const lids = matchSessionToLines(sess, allLines);
+    const lids = resolveCampaignTargets(sess);
     if (lids.length > 0) {
       for (const lid of lids) {
         if (!defs.has(lid)) continue;
@@ -931,14 +1000,16 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     if (j.status !== "running" && j.status !== "queued") continue;
     const text = `${j.session || ""} ${j.job || ""}`.trim();
     if (!text) continue;
-    const lids = matchSessionToLines({ title: text, cwd: j.session || "" }, allLines);
+    const lids = resolveCampaignTargets({ title: text, cwd: j.session || "", campaigns: j.campaigns });
     if (lids.length > 0) {
       for (const lid of lids) addGpuToLine(lid, j);
     } else {
-      const lid = classifyResearchLine({ id: j.session || "", dataset_task: text }, anchors);
+      const lid = classifyResearchLine({ id: j.session || "", dataset_task: text }, anchors, campaignMeta);
       addGpuToLine(lid, j);
     }
   }
+
+  const allLines = [...defs.values()];
 
   // Filter out empty lines when studies exist, compute aggregate metrics, sort auto-researching first then newest-first
   const activeLines = allLines
