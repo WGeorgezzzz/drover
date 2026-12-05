@@ -14,6 +14,27 @@ const CORE_LINE_DEFS = [
     order: 5,
   },
   {
+    id: "wm-jacobian",
+    title: "世界模型动力学雅可比对齐",
+    subtitle: "潜空间动力学雅可比奇异谱对齐、防预测坍缩与高保真长程推演",
+    domain: "世界模型理论",
+    order: 6,
+  },
+  {
+    id: "modality-shortcut",
+    title: "多模态捷径学习诊断与反事实干预理论",
+    subtitle: "RGB-D 与视触觉模态坍缩相变机制、块级均衡融合与零反例反事实干预",
+    domain: "多模态基础理论",
+    order: 7,
+  },
+  {
+    id: "phys-graph-jepa",
+    title: "物理因子图跨本体统一表征",
+    subtitle: "物理与运动学因子图结构化表征及跨形态零样本操作泛化",
+    domain: "跨本体物理表征",
+    order: 9,
+  },
+  {
     id: "omniphys",
     title: "OmniPhys 通用物理多任务与精密操作",
     subtitle: "视触觉多任务统一策略、UR5e 精密插孔与抽屉闭环、工业装配评测",
@@ -112,7 +133,13 @@ export const RESEARCH_LINES = CORE_LINE_DEFS;
  * Exact pure-Chinese titles keyed by normalized study slug (id without leading `rsi-`).
  */
 const SLUG_TITLE_ZH = {
-  "newton-solver-auto-20261204": "Newton GPU 物理求解器四赛道并行自动科研",
+  "newton-solver-auto-20261204": "Newton 物理求解器四赛道并行自动科研",
+  "newton-autonabla-20261204": "Newton 可微接触伴随与隐式求解（二期）",
+  "any2sim-phys-refine-20261205": "真实到仿真物理资产自修复引擎（Any2Sim）",
+  "wm-jacobian-align-20261205": "世界模型动力学雅可比对齐",
+  "modality-shortcut-theory-20261205": "多模态捷径学习诊断与反事实干预理论",
+  "phys-graph-jepa-20261205": "物理与运动学因子图跨本体统一表征",
+  "omniphys-p7-r3": "OmniPhys 第七阶段第三轮在线纠错冲刺",
   "dex-lodo-20261203": "灵巧手跨数据集零样本泛化（Dex-LODO）与转魔方",
   "dex-peer-std-20261202": "灵巧手跨论文同口径基准对比",
   "dex-paradigm-bench-20261129": "灵巧手多范式算法对比基准",
@@ -222,6 +249,26 @@ const RAW_TASK_TITLE_ZH = {
   "4-Task JEPA TTT (Reacher S1a)": "四任务测试时适应：机械臂到达（S1a）",
   "4-Task JEPA TTT (Reacher 切换遗忘)": "四任务测试时适应：任务切换防遗忘分析",
   "4-Task JEPA TTT (TwoRoom S3b)": "四任务测试时适应：双室导航适应（S3b）",
+  "DexWBC GRAB-39 LODO & Zero-Shot": "灵巧手全身运控留一物体泛化与零样本测试",
+  "5-Task (PushT/Cube/Reacher/TwoRoom/Scene · SADL spatial outcome)": "五任务综合基准（空间结果预测消融）",
+  "4-Task (PushT/Cube/Reacher/TwoRoom · R8)": "四任务综合基准（第八轮复验）",
+  "UWLab OmniReset peg/drawer (OmniPhys Phase 4)": "精密插孔与抽屉闭环（第四阶段）",
+  "UWLab OmniReset peg/drawer (OmniPhys Phase 5 Track B · DINOv2-small)": "精密插孔与抽屉闭环（第五阶段小模型线）",
+  "UWLab OmniReset peg/drawer (OmniPhys Phase 6)": "精密插孔与抽屉闭环（第六阶段）",
+  "Isaac Lab TacSL OmniPhys-JEPA (Phase 0)": "视触觉多任务统一策略（第零阶段）",
+  "Isaac Lab TacSL OmniPhys-JEPA (Phase 1 Track 1)": "视触觉多任务统一策略（第一阶段赛道一）",
+  "Isaac Lab TacSL OmniPhys-JEPA (Phase 5 cg1)": "视触觉多任务统一策略（第五阶段跨目标）",
+  "Isaac Lab TacSL OmniPhys-JEPA (Phase 6 Track 1)": "视触觉多任务统一策略（第六阶段赛道一）",
+  "Isaac Lab TacSL OmniPhys-JEPA (Phase 7)": "视触觉多任务统一策略（第七阶段）",
+  "Isaac Lab TacSL VT-WAM CleanFix (tactile_blind_sort)": "视触觉盲分拣清洁口径复测",
+  "Isaac Lab TacSL surface_force_slide": "视触觉表面力控滑移操作",
+  "Isaac Lab TacSL nut_thread": "视触觉螺母旋拧装配",
+  "Isaac Lab TacSL peg_insert_rimsearch": "视触觉触边搜孔插装",
+  "Isaac Lab TacSL in_hand_pivot": "视触觉手内旋转操控",
+  "Isaac Lab TacSL tactile_blind_sort": "视触觉盲分拣操控",
+  "Isaac Lab TacSL gear_mesh": "视触觉齿轮啮合装配",
+  "RoboTwin handover_block · RGB-D": "双臂传递积木深度感知消融",
+  "RoboTwin handover_block (clean50 · TD-C1-Z32)": "双臂传递积木五十场景基线",
 };
 
 function cleanStudyHeading(raw) {
@@ -258,40 +305,65 @@ export function localizeStudyTitle(study, mapItem = null) {
     return rawTask;
   }
 
+  // If eval_protocol provides a clean Chinese heading (e.g. from kickoff/campaign report), prefer it over English slug
+  const rawProto = String(study?.eval_protocol || "")
+    .replace(/^(?:课题\s*[A-Z]?\s*启动汇报|研究进展报告|自动整理)\s*[：:·]\s*/i, "")
+    .replace(/[`*_]+/g, "")
+    .replace(/[（(][a-z0-9_-]{6,}[)）]/gi, "")
+    .trim();
+  if (rawProto && hasChinese(rawProto) && !/\.py\b/i.test(rawProto)) {
+    return rawProto.slice(0, 46);
+  }
+
   // Fallback smart Chinese naming for future English campaign slugs
   const low = (slug || taskSlug).replace(/[-_]?202\d{5}$/, "");
+  if (low.includes("autonabla")) {
+    return "Newton 可微接触伴随与隐式求解";
+  }
+  if (low.includes("any2sim")) {
+    return "真实到仿真物理资产自修复引擎";
+  }
+  if (low.includes("wm-jacobian")) {
+    return "世界模型动力学雅可比对齐";
+  }
+  if (low.includes("modality-shortcut")) {
+    return "多模态捷径学习诊断与反事实干预理论";
+  }
+  if (low.includes("phys-graph-jepa")) {
+    return "物理运动学因子图跨本体统一表征";
+  }
   if (low.startsWith("newton-")) {
-    const rest = low.slice(7).replace(/[-_]+/g, " ").trim();
-    return `Newton 物理求解器专项${rest ? `（${rest}）` : ""}`;
+    return "Newton 物理求解器专项研究";
   }
   if (low.startsWith("omniphys-")) {
-    const rest = low.slice(9).replace(/[-_]+/g, " ").trim();
-    return `OmniPhys 视触觉物理操作${rest ? `（${rest}）` : ""}`;
+    return "OmniPhys 视触觉多任务精密操作";
   }
   if (low.startsWith("dex-")) {
-    const rest = low.slice(4).replace(/[-_]+/g, " ").trim();
-    return `灵巧手操控专项${rest ? `（${rest}）` : ""}`;
+    return "灵巧手跨任务操控专项实验";
   }
   if (low.startsWith("vt-jepa-")) {
-    const rest = low.slice(8).replace(/[-_]+/g, " ").trim();
-    return `VT-JEPA 视触觉表征${rest ? `（${rest}）` : ""}`;
+    return "解耦双流视触觉表征消融实验";
   }
   if (low.startsWith("rgbd-") || low.includes("rgbd")) {
-    const rest = low.replace(/^rgbd-/, "").replace(/[-_]+/g, " ").trim();
-    return `RGB-D 深度感知实验${rest ? `（${rest}）` : ""}`;
+    return "深度感知与多模态融合实验";
   }
   if (low.startsWith("vla-")) {
-    const rest = low.slice(4).replace(/[-_]+/g, " ").trim();
-    return `VLA 后训练与强化学习${rest ? `（${rest}）` : ""}`;
+    return "视觉语言动作模型后训练强化学习";
   }
   if (low.includes("dagger")) {
-    return "在线失败回滚 DAgger-RL 专项实验";
+    return "在线失败回滚纠错学习专项实验";
   }
   if (low.includes("jepa-ttt")) {
-    return "JEPA 潜空间测试时持续适应实验";
+    return "潜空间动力学测试时持续适应实验";
   }
   if (low.includes("superufo")) {
-    return "灵巧手 SuperUFO 策略专项实验";
+    return "灵巧手长程策略优化专项实验";
+  }
+  if (low.includes("tacsl")) {
+    return "视触觉精密操作仿真消融实验";
+  }
+  if (low.includes("omnireset")) {
+    return "精密插孔与抽屉闭环操作实验";
   }
   return rawTask || slug || "未命名课题";
 }
@@ -353,14 +425,28 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     return `dyn-${mTopic[1]}`;
   }
 
-  // 1. Newton GPU Physics Solvers
+  // 1. Newton GPU Physics Solvers (incl. AutoNabla)
   if (
     low.includes("newton-solver") ||
     low.includes("newton_solver") ||
     low.includes("newton-solvers") ||
-    title.includes("物理求解器")
+    low.includes("newton-autonabla") ||
+    low.includes("autonabla") ||
+    title.includes("物理求解器") ||
+    title.includes("可微接触")
   ) {
     return "newton-solver";
+  }
+
+  // 1b. New core theory & cross-embodiment lines
+  if (low.includes("wm-jacobian") || title.includes("雅可比对齐")) {
+    return "wm-jacobian";
+  }
+  if (low.includes("modality-shortcut") || title.includes("多模态捷径") || title.includes("反事实干预")) {
+    return "modality-shortcut";
+  }
+  if (low.includes("phys-graph-jepa") || title.includes("物理因子图") || title.includes("跨本体")) {
+    return "phys-graph-jepa";
   }
 
   // 2. OmniPhys unified physical manipulation & precision assembly
@@ -409,6 +495,8 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     id.includes("tp-0011") ||
     low.includes("dex-") ||
     low.includes("dex_") ||
+    low.includes("dexwbc") ||
+    low.includes("grab-39") ||
     low.includes("dexsolve") ||
     low.includes("partymimic") ||
     low.includes("superufo") ||
@@ -441,7 +529,7 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     return "tactile";
   }
 
-  // 8. Real2Sim2Real & Simulation Benchmarks (RoboHome / HomeWorld / Scene2Sim / Gym-Anything)
+  // 8. Real2Sim2Real & Simulation Benchmarks (RoboHome / HomeWorld / Scene2Sim / Any2Sim / Gym-Anything)
   if (
     id.includes("tp-0007") ||
     id.includes("tp-0008") ||
@@ -449,6 +537,7 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     low.includes("homeparty") ||
     low.includes("homeworld") ||
     low.includes("scene2sim") ||
+    low.includes("any2sim") ||
     low.includes("simbench") ||
     low.includes("gym-anything") ||
     title.includes("动作数据生成") ||
@@ -531,6 +620,7 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
     low.includes("handover") ||
     low.includes("shake_bottle") ||
     low.includes("4-task") ||
+    low.includes("5-task") ||
     low.includes("flow mp") ||
     low.includes("xcross") ||
     low.includes("xprobe") ||
@@ -553,30 +643,63 @@ export function classifyResearchLine(study, dynamicAnchors = []) {
 }
 
 /**
- * Match a live AI session, GPU job, or Paseo auto-research schedule to a top-level Research Direction ID.
+ * Match a live AI session, GPU job, or Paseo auto-research schedule to ALL matching top-level Research Direction IDs.
+ * Supports multi-track schedules/sessions (e.g. "四线自动科研与Any2Sim工程永动闭环巡检").
  * @param {any} session
  * @param {any[]} [lines]
  */
-export function matchSessionToLine(session, lines) {
-  const hay = `${session?.title || ""} ${session?.name || ""} ${session?.cwd || ""} ${
+export function matchSessionToLines(session, lines) {
+  const hay = `${session?.title || ""} ${session?.name || ""} ${session?.prompt_hint || ""} ${session?.cwd || ""} ${
     Array.isArray(session?.gpu_jobs)
       ? session.gpu_jobs.map((j) => j.job).join(" ")
       : ""
   }`.toLowerCase();
 
-  if (!hay.trim()) return null;
+  if (!hay.trim()) return [];
+  const matched = new Set();
 
-  if (hay.includes("newton-solver") || hay.includes("newton_solver") || hay.includes("物理求解器")) {
-    return "newton-solver";
+  if (hay.includes("四线自动科研")) {
+    matched.add("r2s2r-bench");
+    matched.add("wm-jacobian");
+    matched.add("modality-shortcut");
+    matched.add("phys-graph-jepa");
   }
-  if (hay.includes("omniphys") || hay.includes("omnireset") || hay.includes("ga-pencap")) {
-    return "omniphys";
+
+  if (
+    hay.includes("newton-solver") ||
+    hay.includes("newton_solver") ||
+    hay.includes("newton-autonabla") ||
+    hay.includes("autonabla") ||
+    hay.includes("stage9_track") ||
+    hay.includes("物理求解器") ||
+    hay.includes("可微接触")
+  ) {
+    matched.add("newton-solver");
+  }
+  if (hay.includes("wm-jacobian") || hay.includes("雅可比对齐")) {
+    matched.add("wm-jacobian");
+  }
+  if (hay.includes("modality-shortcut") || hay.includes("多模态捷径") || hay.includes("反事实干预")) {
+    matched.add("modality-shortcut");
+  }
+  if (hay.includes("phys-graph-jepa") || hay.includes("物理因子图") || hay.includes("跨本体")) {
+    matched.add("phys-graph-jepa");
+  }
+  if (
+    hay.includes("omniphys") ||
+    hay.includes("omnireset") ||
+    hay.includes("ga-pencap") ||
+    hay.includes("train_r3b_") ||
+    hay.includes("r2_peg") ||
+    hay.includes("r2_drawer")
+  ) {
+    matched.add("omniphys");
   }
   if (hay.includes("t-0020") || hay.includes("dagger-rl") || hay.includes("intact-dagger")) {
-    return "intact-dagger-rl";
+    matched.add("intact-dagger-rl");
   }
   if (hay.includes("t-0009") || hay.includes("jepa-ttt") || hay.includes("jepa ttt")) {
-    return "jepa-ttt";
+    matched.add("jepa-ttt");
   }
   if (
     hay.includes("t-0010") ||
@@ -586,11 +709,13 @@ export function matchSessionToLine(session, lines) {
     hay.includes("superufo") ||
     hay.includes("dex-") ||
     hay.includes("dex_") ||
+    hay.includes("dexwbc") ||
     hay.includes("dexsolve") ||
+    hay.includes("wholebody_eval") ||
     hay.includes("灵巧手") ||
     hay.includes("转魔方")
   ) {
-    return "wholebody-agent";
+    matched.add("wholebody-agent");
   }
   if (
     hay.includes("t-0021") ||
@@ -602,13 +727,13 @@ export function matchSessionToLine(session, lines) {
     hay.includes("tactile") ||
     hay.includes("tacsl")
   ) {
-    return "tactile";
+    matched.add("tactile");
   }
   if (hay.includes("rgbd") || hay.includes("rgb-d") || hay.includes("深度图")) {
-    return "rgbd-intact";
+    matched.add("rgbd-intact");
   }
   if (hay.includes("vla-posttrain") || hay.includes("vla-flow") || hay.includes("flow-rl")) {
-    return "vla-posttrain";
+    matched.add("vla-posttrain");
   }
   if (
     hay.includes("roboras") ||
@@ -618,27 +743,37 @@ export function matchSessionToLine(session, lines) {
     hay.includes("t-0004") ||
     hay.includes("t-0019")
   ) {
-    return "humanoid-real";
+    matched.add("humanoid-real");
   }
   if (
     hay.includes("robohome") ||
     hay.includes("homeparty") ||
     hay.includes("homeworld") ||
     hay.includes("scene2sim") ||
+    hay.includes("any2sim") ||
     hay.includes("simbench") ||
     hay.includes("inspatio") ||
-    hay.includes("real2sim")
+    hay.includes("real2sim") ||
+    hay.includes("pengyun-robot-room")
   ) {
-    return "r2s2r-bench";
+    matched.add("r2s2r-bench");
   }
   if (hay.includes("goalfree") || hay.includes("five-lines") || hay.includes("nieworkcell")) {
-    return "intact-goalfree";
+    matched.add("intact-goalfree");
   }
   if (hay.includes("clickbell") || hay.includes("openwam") || hay.includes("mfmt")) {
-    return "intact-multitask";
+    matched.add("intact-multitask");
   }
-  if (hay.includes("intact") || hay.includes("sadl") || hay.includes("handover") || hay.includes("shake_bottle") || hay.includes("4-task")) {
-    return "intact-core";
+  if (
+    hay.includes("intact") ||
+    hay.includes("sadl") ||
+    hay.includes("handover") ||
+    hay.includes("shake_bottle") ||
+    hay.includes("4-task") ||
+    hay.includes("5-task") ||
+    hay.includes("xc5-eval")
+  ) {
+    matched.add("intact-core");
   }
   if (
     hay.includes("industrial-bench") ||
@@ -647,20 +782,23 @@ export function matchSessionToLine(session, lines) {
     hay.includes("ieb") ||
     hay.includes("industrial bench")
   ) {
-    return "industrial-bench";
+    matched.add("industrial-bench");
   }
 
-  // Dynamic future line match by UID or slug
   for (const l of lines || []) {
     if (l.id.startsWith("dyn-")) {
       const uid = l.id.slice(4);
-      if (hay.includes(uid)) return l.id;
+      if (hay.includes(uid)) matched.add(l.id);
     } else if (l.id.startsWith("auto-") || l.id.startsWith("track-")) {
       const key = l.id.replace(/^(?:auto|track)-/, "");
-      if (key.length >= 4 && hay.includes(key)) return l.id;
+      if (key.length >= 4 && hay.includes(key)) matched.add(l.id);
     }
   }
-  return null;
+  return [...matched];
+}
+
+export function matchSessionToLine(session, lines) {
+  return matchSessionToLines(session, lines)[0] || null;
 }
 
 export function studyRecencyKey(st) {
@@ -739,12 +877,17 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     ? liveData.running_jobs
     : [];
 
-  // Map active Paseo auto-research schedules to their big direction
+  // Map active Paseo auto-research schedules to ALL their matching big directions
   for (const sched of autoSchedules) {
     if (String(sched?.status || "").toLowerCase() !== "active") continue;
-    const lid = matchSessionToLine({ title: sched.name, name: sched.name }, allLines);
-    if (lid && defs.has(lid)) {
-      defs.get(lid).autoSchedules.push(sched);
+    const lids = matchSessionToLines(
+      { title: sched.name, name: sched.name, prompt_hint: sched.prompt_hint || "" },
+      allLines,
+    );
+    for (const lid of lids) {
+      if (defs.has(lid)) {
+        defs.get(lid).autoSchedules.push(sched);
+      }
     }
   }
 
@@ -764,14 +907,17 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   };
 
   for (const sess of sessions) {
-    const lid = matchSessionToLine(sess, allLines);
-    if (lid && defs.has(lid)) {
-      const target = defs.get(lid);
-      target.sessions.push(sess);
-      if (Array.isArray(sess.gpu_jobs)) {
-        for (const j of sess.gpu_jobs) {
-          if (j.status === "running" || j.status === "queued") {
-            addGpuToLine(lid, j);
+    const lids = matchSessionToLines(sess, allLines);
+    if (lids.length > 0) {
+      for (const lid of lids) {
+        if (!defs.has(lid)) continue;
+        const target = defs.get(lid);
+        target.sessions.push(sess);
+        if (Array.isArray(sess.gpu_jobs)) {
+          for (const j of sess.gpu_jobs) {
+            if (j.status === "running" || j.status === "queued") {
+              addGpuToLine(lid, j);
+            }
           }
         }
       }
@@ -780,15 +926,18 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     }
   }
 
-  // Route top-level live GPU jobs directly to their matching direction
+  // Route top-level live GPU jobs directly to their matching direction(s)
   for (const j of runningJobs) {
     if (j.status !== "running" && j.status !== "queued") continue;
     const text = `${j.session || ""} ${j.job || ""}`.trim();
     if (!text) continue;
-    const lid =
-      matchSessionToLine({ title: text, cwd: j.session || "" }, allLines) ||
-      classifyResearchLine({ id: j.session || "", dataset_task: text }, anchors);
-    addGpuToLine(lid, j);
+    const lids = matchSessionToLines({ title: text, cwd: j.session || "" }, allLines);
+    if (lids.length > 0) {
+      for (const lid of lids) addGpuToLine(lid, j);
+    } else {
+      const lid = classifyResearchLine({ id: j.session || "", dataset_task: text }, anchors);
+      addGpuToLine(lid, j);
+    }
   }
 
   // Filter out empty lines when studies exist, compute aggregate metrics, sort auto-researching first then newest-first

@@ -54,12 +54,13 @@ type dynamicAnchor struct {
 }
 
 type liveAutoSchedule struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	UpdatedAt string `json:"updated_at"`
-	NextRunAt string `json:"next_run_at,omitempty"`
-	LastRunAt string `json:"last_run_at,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	PromptHint string `json:"prompt_hint,omitempty"`
+	Status     string `json:"status"`
+	UpdatedAt  string `json:"updated_at"`
+	NextRunAt  string `json:"next_run_at,omitempty"`
+	LastRunAt  string `json:"last_run_at,omitempty"`
 }
 
 func (s *Server) researchLiveRoutes() {
@@ -75,6 +76,7 @@ func (s *Server) researchLiveRoutes() {
 
 		jobs := readRSIGPUJobs()
 		jobs = append(jobs, readLiveGPUJobsFile()...)
+		jobs = append(jobs, s.readColabGPUJobs()...)
 		jobsBySession := map[string][]liveGPUJob{}
 		runningJobs := []liveGPUJob{}
 		seenJobs := map[string]bool{}
@@ -175,6 +177,49 @@ func readRSIGPUJobs() []liveGPUJob {
 		if rows.Scan(&j.ID, &j.Status, &j.Server, &j.GPUIndices, &j.Job, &j.Session, &j.StartedAt, &j.UpdatedAt) == nil {
 			j.Status = "running"
 			out = append(out, j)
+		}
+	}
+	return out
+}
+
+func (s *Server) readColabGPUJobs() []liveGPUJob {
+	if s == nil || s.S == nil || s.S.DB == nil {
+		return nil
+	}
+	rows, err := s.S.DB.Query(`SELECT id, name, gpus_json, last_seen_at FROM hosts WHERE gpu_tier='Colab' AND status='online'`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := []liveGPUJob{}
+	for rows.Next() {
+		var hid, name, raw, seen string
+		if rows.Scan(&hid, &name, &raw, &seen) != nil {
+			continue
+		}
+		var gpus []struct {
+			Index int      `json:"index"`
+			Name  string   `json:"name"`
+			Jobs  []string `json:"jobs"`
+		}
+		if json.Unmarshal([]byte(raw), &gpus) != nil {
+			continue
+		}
+		for _, g := range gpus {
+			jobLabel := g.Name
+			if len(g.Jobs) > 0 && g.Jobs[0] != "" {
+				jobLabel = g.Jobs[0] + " (" + g.Name + ")"
+			}
+			out = append(out, liveGPUJob{
+				ID:         "colab-" + hid + "-" + strings.TrimSpace(jobLabel),
+				Status:     "running",
+				Server:     name,
+				GPUIndices: strings.TrimSpace(g.Name),
+				Job:        jobLabel,
+				Session:    "四线自动科研 colab",
+				StartedAt:  seen,
+				UpdatedAt:  seen,
+			})
 		}
 	}
 	return out
@@ -545,6 +590,7 @@ func readPaseoAutoResearchSchedules() []liveAutoSchedule {
 		var item struct {
 			ID        string `json:"id"`
 			Name      string `json:"name"`
+			Prompt    string `json:"prompt"`
 			Status    string `json:"status"`
 			UpdatedAt string `json:"updatedAt"`
 			NextRunAt string `json:"nextRunAt"`
@@ -565,12 +611,13 @@ func readPaseoAutoResearchSchedules() []liveAutoSchedule {
 			continue
 		}
 		out = append(out, liveAutoSchedule{
-			ID:        item.ID,
-			Name:      strings.TrimSpace(item.Name),
-			Status:    "active",
-			UpdatedAt: item.UpdatedAt,
-			NextRunAt: item.NextRunAt,
-			LastRunAt: item.LastRunAt,
+			ID:         item.ID,
+			Name:       strings.TrimSpace(item.Name),
+			PromptHint: compactRunes(item.Prompt, 600),
+			Status:     "active",
+			UpdatedAt:  item.UpdatedAt,
+			NextRunAt:  item.NextRunAt,
+			LastRunAt:  item.LastRunAt,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

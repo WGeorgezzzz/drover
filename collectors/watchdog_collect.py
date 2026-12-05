@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Deterministic Drover health watchdog + event-triggered Paseo Auto-Repair dispatcher.
+
+Zero LLM tokens when healthy. Runs periodically under droverd's collector scheduler:
+1. Inspects /api/v1/health/collectors, /api/v1/quota, /api/v1/hosts, drover.db freshness,
+   systemd unit health, disk space, and repo-vs-/opt collector drift.
+2. For persistent auto-fixable collector/sync bugs (with 2h per-signature cooldown &
+   single-flight check), launches a bounded Paseo Auto-Repair agent that may fix
+   collector bugs ONLY after unit/Go tests pass and backups are taken, then reports
+   via Feishu.
+3. For external/infra-only warnings (disk, Windows asleep, remote SSH), sends a
+   deduped Feishu alert without burning LLM tokens.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+
+from common import parser, request
+
+OWNER_OPEN_ID = os.getenv("DROVER_OWNER_OPEN_ID", "ou_6d5c3f4bef3510b36049813bf38848d1")
+REPO_DIR = Path(os.getenv("DROVER_REPO_DIR", "/srv/drover/workspace/projects/drover"))
+OPT_COLLECTORS_DIR = Path(os.getenv("DROVER_COLLECTORS_DIR", "/opt/drover/collectors"))
+DROVER_DB = Path(os.getenv("DROVER_DB", "/opt/drover/drover.db"))
+ABLATION_DOCS_DIR = Path("/home/drover/embodied/docs/automations/ablation")
+STATE_FILE = Path(os.getenv("DROVER_WATCHDOG_STATE", "/opt/drover/automations/state/watchdog_state.json"))
+
+REPAIR_COOLDOWN_S = 2 * 3600
+ALERT_COOLDOWN_S = 12 * 3600
+BOOT_GRACE_S = 5 * 60
+
+SYNCED_COLLECTORS = (
+    "cockpit_sync.py",
+    "gpu_collect.py",
+    "infohub_refresh.py",
+    "infohub_sync.py",
+    "intact_sheet_sync.py",
+    "learn_classifier.py",
+    "learn_sync.py",
+    "quota_collect.py",
+    "research_sync.py",
+)
+
+REQUIRED_UNITS = (
+    "droverd.service",
+    "infohub.service",
+    "paseo-daemon.service",
+    "drover-infohub-sync.timer",
+    "drover-cockpit-cards.timer",
+)
+
+
+def _parse_iso(ts: str | None) -> dt.datetime | None:
+    if not ts:
+        return None
+    try:
+        s = ts.strip().replace("Z", "+00:00")
+        d = dt.datetime.fromisoformat(s)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=dt.timezone.utc)
+        return d.astimezone(dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def _age_minutes(ts: str | None, now: dt.datetime) -> float | None:
+    d = _parse_iso(ts)
+    if not d:
+        return None
+    return (now - d).total_seconds() / 60.0
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_state() -> dict:
+    if STATE_FILE.is_file():
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def _save_state(state: dict) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _send_feishu(text: str) -> bool:
+    lark = shutil.which("lark-cli")
+    if not lark:
+        return False
+    env = os.environ.copy()
+    env["LARKSUITE_CLI_NO_UPDATE_NOTIFIER"] = "1"
+    env["LARKSUITE_CLI_NO_SKILLS_NOTIFIER"] = "1"
+    try:
+        proc = subprocess.run(
+            [lark, "--as", "bot", "im", "+messages-send", "--open-id", OWNER_OPEN_ID, "--text", text],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=env,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def _has_running_repair_agent() -> bool:
+    paseo = shutil.which("paseo")
+    if not paseo:
+        return False
+    try:
+        proc = subprocess.run([paseo, "ls", "--json"], capture_output=True, text=True, timeout=15)
+        raw = (proc.stdout or "").strip()
+        if "[" not in raw:
+            return False
+        agents = json.loads(raw[raw.index("[") :])
+        for a in agents:
+            if not isinstance(a, dict):
+                continue
+            st = str(a.get("status") or "").lower()
+            title = str(a.get("title") or "")
+            if st in ("running", "initializing") and "Drover 自动巡检修复" in title:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict]) -> tuple[bool, str]:
+    paseo = shutil.which("paseo")
+    if not paseo:
+        return False, "paseo CLI not found"
+    if _has_running_repair_agent():
+        return False, "repair agent already running"
+    summary_keys = ", ".join(x["key"] for x in auto_issues[:3])
+    title = f"Drover 自动巡检修复｜{summary_keys}"[:58]
+    lines = ["Drover 确定性看门狗检测到以下持续异常，请按规范定因并修复：", ""]
+    lines.append("### 可自动修复异常")
+    for it in auto_issues:
+        lines.append(f"- [{it['key']}] {it['detail']}")
+    if ext_issues:
+        lines.append("")
+        lines.append("### 伴随外部提醒（仅核实汇报，勿强行修改外部权限）")
+        for it in ext_issues:
+            lines.append(f"- [{it['key']}] {it['detail']}")
+    lines.extend([
+        "",
+        "### 严格操作护栏（必须遵守）",
+        "1. 仅限修复 Drover 采集器/解析/分页/外键/定时刷新类小 bug（源码仓 `/srv/drover/workspace/projects/drover`，生产目录 `/opt/drover/`）。",
+        "2. 严禁触碰任何在跑科研 Agent、GPU 训练任务、鉴权/安全策略、外部服务器 SSH 密钥；禁止 `git push --force`。",
+        "3. 修改代码后必须全部通过 `python3 -m unittest discover -s /srv/drover/workspace/projects/drover/collectors -p 'test_*.py'`（若改动 Go 代码还须通过 `go test ./internal/api ./internal/runner`），再通过 `/srv/drover/workspace/projects/drover/scripts/deploy_contabo.sh`（自动备份二进制与 SQLite DB）安全发布。",
+        "4. 验证 `/api/v1/health/collectors`、`/api/v1/hosts`、`/api/v1/quota` 与 `drover.db` 恢复正常后，commit 并 push 到 `origin/main`。",
+        "5. 若排查发现根因在外部环境（远端网络/SSH/上游接口宕机/本机关机）而非采集 bug，不要强改代码，直接输出清晰诊断即可。",
+        f"6. 完成后务必用中文简报通过 `lark-cli --as bot im +messages-send --open-id {OWNER_OPEN_ID} --text ...` 汇报根因、修改、测试与验收结果（时间统一用北京时间 UTC+8）。",
+    ])
+    prompt = "\n".join(lines)
+    try:
+        proc = subprocess.run(
+            [
+                paseo,
+                "run",
+                "--no-wait",
+                "--title",
+                title,
+                "--provider",
+                "antigravity/gemini-4-neon",
+                "--thinking",
+                "high",
+                "--mode",
+                "full-access",
+                "--cwd",
+                "/home/drover/embodied",
+                prompt,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if proc.returncode == 0:
+            return True, (proc.stdout or "spawned").strip()[:200]
+        return False, ((proc.stderr or proc.stdout or "").strip()[:200])
+    except Exception as exc:
+        return False, str(exc)
+
+
+def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
+    now = dt.datetime.now(dt.timezone.utc)
+    auto_issues: list[dict] = []
+    ext_issues: list[dict] = []
+
+    # 1. Collector health from droverd
+    try:
+        health = request(addr, "health/collectors")
+        boot_dt = _parse_iso(health.get("boot_at"))
+        uptime_s = (now - boot_dt).total_seconds() if boot_dt else 99999.0
+        for c in health.get("collectors") or []:
+            name = c.get("name", "")
+            if not name or name == "watchdog":
+                continue
+            interval = int(c.get("interval_minutes") or 0)
+            if interval <= 0:
+                continue
+            fails = int(c.get("consecutive_fails") or 0)
+            if fails >= 2:
+                auto_issues.append({
+                    "key": f"collector_fail:{name}",
+                    "detail": f"采集器 {name} 连续失败 {fails} 次：{c.get('last_error', '')[:220]}",
+                })
+                continue
+            age = _age_minutes(c.get("last_ok_at"), now)
+            limit = max(interval * 2.5, 45.0)
+            if uptime_s > BOOT_GRACE_S and not c.get("running"):
+                if age is None or age > limit:
+                    auto_issues.append({
+                        "key": f"collector_overdue:{name}",
+                        "detail": f"采集器 {name}（周期 {interval}m）已超时未成功刷新（last_ok_at={c.get('last_ok_at') or 'never'}）",
+                    })
+    except Exception as exc:
+        auto_issues.append({
+            "key": "health_api_err",
+            "detail": f"读取 /api/v1/health/collectors 失败：{exc}",
+        })
+
+    # 2. Quota freshness
+    try:
+        quotas = request(addr, "quota")
+        for q in quotas or []:
+            if int(q.get("stale") or 0) != 1:
+                continue
+            label = str(q.get("account_label") or q.get("provider") or "unknown")
+            is_win_edge = ("本机" in label) or ("Windows" in label)
+            target = ext_issues if is_win_edge else auto_issues
+            target.append({
+                "key": f"quota_stale:{q.get('provider')}:{label}",
+                "detail": f"额度卡片「{label}」已过期（captured_at={q.get('captured_at')}，{q.get('remaining_text')}）",
+            })
+    except Exception as exc:
+        auto_issues.append({"key": "quota_api_err", "detail": f"读取 /api/v1/quota 失败：{exc}"})
+
+    # 3. Hosts freshness (Contabo-managed allowed hosts)
+    try:
+        hosts = request(addr, "hosts")
+        stale_hosts = []
+        for h in hosts or []:
+            if h.get("policy") == "restricted":
+                continue
+            hid = str(h.get("id") or "")
+            if hid == "host-colab-win":
+                age = _age_minutes(h.get("last_seen_at"), now)
+                if age is not None and age > 90:
+                    ext_issues.append({
+                        "key": "host_stale:host-colab-win",
+                        "detail": f"Windows 本机 Colab 心跳已 {age:.0f} 分钟未更新（可能本机休眠或 Edge-Push 未运行）",
+                    })
+                continue
+            age = _age_minutes(h.get("last_seen_at"), now)
+            if age is None or age > 45:
+                stale_hosts.append(f"{h.get('name')}({int(age) if age is not None else 'never'}m)")
+        if stale_hosts:
+            auto_issues.append({
+                "key": "hosts_stale",
+                "detail": f"{len(stale_hosts)} 台允许主机心跳超 45 分钟未更新：{', '.join(stale_hosts[:6])}",
+            })
+    except Exception as exc:
+        auto_issues.append({"key": "hosts_api_err", "detail": f"读取 /api/v1/hosts 失败：{exc}"})
+
+    # 4. DB freshness & silent truncation check (INTACT sheet vs daily ablation report date)
+    if DROVER_DB.is_file():
+        try:
+            con = sqlite3.connect(f"file:{DROVER_DB}?mode=ro", uri=True, timeout=5)
+            max_intact_date = con.execute(
+                "SELECT MAX(run_date) FROM ablation_arms WHERE id LIKE 'intact-%'"
+            ).fetchone()[0] or ""
+            max_inbox_ing = con.execute(
+                "SELECT MAX(ingested_at) FROM inbox_items WHERE source IN ('feishu','local_ai','wechat')"
+            ).fetchone()[0] or ""
+            con.close()
+
+            if ABLATION_DOCS_DIR.is_dir():
+                md_dates = sorted(p.stem for p in ABLATION_DOCS_DIR.glob("202?-??-??.md"))
+                if md_dates and max_intact_date:
+                    latest_doc = dt.date.fromisoformat(md_dates[-1])
+                    latest_arm_str = max_intact_date[:10]
+                    try:
+                        latest_arm = dt.date.fromisoformat(latest_arm_str)
+                        if (latest_doc - latest_arm).days >= 3:
+                            auto_issues.append({
+                                "key": "intact_truncated",
+                                "detail": f"INTACT 消融明细最新日期 {latest_arm_str} 落后于最新汇总文档 {md_dates[-1]}（疑似飞书表格截断或解析异常）",
+                            })
+                    except ValueError:
+                        pass
+
+            inbox_age = _age_minutes(max_inbox_ing, now)
+            if inbox_age is not None and inbox_age > 120:
+                auto_issues.append({
+                    "key": "inbox_stale",
+                    "detail": f"收件箱已 {inbox_age:.0f} 分钟无任何入库（infohub.service 或 drover-infohub-sync.timer 可能异常）",
+                })
+        except Exception as exc:
+            auto_issues.append({"key": "db_check_err", "detail": f"检查 drover.db 失败：{exc}"})
+
+    # 5. Required systemd services & timers
+    for unit in REQUIRED_UNITS:
+        try:
+            proc = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=5)
+            st = (proc.stdout or "").strip()
+            if st != "active":
+                ext_issues.append({
+                    "key": f"systemd:{unit}",
+                    "detail": f"systemd 单元 {unit} 状态异常：{st or proc.returncode}",
+                })
+        except Exception:
+            pass
+
+    # 6. Collector drift between repo and /opt/drover/collectors
+    repo_col = REPO_DIR / "collectors"
+    if repo_col.is_dir() and OPT_COLLECTORS_DIR.is_dir():
+        drifted = []
+        for fn in SYNCED_COLLECTORS:
+            a, b = repo_col / fn, OPT_COLLECTORS_DIR / fn
+            if a.is_file() and b.is_file() and _sha256(a) != _sha256(b):
+                drifted.append(fn)
+        if drifted:
+            auto_issues.append({
+                "key": "collector_drift",
+                "detail": f"源码仓与运行目录采集脚本不一致：{', '.join(drifted)}",
+            })
+
+    # 7. Disk space guard
+    for mount in ("/", "/home"):
+        try:
+            usage = shutil.disk_usage(mount)
+            free_gb = usage.free / (1024**3)
+            if free_gb < 5.0:
+                ext_issues.append({
+                    "key": f"disk_low:{mount}",
+                    "detail": f"Contabo 磁盘 {mount} 剩余仅 {free_gb:.1f} GB",
+                })
+        except OSError:
+            pass
+
+    return auto_issues, ext_issues
+
+
+def main() -> None:
+    p = parser(__doc__)
+    p.add_argument("--no-spawn", action="store_true", help="Do not trigger auto-repair agent or Feishu alerts")
+    args = p.parse_args()
+
+    auto_issues, ext_issues = collect_checks(args.addr)
+    if not auto_issues and not ext_issues:
+        print("watchdog: OK (0 issues)")
+        return
+
+    now_ts = time.time()
+    state = _load_state()
+
+    if args.dry_run or args.no_spawn:
+        print(f"watchdog dry-run: auto_issues={len(auto_issues)}, ext_issues={len(ext_issues)}")
+        for x in auto_issues:
+            print("  [AUTO]", x["key"], x["detail"])
+        for x in ext_issues:
+            print("  [EXT ]", x["key"], x["detail"])
+        return
+
+    # Dispatch bounded Auto-Repair agent for persistent auto-fixable issues (2h cooldown per signature)
+    if auto_issues:
+        sig = hashlib.sha256("\n".join(sorted(x["key"] for x in auto_issues)).encode()).hexdigest()[:12]
+        last_rep = state.get("last_repair") or {}
+        if last_rep.get("sig") == sig and (now_ts - float(last_rep.get("ts", 0))) < REPAIR_COOLDOWN_S:
+            print(f"watchdog: auto_issues={len(auto_issues)} suppressed by 2h repair cooldown (sig={sig})")
+        else:
+            ok, msg = _spawn_repair_agent(auto_issues, ext_issues)
+            print(f"watchdog: spawn_repair ok={ok} sig={sig} msg={msg}")
+            if ok:
+                state["last_repair"] = {"sig": sig, "ts": now_ts, "keys": [x["key"] for x in auto_issues]}
+                _save_state(state)
+            else:
+                # Fallback: notify Feishu directly if agent spawn failed
+                alert = "【Drover 看门狗告警｜自动修复触发失败】\n" + "\n".join(
+                    f"- {x['detail']}" for x in auto_issues + ext_issues
+                ) + f"\n(spawn err: {msg})"
+                _send_feishu(alert)
+        return
+
+    # External-only warnings: deduped 12h Feishu alert, zero LLM tokens
+    if ext_issues:
+        sig = hashlib.sha256("\n".join(sorted(x["key"] for x in ext_issues)).encode()).hexdigest()[:12]
+        last_ext = state.get("last_ext_alert") or {}
+        if last_ext.get("sig") == sig and (now_ts - float(last_ext.get("ts", 0))) < ALERT_COOLDOWN_S:
+            print(f"watchdog: ext_issues={len(ext_issues)} suppressed by 12h alert cooldown (sig={sig})")
+        else:
+            alert = "【Drover 看门狗提醒（外部环境项）】\n" + "\n".join(f"- {x['detail']}" for x in ext_issues)
+            sent = _send_feishu(alert)
+            print(f"watchdog: ext_alert sent={sent} sig={sig} count={len(ext_issues)}")
+            if sent:
+                state["last_ext_alert"] = {"sig": sig, "ts": now_ts, "keys": [x["key"] for x in ext_issues]}
+                _save_state(state)
+
+
+if __name__ == "__main__":
+    main()

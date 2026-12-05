@@ -24,14 +24,64 @@ type collectorConfig struct {
 	IntervalMinutes int `json:"interval_minutes,omitempty"`
 }
 
-// collectorLocks serialises runs per collector name so a periodic run and a
-// manual "刷新采集" click never execute the same script concurrently, while
-// different collectors stay independent.
-var collectorLocks sync.Map // name -> *sync.Mutex
+type collectorHealth struct {
+	Name             string `json:"name"`
+	IntervalMinutes  int    `json:"interval_minutes"`
+	Running          bool   `json:"running"`
+	LastStartedAt    string `json:"last_started_at,omitempty"`
+	LastOKAt         string `json:"last_ok_at,omitempty"`
+	LastErrAt        string `json:"last_err_at,omitempty"`
+	LastError        string `json:"last_error,omitempty"`
+	ConsecutiveFails int    `json:"consecutive_fails"`
+	LastDurationMs   int64  `json:"last_duration_ms"`
+}
+
+var (
+	collectorLocks    sync.Map // name -> *sync.Mutex
+	collectorHealthMu sync.RWMutex
+	collectorStates   = map[string]*collectorHealth{}
+	collectorBootAt   = time.Now().UTC().Format(time.RFC3339)
+)
 
 func collectorLock(name string) *sync.Mutex {
 	m, _ := collectorLocks.LoadOrStore(name, &sync.Mutex{})
 	return m.(*sync.Mutex)
+}
+
+func recordCollectorStart(job collectorConfig) {
+	collectorHealthMu.Lock()
+	defer collectorHealthMu.Unlock()
+	st := collectorStates[job.Name]
+	if st == nil {
+		st = &collectorHealth{Name: job.Name}
+		collectorStates[job.Name] = st
+	}
+	st.IntervalMinutes = job.IntervalMinutes
+	st.Running = true
+	st.LastStartedAt = time.Now().UTC().Format(time.RFC3339)
+}
+
+func recordCollectorFinish(job collectorConfig, dur time.Duration, err error) {
+	collectorHealthMu.Lock()
+	defer collectorHealthMu.Unlock()
+	st := collectorStates[job.Name]
+	if st == nil {
+		st = &collectorHealth{Name: job.Name}
+		collectorStates[job.Name] = st
+	}
+	st.IntervalMinutes = job.IntervalMinutes
+	st.Running = false
+	st.LastDurationMs = dur.Milliseconds()
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err != nil {
+		st.LastErrAt = now
+		st.LastError = err.Error()
+		st.ConsecutiveFails++
+	} else {
+		st.LastOKAt = now
+		st.LastError = ""
+		st.ConsecutiveFails = 0
+	}
 }
 
 func runCollector(ctx context.Context, job collectorConfig, addr string) error {
@@ -46,7 +96,20 @@ func runCollector(ctx context.Context, job collectorConfig, addr string) error {
 	if addr != "" {
 		args = append(args, "--addr", addr)
 	}
-	return process.Command(ctx, python, args...).Run()
+	recordCollectorStart(job)
+	start := time.Now()
+	out, err := process.Command(ctx, python, args...).CombinedOutput()
+	if err != nil {
+		tail := strings.TrimSpace(string(out))
+		if len(tail) > 400 {
+			tail = tail[len(tail)-400:]
+		}
+		if tail != "" {
+			err = fmt.Errorf("%v | %s", err, strings.ReplaceAll(tail, "\n", " "))
+		}
+	}
+	recordCollectorFinish(job, time.Since(start), err)
+	return err
 }
 
 // startCollectorSchedules launches one ticker per collector that declares
@@ -94,6 +157,7 @@ var collectorFiles = map[string]string{
 	"intact":   "intact_sheet_sync.py",
 	"research": "research_sync.py",
 	"learn":    "learn_sync.py",
+	"watchdog": "watchdog_collect.py",
 }
 
 func collectorPlan() ([]collectorConfig, error) {
@@ -130,6 +194,32 @@ func (s *Server) collectorRoutes() {
 			names = append(names, job.Name)
 		}
 		return names, nil
+	})
+	s.route("GET "+prefix+"/health/collectors", func(r *http.Request, b Row) (any, error) {
+		p, err := collectorPlan()
+		if err != nil {
+			return nil, err
+		}
+		collectorHealthMu.RLock()
+		defer collectorHealthMu.RUnlock()
+		items := make([]collectorHealth, 0, len(p))
+		for _, job := range p {
+			if st := collectorStates[job.Name]; st != nil {
+				cp := *st
+				cp.IntervalMinutes = job.IntervalMinutes
+				items = append(items, cp)
+			} else {
+				items = append(items, collectorHealth{
+					Name:            job.Name,
+					IntervalMinutes: job.IntervalMinutes,
+				})
+			}
+		}
+		return Row{
+			"boot_at":    collectorBootAt,
+			"now":        time.Now().UTC().Format(time.RFC3339),
+			"collectors": items,
+		}, nil
 	})
 	s.route("POST "+prefix+"/collectors/refresh", func(r *http.Request, b Row) (any, error) {
 		jobs, e := collectorPlan()

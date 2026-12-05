@@ -534,8 +534,58 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
     return studies
 
 
+def _extract_markdown_table_arms(slug: str, txt: str, report_name: str, run_dt: str, max_arms: int = 16) -> list[dict]:
+    """Extract real comparison/ablation rows from markdown tables in campaign/infra/kickoff reports."""
+    arms: list[dict] = []
+    lines = txt.splitlines()
+    i = 0
+    seen_names: set[str] = set()
+    while i + 2 < len(lines) and len(arms) < max_arms:
+        ln = lines[i].strip()
+        sep = lines[i + 1].strip()
+        if ln.startswith("|") and sep.startswith("|") and re.match(r"^\|[\s:\-|]+\|$", sep):
+            headers = [re.sub(r"[*`]+", "", c).strip() for c in ln.strip("|").split("|")]
+            h_low = " ".join(headers).lower()
+            if len(headers) >= 3 and any(k in h_low for k in ("方法", "方案", "实验", "对照", "基线", "arm", "method", "model", "metric", "成功率", "cmas", "r²", "r^2", "得分", "精度", "耗时", "指标", "赛道", "版本", "场景", "层")):
+                j = i + 2
+                while j < len(lines) and lines[j].strip().startswith("|") and len(arms) < max_arms:
+                    raw_cols = [re.sub(r"\*\*|`", "", c).strip() for c in lines[j].strip().strip("|").split("|")]
+                    j += 1
+                    if len(raw_cols) < 2 or not raw_cols[0] or raw_cols[0].startswith("---"):
+                        continue
+                    aname = raw_cols[0][:80]
+                    key = aname.lower()
+                    if key in seen_names:
+                        continue
+                    seen_names.add(key)
+                    primary = raw_cols[1][:100] if len(raw_cols) > 1 else ""
+                    aux_parts = [f"{headers[k]}: {raw_cols[k]}" for k in range(2, min(len(headers), len(raw_cols), 5)) if raw_cols[k] and raw_cols[k] != "-"]
+                    aux = " · ".join(aux_parts)[:200]
+                    dlt = raw_cols[-1][:90] if len(raw_cols) >= 4 else ""
+                    is_running = any(w in (primary + " " + aux + " " + dlt) for w in ("进行中", "运行中", "待跑", "待补", "running"))
+                    arms.append({
+                        "id": f"rsi-{slug}-t-{_slugify(aname)[:28]}-{len(arms)+1}",
+                        "study_id": f"rsi-{slug}",
+                        "arm_name": aname,
+                        "single_change": f"{headers[0]} · {aux}"[:240] if aux else f"来源 {report_name}",
+                        "primary_metric": primary,
+                        "aux_metric": aux,
+                        "delta_vs_baseline": dlt,
+                        "seeds_done": 0 if is_running else 1,
+                        "seeds_total": 1,
+                        "status": "running" if is_running else "done",
+                        "data_source": f"campaign:{slug}/{report_name}",
+                        "owner": "自动科研",
+                        "run_date": run_dt,
+                    })
+                i = j
+                continue
+        i += 1
+    return arms
+
+
 def _collect_report_campaign_study(cdir: Path) -> dict | None:
-    """Synthesize a lightweight study for active campaigns that have campaign/infra/kickoff reports before status_map.md."""
+    """Synthesize a study with real markdown experiment rows for active campaigns before status_map.md."""
     candidates = [
         cdir / "campaign_report.md",
         cdir / "infra_report.md",
@@ -562,19 +612,9 @@ def _collect_report_campaign_study(cdir: Path) -> dict | None:
         default=cdir.stat().st_mtime,
     )
     run_dt = datetime.fromtimestamp(mtime_ts, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
-    return {
-        "id": f"rsi-{slug}",
-        "dataset_task": slug,
-        "eval_protocol": title[:140],
-        "sota_arm": f"{slug}_active",
-        "sota_score": "推进中",
-        "baseline_arm": "",
-        "baseline_score": "",
-        "delta_text": report.name,
-        "owner": "自动科研",
-        "takeaways": (summary_line or title)[:240],
-        "status": "active",
-        "arms": [
+    arms = _extract_markdown_table_arms(slug, txt, report.name, run_dt)
+    if not arms:
+        arms = [
             {
                 "id": f"rsi-{slug}-active",
                 "study_id": f"rsi-{slug}",
@@ -590,7 +630,21 @@ def _collect_report_campaign_study(cdir: Path) -> dict | None:
                 "owner": "自动科研",
                 "run_date": run_dt,
             }
-        ],
+        ]
+    best = next((a for a in arms if any(k in a["arm_name"] for k in ("Ours", "本文", "最优", "冠军"))), arms[-1])
+    return {
+        "id": f"rsi-{slug}",
+        "dataset_task": slug,
+        "eval_protocol": title[:140],
+        "sota_arm": best["arm_name"][:140],
+        "sota_score": (best["primary_metric"] or "推进中")[:120],
+        "baseline_arm": arms[0]["arm_name"][:120],
+        "baseline_score": arms[0]["primary_metric"][:80],
+        "delta_text": (best["delta_vs_baseline"] or report.name)[:100],
+        "owner": "自动科研",
+        "takeaways": (summary_line or title)[:240],
+        "status": "active",
+        "arms": arms,
     }
 
 

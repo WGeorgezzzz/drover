@@ -128,11 +128,10 @@ try {
     $outAI = & $py (Join-Path $root 'collectors\local_ai_edge_push.py') --remote $remote 2>&1 | Out-String
     $outRes = & $py (Join-Path $root 'collectors\research_sync.py') --addr $addr --scan-root $wsRoot --campaigns-dir $campDir 2>&1 | Out-String
     $out1 = & $py (Join-Path $root 'collectors\infohub_sync.py') --addr $addr --hub-db (Join-Path $root 'logs\_skip_local_hub.db') 2>&1 | Out-String
-    $out2 = & $py (Join-Path $root 'collectors\cockpit_sync.py') --addr $addr 2>&1 | Out-String
     $outColab = & $py (Join-Path $root 'collectors\gpu_collect.py') --addr $addr --colab-only 2>&1 | Out-String
     $out3 = & $py (Join-Path $root 'collectors\quota_collect.py') --addr $addr 2>&1 | Out-String
     $outHealth = & $py (Join-Path $root 'collectors\sync_health_check.py') --remote $remote --notify 2>&1 | Out-String
-    Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | learn=" + ($outLearn.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | research=" + ($outRes.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | cockpit=" + ($out2.Trim() -replace "`r?`n", ' ') + " | colab=" + ($outColab.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' ') + " | health=" + ($outHealth.Trim() -replace "`r?`n", ' '))
+    Add-Content -Path $logFile -Value ("[$stamp] OK wechat=" + ($outW.Trim() -replace "`r?`n", ' ') + " | learn=" + ($outLearn.Trim() -replace "`r?`n", ' ') + " | local_ai=" + ($outAI.Trim() -replace "`r?`n", ' ') + " | research=" + ($outRes.Trim() -replace "`r?`n", ' ') + " | minutes=" + ($out1.Trim() -replace "`r?`n", ' ') + " | colab=" + ($outColab.Trim() -replace "`r?`n", ' ') + " | quota=" + ($out3.Trim() -replace "`r?`n", ' ') + " | health=" + ($outHealth.Trim() -replace "`r?`n", ' '))
 } finally {
     Stop-DroverTunnel $sshProc $tunnelSpec
     $mutex.ReleaseMutex()
