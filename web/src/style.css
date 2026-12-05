@@ -4254,13 +4254,412 @@ dialog header {
   font-size: 12.5px;
   line-height: 1.55;
 }
+.learnViewSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  max-width: 100%;
+  overflow-x: auto;
+}
+.learnViewTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.14s, color 0.14s;
+}
+.learnViewTab:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.learnViewTab.active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--line);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.learnWarnBadge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(217, 119, 6, 0.18);
+  color: #b45309;
+}
+:root[data-theme="dark"] .learnWarnBadge {
+  color: #fbbf24;
+}
+.learnPeopleBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.learnPeopleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.learnPersonChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--secondary);
+  cursor: pointer;
+  transition: border-color 0.14s, background-color 0.14s, color 0.14s;
+}
+.learnPersonChip:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.learnPersonChip.active {
+  border-color: var(--accent);
+  background: var(--wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+.learnAiIcon {
+  color: #d97706;
+}
+.learnPersonManageBtn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.learnPersonManageBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.learnRecDot {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.15);
+  color: #047857;
+}
+:root[data-theme="dark"] .learnRecDot {
+  color: #34d399;
+}
+.learnNewPill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+:root[data-theme="dark"] .learnNewPill {
+  color: #34d399;
+}
+.tagChip.clickable {
+  cursor: pointer;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  font-family: inherit;
+}
+.tagChip.clickable:hover,
+.tagChip.clickable.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--wash);
+}
+.learnEntriesSection {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+.learnEntryList {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.learnEntryRow {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  display: grid;
+  gap: 5px;
+}
+.learnEntryHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.learnKindTag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.kind-paper { background: rgba(37, 99, 235, 0.13); color: #1d4ed8; }
+.kind-repo { background: rgba(16, 185, 129, 0.14); color: #047857; }
+.kind-blog { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+.kind-post { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+.kind-video { background: rgba(225, 29, 72, 0.13); color: #be123c; }
+.kind-doc { background: rgba(14, 116, 144, 0.14); color: #0e7490; }
+.kind-article { background: rgba(71, 85, 105, 0.14); color: #475569; }
+:root[data-theme="dark"] .kind-paper { color: #93c5fd; }
+:root[data-theme="dark"] .kind-repo { color: #34d399; }
+:root[data-theme="dark"] .kind-blog { color: #fbbf24; }
+:root[data-theme="dark"] .kind-post { color: #c4b5fd; }
+:root[data-theme="dark"] .kind-video { color: #fda4af; }
+:root[data-theme="dark"] .kind-doc { color: #67e8f9; }
+:root[data-theme="dark"] .kind-article { color: #cbd5e1; }
+.learnScoreTag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--secondary);
+  font-family: "JetBrains Mono", Consolas, monospace;
+}
+.learnEntryTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.learnEntryTitle:hover {
+  color: var(--accent);
+}
+.learnEntrySummary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--secondary);
+  line-height: 1.45;
+}
+.learnEntryFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.learnMentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.learnMentionChip {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.learnMentionChip.clickable {
+  cursor: pointer;
+  color: var(--accent);
+  font-family: inherit;
+}
+.learnMentionChip.clickable:hover {
+  border-color: var(--accent);
+  background: var(--wash);
+}
+.learnEntryActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.learnFeedGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+}
+.learnFeedCard {
+  cursor: default;
+}
+.learnFeedLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: inherit;
+  text-decoration: none;
+}
+.learnFeedLink:hover {
+  color: var(--accent);
+}
+.learnReviewReason {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.learnBlockRefRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.learnBlockRefBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--accent);
+  cursor: pointer;
+}
+.learnBlockRefBtn:hover {
+  background: var(--wash);
+  border-color: var(--accent);
+}
+.learnModalBody {
+  display: grid;
+  gap: 12px;
+  max-height: 72vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.learnModalDesc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--secondary);
+  line-height: 1.5;
+}
+.learnModalField {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.learnModalField select {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--text);
+}
+.learnPeopleGroup {
+  display: grid;
+  gap: 6px;
+}
+.learnPeopleGroup h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+}
+.learnPeopleList {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.learnPeopleItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.learnPeopleItem small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.learnAddPersonForm {
+  display: grid;
+  gap: 7px;
+}
+.learnAddPersonForm input {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 12.5px;
+}
 @media (max-width: 640px) {
   .learnStatsBar {
     padding: 8px 10px;
   }
+  .learnViewSwitch {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .learnViewTab {
+    padding: 4px 7px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
   .learnStatHint {
     margin-left: 0;
     width: 100%;
+  }
+  .learnPeopleManageBtn {
+    margin-left: 0;
+  }
+  .learnFeedGrid {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -1,19 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
-  BookMarked,
+  ArrowRightLeft,
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  GitFork,
+  Layers,
+  ListFilter,
   Play,
   Plus,
   Save,
   Search,
   Send,
+  ShieldAlert,
   Sparkles,
   Trash2,
+  UserPlus,
+  Users,
+  X,
 } from "lucide-react";
-import { act, api, refresh, rows, selected, useData } from "../api/client";
+import { act, api, refresh, report, rows, selected, useData } from "../api/client";
 import { formatShortTime } from "../api/time.mjs";
 import {
   Badge,
@@ -79,11 +86,27 @@ const statusLabel: Record<string, { label: string; tone: "neutral" | "blue" | "g
 
 const sourceOpts: Record<string, string> = {
   "": "全部来源",
-  shanqiao: "山樵Q",
   wechat: "微信群 / 私聊",
   feishu: "飞书",
-  local_ai: "本机 AI 对话",
+  shanqiao: "山樵Q",
   manual: "手动 / 课程",
+};
+
+const kindMeta: Record<string, { label: string; cls: string }> = {
+  paper: { label: "论文", cls: "kind-paper" },
+  repo: { label: "开源", cls: "kind-repo" },
+  blog: { label: "博客", cls: "kind-blog" },
+  post: { label: "推文", cls: "kind-post" },
+  video: { label: "视频", cls: "kind-video" },
+  doc: { label: "文档", cls: "kind-doc" },
+  article: { label: "网页", cls: "kind-article" },
+};
+
+const reviewTabs: Record<string, string> = {
+  review_queue: "待审核 / 待确认",
+  needs_review: "AI 建议人工确认",
+  pending: "待 AI 审核",
+  rejected: "已拒绝（可捞回）",
 };
 
 const prioOpts: Record<string, string> = {
@@ -98,6 +121,63 @@ const itemPrioOpts: Record<string, string> = {
   P1: "P1 重点学习",
   P2: "P2 备查视野",
 };
+
+type ViewMode = "blocks" | "feed" | "review";
+
+interface PersonStat {
+  id?: string;
+  name: string;
+  aliases?: string[];
+  pinned?: boolean;
+  pinned_by?: string;
+  note?: string;
+  sort_order?: number;
+  entry_count: number;
+  block_count: number;
+  avg_score: number;
+  quality_index: number;
+  latest_at?: string;
+}
+
+interface PeoplePayload {
+  pinned: PersonStat[];
+  recommended: PersonStat[];
+  all: PersonStat[];
+  block_counts?: {
+    to_learn: number;
+    learning: number;
+    learned: number;
+    archived: number;
+    active: number;
+    foundation: number;
+    rl: number;
+    control: number;
+    emerging: number;
+    tool: number;
+  };
+  entry_counts: {
+    accepted: number;
+    needs_review: number;
+    pending: number;
+    rejected: number;
+  };
+}
+
+interface BlockDraft {
+  text: string;
+  dirty: boolean;
+  version: number;
+  baseNotes: string;
+  baseUpdatedAt: string;
+}
+
+interface LearnMention {
+  sender?: string;
+  channel?: string;
+  source?: string;
+  shared_at?: string;
+  comment?: string;
+}
 
 function parseTags(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
@@ -124,6 +204,19 @@ function parseMeta(raw: unknown): Record<string, any> {
   return {};
 }
 
+function parseMentions(raw: unknown): LearnMention[] {
+  if (Array.isArray(raw)) return raw as LearnMention[];
+  if (typeof raw === "string" && raw.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 function isOpenableUrl(u: unknown): boolean {
   const s = String(u || "").trim();
   return /^https?:\/\//.test(s) || s.startsWith("/learn-docs/");
@@ -136,95 +229,150 @@ function nextStatus(cur: string): string {
 }
 
 export default function LearnView() {
-  const [category, setCategory] = useState(""),
+  const [viewMode, setViewMode] = useState<ViewMode>("blocks"),
+    [reviewSubTab, setReviewSubTab] = useState("review_queue"),
+    [category, setCategory] = useState(""),
     [statusFilter, setStatusFilter] = useState("active"),
     [source, setSource] = useState(""),
     [priority, setPriority] = useState(""),
-    [spotlight, setSpotlight] = useState<"" | "xly" | "shanqiao">(""),
+    [person, setPerson] = useState(""),
+    [tagFilter, setTagFilter] = useState(""),
     [q, setQ] = useState(""),
     [qDebounced, setQDebounced] = useState(""),
     [id, select] = useState(selected()),
     [addOpen, setAddOpen] = useState(false),
-    [paseoOpen, setPaseoOpen] = useState(false),
-    [noteDraft, setNoteDraft] = useState(""),
-    [noteDirty, setNoteDirty] = useState(false);
+    [peopleOpen, setPeopleOpen] = useState(false),
+    [paseoTarget, setPaseoTarget] = useState<any>(null),
+    [moveEntry, setMoveEntry] = useState<any>(null),
+    [moveTargetBlock, setMoveTargetBlock] = useState(""),
+    [moveBlockQuery, setMoveBlockQuery] = useState(""),
+    [draftsByBlock, setDraftsByBlock] = useState<Record<string, BlockDraft>>({}),
+    [noteSavingId, setNoteSavingId] = useState(""),
+    [noteConflict, setNoteConflict] = useState<{ blockId: string; message: string } | null>(null),
+    [blockLimit, setBlockLimit] = useState(200),
+    [entryLimit, setEntryLimit] = useState(200),
+    [busyIds, setBusyIds] = useState<Record<string, boolean>>({}),
+    [expandedMentions, setExpandedMentions] = useState<Record<string, boolean>>({}),
+    [explicitBlockId, setExplicitBlockId] = useState(""),
+    [newPersonName, setNewPersonName] = useState(""),
+    [newPersonAliases, setNewPersonAliases] = useState(""),
+    [newPersonNote, setNewPersonNote] = useState("");
+  const draftsRef = useRef<Record<string, BlockDraft>>({});
+  draftsRef.current = draftsByBlock;
 
   useEffect(() => {
     const t = window.setTimeout(() => setQDebounced(q.trim()), 200);
     return () => clearTimeout(t);
   }, [q]);
 
-  const queryStr = useMemo(() => {
-    const params = new URLSearchParams({ limit: "600" });
+  const peopleData = useData<PeoplePayload>("learn/people", {
+    pinned: [],
+    recommended: [],
+    all: [],
+    entry_counts: { accepted: 0, needs_review: 0, pending: 0, rejected: 0 },
+  });
+
+  const blockQueryStr = useMemo(() => {
+    const params = new URLSearchParams({ limit: String(blockLimit) });
     if (qDebounced) params.set("q", qDebounced);
     if (category) params.set("category", category);
     if (source) params.set("source", source);
     if (priority) params.set("priority", priority);
+    if (person) params.set("person", person);
+    if (tagFilter) params.set("tag", tagFilter);
     if (statusFilter && statusFilter !== "active") params.set("status", statusFilter);
     return "learn?" + params.toString();
-  }, [qDebounced, category, source, priority, statusFilter]);
+  }, [qDebounced, category, source, priority, person, tagFilter, statusFilter, blockLimit]);
 
-  const rawItems = rows(queryStr);
-  // Separate lightweight fetch for global gap stats
-  const allActive = rows("learn?limit=800");
+  const entryQueryStr = useMemo(() => {
+    const params = new URLSearchParams({ limit: String(entryLimit) });
+    params.set("review_status", viewMode === "review" ? reviewSubTab : "accepted");
+    if (qDebounced) params.set("q", qDebounced);
+    if (source) params.set("source", source);
+    if (person) params.set("person", person);
+    if (tagFilter) params.set("tag", tagFilter);
+    if (category && viewMode === "feed") params.set("category", category);
+    return "learn/entries?" + params.toString();
+  }, [viewMode, reviewSubTab, qDebounced, source, person, tagFilter, category, entryLimit]);
+
+  const rawBlocks = rows(blockQueryStr);
+  const allBlocks = rows("learn?limit=1000");
+  const rawEntries = rows(viewMode === "blocks" ? "" : entryQueryStr);
 
   const stats = useMemo(() => {
+    const bc = peopleData.block_counts;
     const s = {
-      to_learn: 0,
-      learning: 0,
-      learned: 0,
-      foundation: 0,
-      rl: 0,
-      control: 0,
-      emerging: 0,
-      tool: 0,
-      xly: 0,
-      shanqiao: 0,
+      to_learn: bc?.to_learn ?? 0,
+      learning: bc?.learning ?? 0,
+      learned: bc?.learned ?? 0,
+      foundation: bc?.foundation ?? 0,
+      rl: bc?.rl ?? 0,
+      control: bc?.control ?? 0,
+      emerging: bc?.emerging ?? 0,
+      tool: bc?.tool ?? 0,
+      activeBlocks: bc?.active ?? 0,
     };
-    for (const r of allActive) {
-      const st = r.status || "to_learn";
-      if (st === "to_learn") s.to_learn++;
-      else if (st === "learning") s.learning++;
-      else if (st === "learned") s.learned++;
-      if (st === "to_learn" || st === "learning") {
-        const cat = r.category || "emerging";
-        if (cat in s) (s as any)[cat]++;
+    const tagCounts: Record<string, number> = {};
+    for (const r of allBlocks as any[]) {
+      if (!bc) {
+        const st = r.status || "to_learn";
+        if (st === "to_learn") s.to_learn++;
+        else if (st === "learning") s.learning++;
+        else if (st === "learned") s.learned++;
+        if (st === "to_learn" || st === "learning") {
+          s.activeBlocks++;
+          const cat = r.category || "emerging";
+          if (cat in s) (s as any)[cat]++;
+        }
       }
-      if (String(r.sender || "").includes("徐灵昀") || String(r.tags_json || "").includes("徐灵昀")) {
-        s.xly++;
-      }
-      if (r.source === "shanqiao" || String(r.channel || "").includes("山樵Q")) {
-        s.shanqiao++;
+      const tags = Array.isArray(r.all_tags) ? r.all_tags : parseTags(r.tags_json);
+      for (const tg of tags) {
+        if (tg && !tg.endsWith("推荐") && tg !== "山樵Q") {
+          tagCounts[tg] = (tagCounts[tg] || 0) + 1;
+        }
       }
     }
-    return s;
-  }, [allActive]);
+    const topTags = Object.entries(tagCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 35);
+    return { ...s, topTags };
+  }, [allBlocks, peopleData.block_counts]);
+
+  const personDropdownOpts = useMemo(() => {
+    const opts: Record<string, string> = { "": "全部推荐人" };
+    for (const p of peopleData.all || []) {
+      const cnt = Math.max(p.block_count || 0, p.entry_count || 0);
+      opts[p.name] = `${p.name} (${cnt})`;
+    }
+    return opts;
+  }, [peopleData.all]);
+
+  const tagDropdownOpts = useMemo(() => {
+    const opts: Record<string, string> = { "": "全部主题标签" };
+    for (const [tg, cnt] of stats.topTags) {
+      opts[tg] = `#${tg} (${cnt})`;
+    }
+    return opts;
+  }, [stats.topTags]);
 
   const items = useMemo(() => {
     const prioRank: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
     const statusRank: Record<string, number> = { learning: 0, to_learn: 1, learned: 2, archived: 3 };
-    return rawItems
+    return (rawBlocks as any[])
       .map((r: any) => ({
         ...r,
-        _tags: parseTags(r.tags_json),
+        _tags: Array.isArray(r.all_tags) && r.all_tags.length > 0 ? r.all_tags : parseTags(r.tags_json),
         _meta: parseMeta(r.meta_json),
         _cat: categoryMeta[r.category] ? r.category : "emerging",
         _prio: r.priority || "P1",
         _status: r.status || "to_learn",
+        _contributors: Array.isArray(r.contributors) ? r.contributors : [],
+        _entryCount: Number(r.entry_count || 0),
+        _recentNew: Number(r.recent_new_count || 0),
       }))
       .filter((r: any) => {
         if (statusFilter === "active" && r._status !== "to_learn" && r._status !== "learning") {
           return false;
-        }
-        if (spotlight === "xly") {
-          const isXly =
-            String(r.sender || "").includes("徐灵昀") ||
-            r._tags.some((t: string) => t.includes("徐灵昀"));
-          if (!isXly) return false;
-        } else if (spotlight === "shanqiao") {
-          if (r.source !== "shanqiao" && !String(r.channel || "").includes("山樵Q")) {
-            return false;
-          }
         }
         return true;
       })
@@ -233,38 +381,187 @@ export default function LearnView() {
         if (sr !== 0) return sr;
         const pr = (prioRank[a._prio] ?? 1) - (prioRank[b._prio] ?? 1);
         if (pr !== 0) return pr;
-        return String(b.occurred_at || "").localeCompare(String(a.occurred_at || ""));
+        return String(b.latest_entry_at || b.occurred_at || "").localeCompare(
+          String(a.latest_entry_at || a.occurred_at || ""),
+        );
       });
-  }, [rawItems, statusFilter, spotlight]);
+  }, [rawBlocks, statusFilter]);
 
-  const item = items.find((r: any) => r.id === id) || items[0];
-  const fullItem = useData<any>(item?.id ? "learn/" + item.id : "", null);
-  const activeItem = fullItem && fullItem.id === item?.id ? { ...item, ...fullItem } : item;
+  const matchedInList = items.find((r: any) => r.id === id);
+  const targetDetailId = explicitBlockId || matchedInList?.id || items[0]?.id || "";
+  const fullItem = useData<any>(viewMode === "blocks" && targetDetailId ? "learn/" + targetDetailId : "", null);
+  const item = matchedInList || (explicitBlockId ? null : items[0]);
+  const activeItem =
+    fullItem && fullItem.id === targetDetailId
+      ? {
+          ...(item || {}),
+          ...fullItem,
+          _tags: Array.isArray(fullItem.all_tags) ? fullItem.all_tags : parseTags(fullItem.tags_json),
+          _meta: parseMeta(fullItem.meta_json),
+          _cat: categoryMeta[fullItem.category] ? fullItem.category : "emerging",
+          _prio: fullItem.priority || "P1",
+          _status: fullItem.status || "to_learn",
+          _contributors: Array.isArray(fullItem.contributors) ? fullItem.contributors : item?._contributors || [],
+        }
+      : item;
+
+  const blockEntries: any[] = useMemo(() => {
+    return Array.isArray(activeItem?.entries) ? activeItem.entries : [];
+  }, [activeItem]);
+
+  // Per-block draft map: switching blocks or background refresh never loses unsaved edits,
+  // and stale snapshots never overwrite a freshly saved note baseline.
+  const activeBlockId = activeItem?.id || "";
+  const activeDraftEntry = activeBlockId ? draftsByBlock[activeBlockId] : undefined;
+  const noteDraft = activeDraftEntry ? activeDraftEntry.text : activeItem?.notes || "";
+  const noteDirty = !!activeDraftEntry?.dirty;
+  const noteSaving = !!activeBlockId && noteSavingId === activeBlockId;
 
   useEffect(() => {
-    setNoteDraft(activeItem?.notes || "");
-    setNoteDirty(false);
-  }, [activeItem?.id, activeItem?.notes]);
+    if (!activeItem?.id) return;
+    const bid = activeItem.id;
+    const srvNotes = activeItem.notes || "";
+    const srvUpd = String(activeItem.updated_at || "");
+    setDraftsByBlock((prev) => {
+      const cur = prev[bid];
+      if (!cur) {
+        return {
+          ...prev,
+          [bid]: { text: srvNotes, dirty: false, version: 0, baseNotes: srvNotes, baseUpdatedAt: srvUpd },
+        };
+      }
+      // Never revert dirty draft or downgrade to an older snapshot than already-saved baseline
+      if (cur.dirty) return prev;
+      if (cur.baseUpdatedAt && srvUpd && srvUpd < cur.baseUpdatedAt) return prev;
+      if (cur.text === srvNotes && cur.baseUpdatedAt === srvUpd) return prev;
+      return {
+        ...prev,
+        [bid]: { ...cur, text: srvNotes, baseNotes: srvNotes, baseUpdatedAt: srvUpd },
+      };
+    });
+  }, [activeItem?.id, activeItem?.notes, activeItem?.updated_at]);
 
   useListKeyboard({
-    items,
+    items: viewMode === "blocks" ? items : [],
     activeId: item?.id || "",
-    onSelect: select,
-    disabled: addOpen || paseoOpen,
+    onSelect: (nextId) => {
+      setExplicitBlockId("");
+      select(nextId);
+    },
+    disabled: addOpen || !!paseoTarget || peopleOpen || !!moveEntry || viewMode !== "blocks",
   });
 
+  // Never send full meta_json from frontend; let backend atomically merge user_edited
   const patchItem = (target: any, patch: Record<string, unknown>, markEdited = false) =>
     act(async () => {
       const payload: Record<string, unknown> = { ...patch };
       if (markEdited) {
-        const meta = { ...parseMeta(target.meta_json), user_edited: true };
-        payload.meta_json = JSON.stringify(meta);
+        payload.mark_user_edited = true;
       }
       await api("learn/" + target.id, "PATCH", payload);
     });
 
+  const saveNotes = async (target: any, forceOverwrite = false) => {
+    const bid = target?.id;
+    if (!bid || noteSavingId === bid) return;
+    const snap = draftsRef.current[bid];
+    if (!snap) return;
+    const savedVersion = snap.version;
+    const savedText = snap.text;
+    setNoteSavingId(bid);
+    setNoteConflict(null);
+    try {
+      const payload: Record<string, unknown> = {
+        notes: savedText,
+        mark_user_edited: true,
+      };
+      if (!forceOverwrite && snap.baseUpdatedAt) {
+        payload.expected_updated_at = snap.baseUpdatedAt;
+      }
+      const res: any = await api("learn/" + bid, "PATCH", payload);
+      const nextNotes = typeof res?.notes === "string" ? res.notes : savedText;
+      const nextUpd = String(res?.updated_at || "");
+      setDraftsByBlock((prev) => {
+        const cur = prev[bid];
+        if (!cur) return prev;
+        if (cur.version === savedVersion) {
+          return {
+            ...prev,
+            [bid]: {
+              ...cur,
+              text: nextNotes,
+              dirty: false,
+              baseNotes: nextNotes,
+              baseUpdatedAt: nextUpd || cur.baseUpdatedAt,
+            },
+          };
+        }
+        // User continued typing while save was in flight: advance baseline only, keep dirty draft
+        return {
+          ...prev,
+          [bid]: { ...cur, baseNotes: nextNotes, baseUpdatedAt: nextUpd || cur.baseUpdatedAt },
+        };
+      });
+      refresh();
+    } catch (e: any) {
+      const msg = String(e instanceof Error ? e.message : e);
+      if (msg.includes("conflict:")) {
+        setNoteConflict({ blockId: bid, message: "该知识块已在另一处更新，已保留你的本地草稿。可选择覆盖保存或先放弃草稿刷新。" });
+      }
+      report(e);
+    } finally {
+      setNoteSavingId("");
+    }
+  };
+
+  const withBusy = async (key: string, fn: () => Promise<void>) => {
+    if (busyIds[key]) return;
+    setBusyIds((prev) => ({ ...prev, [key]: true }));
+    try {
+      await fn();
+    } catch (e) {
+      report(e);
+    } finally {
+      setBusyIds((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+
+  // Serialize ALL ownership mutations per entry.id (split / move / review)
+  const splitEntryToBlock = (entry: any) =>
+    withBusy(`entryOp:${entry.id}`, async () => {
+      const res: any = await api(`learn/entries/${entry.id}/split`, "POST", {
+        expected_block_id: entry.block_id || "",
+        op_id: `${entry.block_id || "none"}:${entry.id}`,
+      });
+      refresh();
+      if (res?.block?.id) {
+        setViewMode("blocks");
+        setExplicitBlockId(res.block.id);
+        select(res.block.id);
+      }
+    });
+
+  const updateEntry = (entry: any, patch: Record<string, unknown>) =>
+    withBusy(`entryOp:${entry.id}`, async () => {
+      await api(`learn/entries/${entry.id}`, "PATCH", {
+        expected_block_id: entry.block_id || "",
+        expected_review_status: entry.review_status || "",
+        ...patch,
+      });
+      refresh();
+    });
+
+  const upsertPerson = (payload: Record<string, unknown>) =>
+    act(async () => {
+      await api("learn/people", "PUT", payload);
+    });
+
   useEffect(() => {
-    if (addOpen || paseoOpen || !activeItem) return;
+    if (viewMode !== "blocks" || addOpen || !!paseoTarget || peopleOpen || moveEntry || !activeItem) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) {
@@ -279,7 +576,7 @@ export default function LearnView() {
         void patchItem(activeItem, { status: "archived" }, true);
       } else if (k === "p") {
         e.preventDefault();
-        setPaseoOpen(true);
+        setPaseoTarget(activeItem);
       } else if (k === "o" && isOpenableUrl(activeItem.url)) {
         e.preventDefault();
         window.open(activeItem.url, "_blank", "noopener,noreferrer");
@@ -287,108 +584,195 @@ export default function LearnView() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [addOpen, paseoOpen, activeItem]);
+  }, [viewMode, addOpen, paseoTarget, peopleOpen, moveEntry, activeItem]);
 
-  const extraUrls: Array<{ label: string; url: string }> = useMemo(() => {
+  // Fallback extra URLs: trim BEFORE checking protocol, covered set, or migrated_extra_urls
+  const legacyExtraUrls: Array<{ label: string; url: string }> = useMemo(() => {
     const raw = activeItem?._meta?.extra_urls;
     if (!Array.isArray(raw)) return [];
+    const migratedMap =
+      activeItem?._meta?.migrated_extra_urls && typeof activeItem._meta.migrated_extra_urls === "object"
+        ? (activeItem._meta.migrated_extra_urls as Record<string, string>)
+        : {};
+    const trimmedMig = new Set(Object.keys(migratedMap).map((k) => k.trim()));
+    const covered = new Set(blockEntries.map((e: any) => String(e.url || "").trim()));
+    if (activeItem?.url) covered.add(String(activeItem.url).trim());
     const out: Array<{ label: string; url: string }> = [];
     for (const u of raw) {
-      if (typeof u === "string" && /^https?:\/\//.test(u)) {
+      const urlStr = (typeof u === "string" ? u : String(u?.url || "")).trim();
+      if (!/^https?:\/\//.test(urlStr) || covered.has(urlStr) || trimmedMig.has(urlStr)) continue;
+      if (typeof u === "string") {
         try {
-          const parsed = new URL(u);
-          out.push({ label: parsed.hostname.replace(/^www\./, ""), url: u });
+          out.push({ label: new URL(urlStr).hostname.replace(/^www\./, ""), url: urlStr });
         } catch {
-          out.push({ label: "关联链接", url: u });
+          out.push({ label: "关联链接", url: urlStr });
         }
-      } else if (u && typeof u === "object" && /^https?:\/\//.test(String(u.url || ""))) {
-        out.push({ label: String(u.label || "关联链接"), url: String(u.url) });
+      } else {
+        out.push({ label: String(u.label || "关联链接"), url: urlStr });
       }
     }
     return out;
-  }, [activeItem]);
+  }, [activeItem, blockEntries]);
+
+  const reviewQueueCount = (peopleData.entry_counts?.needs_review || 0) + (peopleData.entry_counts?.pending || 0);
+  const pinnedPeople = peopleData.pinned || [];
+  const recommendedPeople = peopleData.recommended || [];
+
+  const blockSelectOptions = useMemo(() => {
+    const opts: Record<string, string> = {};
+    for (const b of allBlocks as any[]) {
+      if (b.status === "archived") continue;
+      const cm = categoryMeta[b.category]?.label || "前沿";
+      opts[b.id] = `[${cm}] ${String(b.title || "").slice(0, 48)}`;
+    }
+    return opts;
+  }, [allBlocks]);
 
   return (
     <>
       <div className="learnStatsBar">
         <div className="learnStatGroup">
-          <button
-            className={`learnStatPill ${statusFilter === "to_learn" ? "active" : ""}`}
-            onClick={() => setStatusFilter("to_learn")}
-          >
-            <span className="prioDot dot-P1" />
-            待学习 <strong className="numCol">{stats.to_learn}</strong>
-          </button>
-          <button
-            className={`learnStatPill ${statusFilter === "learning" ? "active" : ""}`}
-            onClick={() => setStatusFilter("learning")}
-          >
-            <span className="prioDot dot-P2" />
-            学习中 <strong className="numCol">{stats.learning}</strong>
-          </button>
-          <button
-            className={`learnStatPill ${statusFilter === "learned" ? "active" : ""}`}
-            onClick={() => setStatusFilter("learned")}
-          >
-            <span className="prioDot dot-done" />
-            已掌握 <strong className="numCol">{stats.learned}</strong>
-          </button>
-        </div>
-        <div className="learnStatGroup">
-          <span className="learnStatHint">待补缺口：</span>
-          {(["foundation", "rl", "control", "emerging", "tool"] as const).map((k) => (
+          <div className="learnViewSwitch" role="tablist" aria-label="学习视图切换">
             <button
-              key={k}
-              className={`learnGapChip ${categoryMeta[k].cls} ${category === k ? "active" : ""}`}
-              onClick={() => setCategory(category === k ? "" : k)}
+              className={`learnViewTab ${viewMode === "blocks" ? "active" : ""}`}
+              onClick={() => setViewMode("blocks")}
+              title="按主题聚合知识块，适合系统补缺口"
             >
-              {categoryMeta[k].label} <span className="numCol">{(stats as any)[k]}</span>
+              <Layers size={13} />
+              知识块 <span className="numCol">{stats.activeBlocks}</span>
             </button>
-          ))}
+            <button
+              className={`learnViewTab ${viewMode === "feed" ? "active" : ""}`}
+              onClick={() => setViewMode("feed")}
+              title="按转发时间倒序单开浏览全部已审核通过的新文献"
+            >
+              <ListFilter size={13} />
+              新进文献流 <span className="numCol">{peopleData.entry_counts?.accepted || 0}</span>
+            </button>
+            <button
+              className={`learnViewTab ${viewMode === "review" ? "active" : ""}`}
+              onClick={() => setViewMode("review")}
+              title="查看 AI 待确认、待审核或已拒绝的候选链接，防止误杀"
+            >
+              <ShieldAlert size={13} />
+              待审候选
+              {reviewQueueCount > 0 && <span className="learnWarnBadge">{reviewQueueCount}</span>}
+            </button>
+          </div>
+
+          {viewMode === "blocks" && (
+            <>
+              <button
+                className={`learnStatPill ${statusFilter === "to_learn" ? "active" : ""}`}
+                onClick={() => setStatusFilter(statusFilter === "to_learn" ? "active" : "to_learn")}
+              >
+                <span className="prioDot dot-P1" />
+                待学习 <strong className="numCol">{stats.to_learn}</strong>
+              </button>
+              <button
+                className={`learnStatPill ${statusFilter === "learning" ? "active" : ""}`}
+                onClick={() => setStatusFilter(statusFilter === "learning" ? "active" : "learning")}
+              >
+                <span className="prioDot dot-P2" />
+                学习中 <strong className="numCol">{stats.learning}</strong>
+              </button>
+              <button
+                className={`learnStatPill ${statusFilter === "learned" ? "active" : ""}`}
+                onClick={() => setStatusFilter(statusFilter === "learned" ? "active" : "learned")}
+              >
+                <span className="prioDot dot-done" />
+                已掌握 <strong className="numCol">{stats.learned}</strong>
+              </button>
+            </>
+          )}
         </div>
+
+        {viewMode !== "review" && (
+          <div className="learnStatGroup">
+            <span className="learnStatHint">待补缺口：</span>
+            {(["foundation", "rl", "control", "emerging", "tool"] as const).map((k) => (
+              <button
+                key={k}
+                className={`learnGapChip ${categoryMeta[k].cls} ${category === k ? "active" : ""}`}
+                onClick={() => setCategory(category === k ? "" : k)}
+              >
+                {categoryMeta[k].label} <span className="numCol">{(stats as any)[k]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Data-driven person spotlight tabs (additive filter, never hides others by default) */}
+      <div className="learnPeopleBar">
+        <span className="learnPeopleLabel">
+          <Users size={13} /> 人物分栏：
+        </span>
+        <button
+          className={`learnPersonChip ${person === "" ? "active" : ""}`}
+          onClick={() => setPerson("")}
+        >
+          全部人
+        </button>
+        {pinnedPeople.map((p) => {
+          const cnt = viewMode === "blocks" ? p.block_count : p.entry_count;
+          return (
+            <button
+              key={p.name}
+              className={`learnPersonChip ${person === p.name ? "active" : ""}`}
+              onClick={() => setPerson(person === p.name ? "" : p.name)}
+              title={
+                [
+                  p.note,
+                  `已采纳 ${p.entry_count} 篇 · 涉及 ${p.block_count} 个知识块 · 均分 ${p.avg_score}`,
+                ]
+                  .filter(Boolean)
+                  .join(" | ")
+              }
+            >
+              {p.pinned_by === "ai_suggested" && <Sparkles size={11} className="learnAiIcon" />}
+              {p.name} <span className="numCol">{cnt}</span>
+            </button>
+          );
+        })}
+        {person && !pinnedPeople.some((p) => p.name === person) && (
+          <button className="learnPersonChip active" onClick={() => setPerson("")}>
+            {person} <X size={11} />
+          </button>
+        )}
+        <button
+          className="learnPersonManageBtn"
+          onClick={() => setPeopleOpen(true)}
+          title="管理人物分栏，查看 AI 推荐的高价值分享者或手动新增标签"
+        >
+          <UserPlus size={12} />
+          管理分栏
+          {recommendedPeople.length > 0 && (
+            <span className="learnRecDot">+{recommendedPeople.length} 推荐</span>
+          )}
+        </button>
       </div>
 
       <FilterBar>
-        <CollectButton name="learn" label="采集新资料" />
-        <Tabs values={categoryTabs} value={category} onChange={setCategory} />
-        <Button
-          className={spotlight === "xly" ? "primary" : ""}
-          onClick={() => setSpotlight((v) => (v === "xly" ? "" : "xly"))}
-          title="仅看徐灵昀推荐的课程、论文与技术洞见"
-        >
-          <Sparkles size={13} />
-          徐灵昀 ({stats.xly})
-        </Button>
-        <Button
-          className={spotlight === "shanqiao" ? "primary" : ""}
-          onClick={() => setSpotlight((v) => (v === "shanqiao" ? "" : "shanqiao"))}
-          title="仅看发给山樵Q的收藏与笔记"
-        >
-          <BookMarked size={13} />
-          山樵Q ({stats.shanqiao})
-        </Button>
-        <SelectMenu
-          label="状态"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={statusOpts}
-        />
-        <SelectMenu
-          label="来源"
-          value={source}
-          onChange={setSource}
-          options={sourceOpts}
-        />
-        <SelectMenu
-          label="优先级"
-          value={priority}
-          onChange={setPriority}
-          options={prioOpts}
-        />
+        <CollectButton name="learn" label="采集并审核" />
+        {viewMode === "review" ? (
+          <Tabs values={reviewTabs} value={reviewSubTab} onChange={setReviewSubTab} />
+        ) : (
+          <Tabs values={categoryTabs} value={category} onChange={setCategory} />
+        )}
+        {viewMode === "blocks" && (
+          <>
+            <SelectMenu label="状态" value={statusFilter} onChange={setStatusFilter} options={statusOpts} />
+            <SelectMenu label="优先级" value={priority} onChange={setPriority} options={prioOpts} />
+          </>
+        )}
+        <SelectMenu label="推荐人" value={person} onChange={setPerson} options={personDropdownOpts} />
+        <SelectMenu label="标签" value={tagFilter} onChange={setTagFilter} options={tagDropdownOpts} />
+        <SelectMenu label="来源" value={source} onChange={setSource} options={sourceOpts} />
         <label className="search">
           <Search size={13} />
           <input
-            placeholder="搜索待学资料…"
+            placeholder={viewMode === "blocks" ? "搜索知识块或块内文献…" : "搜索文献标题、推荐人、群聊…"}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -399,288 +783,838 @@ export default function LearnView() {
         </Button>
       </FilterBar>
 
-      <div className="inboxDeckLayout">
-        <div className="infoCardGrid">
-          {items.map((r: any) => {
-            const cm = categoryMeta[r._cat] || categoryMeta.emerging;
-            const st = statusLabel[r._status] || statusLabel.to_learn;
-            const active = item?.id === r.id;
-            const mentions = Number(r._meta?.mention_count || 0);
-            return (
-              <article
-                key={r.id}
-                data-row-id={r.id}
-                className={`infoCard ${active ? "selected" : ""} prio-${r._prio} ${
-                  r._status === "learned" ? "learnDoneCard" : ""
-                }`}
-                onClick={() => select(r.id)}
-              >
-                <div className="infoCardHead">
-                  <span className={`kindPill ${cm.cls}`}>{cm.label}</span>
-                  {r.gap_focus && <span className="gapPill">{r.gap_focus}</span>}
-                  {(r._prio === "P0" || r._prio === "P1") && (
-                    <span className={`prioPill prio-${r._prio}`}>{r._prio}</span>
-                  )}
-                  <Badge tone={st.tone}>{st.label}</Badge>
-                  <time className="cardTime" title={r.occurred_at}>
-                    {formatShortTime(r.occurred_at)}
-                  </time>
-                </div>
-                <h3 className="infoCardTitle">{r.title}</h3>
-                {r.summary && <p className="infoCardDigest">{r.summary}</p>}
-                <div className="infoCardMeta">
-                  <span className="srcChip">
-                    {[
-                      ...new Set(
-                        [sourceOpts[r.source] || r.source, r.channel, r.sender]
+      {viewMode === "blocks" ? (
+        <div className="inboxDeckLayout">
+          <div className="infoCardGrid">
+            {items.map((r: any) => {
+              const cm = categoryMeta[r._cat] || categoryMeta.emerging;
+              const st = statusLabel[r._status] || statusLabel.to_learn;
+              const active = item?.id === r.id;
+              const showTime = r.latest_entry_at || r.occurred_at;
+              return (
+                <article
+                  key={r.id}
+                  data-row-id={r.id}
+                  className={`infoCard ${active ? "selected" : ""} prio-${r._prio} ${
+                    r._status === "learned" ? "learnDoneCard" : ""
+                  }`}
+                  onClick={() => {
+                    setExplicitBlockId("");
+                    select(r.id);
+                  }}
+                >
+                  <div className="infoCardHead">
+                    <span className={`kindPill ${cm.cls}`}>{cm.label}</span>
+                    {r.gap_focus && <span className="gapPill">{r.gap_focus}</span>}
+                    {(r._prio === "P0" || r._prio === "P1") && (
+                      <span className={`prioPill prio-${r._prio}`}>{r._prio}</span>
+                    )}
+                    <Badge tone={st.tone}>{st.label}</Badge>
+                    {r._recentNew > 0 && (
+                      <span className="learnNewPill" title="近 7 天新并入本块的文献数">
+                        +{r._recentNew} 新
+                      </span>
+                    )}
+                    <time className="cardTime" title={showTime}>
+                      {formatShortTime(showTime)}
+                    </time>
+                  </div>
+                  <h3 className="infoCardTitle">{r.title}</h3>
+                  {r.summary && <p className="infoCardDigest">{r.summary}</p>}
+                  <div className="infoCardMeta">
+                    {r._entryCount > 0 && (
+                      <span className="evChip">{r._entryCount} 篇文献</span>
+                    )}
+                    {r._contributors.length > 0 ? (
+                      <span className="srcChip">
+                        {r._contributors.slice(0, 4).join(" · ")}
+                        {r._contributors.length > 4 ? ` +${r._contributors.length - 4}` : ""}
+                      </span>
+                    ) : (
+                      <span className="srcChip">
+                        {[sourceOpts[r.source] || r.source, r.channel, r.sender]
                           .map((s) => String(s || "").trim())
-                          .filter(Boolean),
-                      ),
-                    ].join(" · ")}
-                  </span>
-                  {mentions > 1 && <span className="evChip">{mentions} 次提及</span>}
-                  {r._tags.slice(0, 3).map((t: string) => (
-                    <span className="tagChip" key={t}>
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
+                    {r._tags.slice(0, 3).map((t: string) => (
+                      <button
+                        type="button"
+                        className={`tagChip clickable ${tagFilter === t ? "active" : ""}`}
+                        key={t}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTagFilter(tagFilter === t ? "" : t);
+                        }}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="infoCardActions" onClick={(e) => e.stopPropagation()}>
+                    {r._status === "to_learn" ? (
+                      <button
+                        className="cardActBtn"
+                        onClick={() => patchItem(r, { status: "learning" }, true)}
+                        title="标记为学习中"
+                      >
+                        <Play size={12} /> 开始学
+                      </button>
+                    ) : r._status === "learning" ? (
+                      <button
+                        className="cardActBtn"
+                        onClick={() => patchItem(r, { status: "learned" }, true)}
+                        title="标记为已掌握"
+                      >
+                        <CheckCircle2 size={12} /> 已掌握
+                      </button>
+                    ) : (
+                      <button
+                        className="cardActBtn"
+                        onClick={() => patchItem(r, { status: "to_learn" }, true)}
+                        title="重新放回待学习"
+                      >
+                        <BookOpen size={12} /> 重学
+                      </button>
+                    )}
+                    <button
+                      className="cardActBtn"
+                      onClick={() => {
+                        setExplicitBlockId("");
+                        select(r.id);
+                        setPaseoTarget(r);
+                      }}
+                      title="派发给 Paseo Agent 做精读拆解"
+                    >
+                      <Send size={12} /> Paseo 精读
+                    </button>
+                    {isOpenableUrl(r.url) && (
+                      <a
+                        className="cardActBtn"
+                        href={r.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={String(r.url).startsWith("/learn-docs/") ? "在新标签页打开互动图解 HTML" : "打开原文链接"}
+                      >
+                        <ExternalLink size={12} /> {String(r.url).startsWith("/learn-docs/") ? "打开图解" : "原文"}
+                      </a>
+                    )}
+                    {r._status !== "archived" && (
+                      <button
+                        className="cardActBtn muted"
+                        onClick={() => patchItem(r, { status: "archived" }, true)}
+                        title="归档"
+                      >
+                        <Archive size={12} /> 归档
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+            {items.length >= blockLimit && (
+              <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: "8px 0" }}>
+                <Button onClick={() => setBlockLimit((n) => n + 200)}>加载更多知识块</Button>
+              </div>
+            )}
+            {!items.length && (
+              <EmptyState>
+                当前筛选下暂无知识块（可切换人物/标签/状态，或点击「采集并审核」拉取新文献）
+              </EmptyState>
+            )}
+          </div>
+
+          {activeItem && (
+            <article className="inspector infoInspector">
+              <div className="infoCardHead">
+                <span className={`kindPill ${(categoryMeta[activeItem._cat] || categoryMeta.emerging).cls}`}>
+                  {(categoryMeta[activeItem._cat] || categoryMeta.emerging).label}
+                </span>
+                {activeItem.gap_focus && <span className="gapPill">{activeItem.gap_focus}</span>}
+                <span className={`prioPill prio-${activeItem._prio}`}>{activeItem._prio}</span>
+                <Badge tone={(statusLabel[activeItem._status] || statusLabel.to_learn).tone}>
+                  {(statusLabel[activeItem._status] || statusLabel.to_learn).label}
+                </Badge>
+              </div>
+
+              <h2>{activeItem.title}</h2>
+              <small>
+                {activeItem._contributors?.length > 0
+                  ? `贡献人：${activeItem._contributors.join("、")}`
+                  : [sourceOpts[activeItem.source] || activeItem.source, activeItem.channel, activeItem.sender]
+                      .filter(Boolean)
+                      .join(" · ")}
+                {" · 更新于 "}
+                <time title={activeItem.latest_entry_at || activeItem.occurred_at}>
+                  {formatShortTime(activeItem.latest_entry_at || activeItem.occurred_at)}
+                </time>
+              </small>
+
+              <div className="learnQuickControls">
+                <SelectMenu
+                  label="学习状态"
+                  value={activeItem._status}
+                  onChange={(v) => patchItem(activeItem, { status: v }, true)}
+                  options={itemStatusOpts}
+                />
+                <SelectMenu
+                  label="优先级"
+                  value={activeItem._prio}
+                  onChange={(v) => patchItem(activeItem, { priority: v }, true)}
+                  options={itemPrioOpts}
+                />
+                <SelectMenu
+                  label="缺口分类"
+                  value={activeItem._cat}
+                  onChange={(v) => patchItem(activeItem, { category: v }, true)}
+                  options={categoryFormOpts}
+                />
+              </div>
+
+              {activeItem._tags.length > 0 && (
+                <div className="infoCardMeta" style={{ marginTop: 8 }}>
+                  {activeItem._tags.map((t: string) => (
+                    <button
+                      type="button"
+                      className={`tagChip clickable ${tagFilter === t ? "active" : ""}`}
+                      key={t}
+                      onClick={() => setTagFilter(tagFilter === t ? "" : t)}
+                    >
                       #{t}
-                    </span>
+                    </button>
                   ))}
                 </div>
-                <div className="infoCardActions" onClick={(e) => e.stopPropagation()}>
-                  {r._status === "to_learn" ? (
-                    <button
-                      className="cardActBtn"
-                      onClick={() => patchItem(r, { status: "learning" }, true)}
-                      title="标记为学习中"
-                    >
-                      <Play size={12} /> 开始学
-                    </button>
-                  ) : r._status === "learning" ? (
-                    <button
-                      className="cardActBtn"
-                      onClick={() => patchItem(r, { status: "learned" }, true)}
-                      title="标记为已掌握"
-                    >
-                      <CheckCircle2 size={12} /> 已掌握
-                    </button>
-                  ) : (
-                    <button
-                      className="cardActBtn"
-                      onClick={() => patchItem(r, { status: "to_learn" }, true)}
-                      title="重新放回待学习"
-                    >
-                      <BookOpen size={12} /> 重学
-                    </button>
-                  )}
-                  <button
-                    className="cardActBtn"
-                    onClick={() => {
-                      select(r.id);
-                      setPaseoOpen(true);
-                    }}
-                    title="派发给 Paseo Agent 做精读拆解"
-                  >
-                    <Send size={12} /> Paseo 精读
-                  </button>
-                  {isOpenableUrl(r.url) && (
-                    <a
-                      className="cardActBtn"
-                      href={r.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      title={String(r.url).startsWith("/learn-docs/") ? "在新标签页打开互动图解 HTML" : "打开原文链接"}
-                    >
-                      <ExternalLink size={12} /> {String(r.url).startsWith("/learn-docs/") ? "打开图解" : "原文"}
+              )}
+
+              {activeItem.summary && <blockquote>{activeItem.summary}</blockquote>}
+
+              {/* Structured clustered entries with provenance & split/move */}
+              <div className="learnEntriesSection">
+                <div className="learnNoteHead">
+                  <span>本块聚合文献（{blockEntries.length} 篇）</span>
+                  {isOpenableUrl(activeItem.url) && blockEntries.length === 0 && (
+                    <a className="extLink" href={activeItem.url} target="_blank" rel="noreferrer">
+                      <span>{String(activeItem.url).startsWith("/learn-docs/") ? "打开互动图解" : "打开主链接"}</span>
+                      <ExternalLink size={12} />
                     </a>
                   )}
-                  {r._status !== "archived" && (
-                    <button
-                      className="cardActBtn muted"
-                      onClick={() => patchItem(r, { status: "archived" }, true)}
-                      title="归档"
+                </div>
+
+                {blockEntries.length > 0 && (
+                  <div className="learnEntryList">
+                    {blockEntries.map((ent: any) => {
+                      const km = kindMeta[ent.kind] || kindMeta.article;
+                      const mentions = parseMentions(ent.mentions_json);
+                      const score = Number(ent.review_score || 0);
+                      return (
+                        <div key={ent.id} className="learnEntryRow">
+                          <div className="learnEntryHead">
+                            <span className={`learnKindTag ${km.cls}`}>{km.label}</span>
+                            {score > 0 && <span className="learnScoreTag">{score}分</span>}
+                            {isOpenableUrl(ent.url) ? (
+                              <a
+                                className="learnEntryTitle"
+                                href={ent.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={ent.url}
+                              >
+                                {ent.title || ent.url}
+                                <ExternalLink size={11} />
+                              </a>
+                            ) : (
+                              <span className="learnEntryTitle">{ent.title}</span>
+                            )}
+                          </div>
+                          {ent.summary && <p className="learnEntrySummary">{ent.summary}</p>}
+                          <div className="learnEntryFoot">
+                            <div className="learnMentions">
+                              {mentions.length > 0 ? (
+                                <>
+                                  {(expandedMentions[ent.id] ? mentions : mentions.slice(0, 3)).map((m, i) => (
+                                    <span key={i} className="learnMentionChip" title={m.comment || ""}>
+                                      {m.sender || "群友"}
+                                      {m.channel ? ` @ ${m.channel}` : ""}
+                                      {m.shared_at ? ` · ${formatShortTime(m.shared_at)}` : ""}
+                                    </span>
+                                  ))}
+                                  {mentions.length > 3 && (
+                                    <button
+                                      type="button"
+                                      className="learnMentionChip clickable"
+                                      onClick={() =>
+                                        setExpandedMentions((prev) => ({ ...prev, [ent.id]: !prev[ent.id] }))
+                                      }
+                                    >
+                                      {expandedMentions[ent.id] ? "收起" : `展开全部 ${mentions.length} 次转发`}
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="learnMentionChip">
+                                  {ent.sender || sourceOpts[ent.source] || ent.source}
+                                  {ent.channel ? ` @ ${ent.channel}` : ""} · {formatShortTime(ent.occurred_at)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="learnEntryActions">
+                              {blockEntries.length > 1 && (
+                                <button
+                                  className="cardActBtn"
+                                  disabled={!!busyIds[`entryOp:${ent.id}`]}
+                                  onClick={() => void splitEntryToBlock(ent)}
+                                  title="将此篇文献拆出成为独立知识块"
+                                >
+                                  <GitFork size={11} /> {busyIds[`entryOp:${ent.id}`] ? "处理中…" : "拆出单块"}
+                                </button>
+                              )}
+                              <button
+                                className="cardActBtn"
+                                disabled={!!busyIds[`entryOp:${ent.id}`]}
+                                onClick={() => {
+                                  setMoveBlockQuery("");
+                                  setMoveEntry(ent);
+                                  setMoveTargetBlock(activeItem.id);
+                                }}
+                                title="将该文献移动到另一个知识块"
+                              >
+                                <ArrowRightLeft size={11} /> 移块
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {legacyExtraUrls.length > 0 && (
+                  <div className="learnLinkRow">
+                    {legacyExtraUrls.map((u, idx) => (
+                      <a key={idx} className="extLink" href={u.url} target="_blank" rel="noreferrer">
+                        <span>{u.label || `附链 ${idx + 1}`}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="learnNoteBox">
+                <div className="learnNoteHead">
+                  <span>背景 / 群友评价 / 学习笔记</span>
+                  {noteDirty && (
+                    <div style={{ display: "inline-flex", gap: 6 }}>
+                      {noteConflict?.blockId === activeItem.id && (
+                        <Button
+                          className="ghost"
+                          onClick={() => {
+                            setNoteConflict(null);
+                            setDraftsByBlock((prev) => {
+                              const next = { ...prev };
+                              delete next[activeItem.id];
+                              return next;
+                            });
+                            refresh();
+                          }}
+                        >
+                          放弃草稿刷新
+                        </Button>
+                      )}
+                      <Button
+                        className="primary"
+                        disabled={noteSaving}
+                        onClick={() => void saveNotes(activeItem, noteConflict?.blockId === activeItem.id)}
+                      >
+                        <Save size={12} />{" "}
+                        {noteSaving
+                          ? "保存中…"
+                          : noteConflict?.blockId === activeItem.id
+                            ? "覆盖保存"
+                            : "保存笔记"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {noteConflict && noteConflict.blockId === activeItem.id && (
+                  <p className="learnReviewReason" style={{ color: "#d97706" }}>
+                    {noteConflict.message}
+                  </p>
+                )}
+                <textarea
+                  rows={6}
+                  value={noteDraft}
+                  placeholder="记录核心原理、公式直觉、与当前项目的对照、或踩坑总结…"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const bid = activeItem.id;
+                    setDraftsByBlock((prev) => {
+                      const cur = prev[bid] || {
+                        text: activeItem.notes || "",
+                        dirty: false,
+                        version: 0,
+                        baseNotes: activeItem.notes || "",
+                        baseUpdatedAt: String(activeItem.updated_at || ""),
+                      };
+                      return {
+                        ...prev,
+                        [bid]: { ...cur, text: val, dirty: true, version: cur.version + 1 },
+                      };
+                    });
+                  }}
+                />
+              </div>
+
+              <div className="actions">
+                <Button className="primary" onClick={() => setPaseoTarget(activeItem)}>
+                  <Send size={13} /> 派发 Paseo 精读拆解
+                </Button>
+                {activeItem._status !== "learned" && (
+                  <Button onClick={() => patchItem(activeItem, { status: "learned" }, true)}>
+                    <CheckCircle2 size={13} /> 标为已掌握
+                  </Button>
+                )}
+                <Button
+                  className="ghost"
+                  onClick={() => {
+                    if (confirm(`确定删除知识块「${activeItem.title}」吗？块内文献将保留在文献流中。`)) {
+                      void act(() => api("learn/" + activeItem.id, "DELETE"));
+                    }
+                  }}
+                >
+                  <Trash2 size={13} /> 删除
+                </Button>
+              </div>
+
+              <div className="triageShortcutBar">
+                <span><kbd>j</kbd>/<kbd>k</kbd> 切换</span>
+                <span><kbd>s</kbd> 推进状态</span>
+                <span><kbd>o</kbd> 打开链接</span>
+                <span><kbd>p</kbd> 派发 Paseo</span>
+                <span><kbd>e</kbd> 归档</span>
+              </div>
+            </article>
+          )}
+        </div>
+      ) : (
+        /* Feed View (all accepted entries) & Review Queue View (needs_review / pending / rejected) */
+        <div className="learnFeedGrid">
+          {(rawEntries as any[]).map((ent: any) => {
+            const km = kindMeta[ent.kind] || kindMeta.article;
+            const mentions = parseMentions(ent.mentions_json);
+            const tags = parseTags(ent.tags_json);
+            const score = Number(ent.review_score || 0);
+            const cm = ent.block_category ? categoryMeta[ent.block_category] : null;
+            return (
+              <article key={ent.id} className="infoCard learnFeedCard">
+                <div className="infoCardHead">
+                  <span className={`learnKindTag ${km.cls}`}>{km.label}</span>
+                  {score > 0 && <span className="learnScoreTag">AI {score}分</span>}
+                  {cm && <span className={`kindPill ${cm.cls}`}>{cm.label}</span>}
+                  {viewMode === "review" && (
+                    <Badge
+                      tone={
+                        ent.review_status === "rejected"
+                          ? "neutral"
+                          : ent.review_status === "needs_review"
+                            ? "amber"
+                            : "blue"
+                      }
                     >
-                      <Archive size={12} /> 归档
+                      {ent.review_status === "rejected"
+                        ? "已拒绝"
+                        : ent.review_status === "needs_review"
+                          ? "待确认"
+                          : "待 AI 审核"}
+                    </Badge>
+                  )}
+                  <time className="cardTime" title={ent.occurred_at}>
+                    {formatShortTime(ent.occurred_at)}
+                  </time>
+                </div>
+
+                <h3 className="infoCardTitle">
+                  {isOpenableUrl(ent.url) ? (
+                    <a href={ent.url} target="_blank" rel="noreferrer" className="learnFeedLink">
+                      {ent.title || ent.url}
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    ent.title || ent.url
+                  )}
+                </h3>
+
+                {ent.summary && <p className="infoCardDigest">{ent.summary}</p>}
+                {ent.review_reason && (
+                  <p className="learnReviewReason">审核理由：{ent.review_reason}</p>
+                )}
+
+                {ent.block_id && ent.block_title && (
+                  <div className="learnBlockRefRow">
+                    <span>归属知识块：</span>
+                    <button
+                      className="learnBlockRefBtn"
+                      onClick={() => {
+                        setViewMode("blocks");
+                        setStatusFilter("");
+                        setSource("");
+                        setCategory("");
+                        setPriority("");
+                        setPerson("");
+                        setTagFilter("");
+                        setQ("");
+                        setExplicitBlockId(ent.block_id);
+                        select(ent.block_id);
+                      }}
+                    >
+                      <Layers size={11} />
+                      {ent.block_title}
                     </button>
+                  </div>
+                )}
+
+                <div className="infoCardMeta">
+                  {mentions.length > 0 ? (
+                    <>
+                      {(expandedMentions[`feed:${ent.id}`] ? mentions : mentions.slice(0, 3)).map((m, i) => (
+                        <span key={i} className="srcChip" title={m.comment || ""}>
+                          {m.sender || "群友"}
+                          {m.channel ? ` · ${m.channel}` : ""}
+                        </span>
+                      ))}
+                      {mentions.length > 3 && (
+                        <button
+                          type="button"
+                          className="tagChip clickable"
+                          onClick={() =>
+                            setExpandedMentions((prev) => ({
+                              ...prev,
+                              [`feed:${ent.id}`]: !prev[`feed:${ent.id}`],
+                            }))
+                          }
+                        >
+                          {expandedMentions[`feed:${ent.id}`] ? "收起" : `+${mentions.length - 3} 条转发`}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="srcChip">
+                      {[ent.sender, ent.channel, sourceOpts[ent.source] || ent.source].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
+                  {tags.slice(0, 4).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`tagChip clickable ${tagFilter === t ? "active" : ""}`}
+                      onClick={() => setTagFilter(tagFilter === t ? "" : t)}
+                    >
+                      #{t}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="infoCardActions">
+                  {isOpenableUrl(ent.url) && (
+                    <a className="cardActBtn" href={ent.url} target="_blank" rel="noreferrer">
+                      <ExternalLink size={12} /> 原文
+                    </a>
+                  )}
+                  {viewMode === "feed" ? (
+                    <>
+                      {Number(ent.block_entry_count || 0) > 1 && (
+                        <button
+                          className="cardActBtn"
+                          disabled={!!busyIds[`entryOp:${ent.id}`]}
+                          onClick={() => void splitEntryToBlock(ent)}
+                          title="拆出成为独立知识块"
+                        >
+                          <GitFork size={12} /> {busyIds[`entryOp:${ent.id}`] ? "处理中…" : "拆出新块"}
+                        </button>
+                      )}
+                      <button
+                        className="cardActBtn"
+                        disabled={!!busyIds[`entryOp:${ent.id}`]}
+                        onClick={() => {
+                          setMoveBlockQuery("");
+                          setMoveEntry(ent);
+                          setMoveTargetBlock(ent.block_id || "");
+                        }}
+                      >
+                        <ArrowRightLeft size={12} /> 改绑知识块
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        className="cardActBtn primary"
+                        disabled={!!busyIds[`entryOp:${ent.id}`]}
+                        onClick={() =>
+                          void updateEntry(ent, { review_status: "accepted", create_block: true })
+                        }
+                      >
+                        <CheckCircle2 size={12} /> 纳入并新建块
+                      </button>
+                      <button
+                        className="cardActBtn"
+                        disabled={!!busyIds[`entryOp:${ent.id}`]}
+                        onClick={() => {
+                          setMoveBlockQuery("");
+                          setMoveEntry(ent);
+                          setMoveTargetBlock(Object.keys(blockSelectOptions)[0] || "");
+                        }}
+                      >
+                        <Layers size={12} /> 并入已有块
+                      </button>
+                      {ent.review_status !== "rejected" && (
+                        <button
+                          className="cardActBtn muted"
+                          disabled={!!busyIds[`entryOp:${ent.id}`]}
+                          onClick={() =>
+                            void updateEntry(ent, {
+                              review_status: "rejected",
+                              review_reason: "人工标记为无需纳入",
+                            })
+                          }
+                        >
+                          <X size={12} /> 拒绝
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </article>
             );
           })}
-          {!items.length && (
+          {(rawEntries as any[]).length >= entryLimit && (
+            <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: "8px 0" }}>
+              <Button onClick={() => setEntryLimit((n) => n + 200)}>加载更多文献</Button>
+            </div>
+          )}
+          {!(rawEntries as any[]).length && (
             <EmptyState>
-              当前筛选下暂无待学习资料（可切换状态/分类，或点击「采集新资料」/「添加待学」）
+              {viewMode === "review"
+                ? person || tagFilter || source || qDebounced
+                  ? "当前筛选条件下暂无匹配候选（可清空人物/标签/搜索筛选查看全部）。"
+                  : reviewQueueCount === 0 && reviewSubTab !== "rejected"
+                    ? "当前待审队列为空，所有候选链接均已处理完毕。"
+                    : "当前子列表暂无记录。"
+                : "当前筛选下暂无文献记录，可清空人物/标签筛选或点击「采集并审核」。"}
             </EmptyState>
           )}
         </div>
+      )}
 
-        {activeItem && (
-          <article className="inspector infoInspector">
-            <div className="infoCardHead">
-              <span className={`kindPill ${(categoryMeta[activeItem._cat] || categoryMeta.emerging).cls}`}>
-                {(categoryMeta[activeItem._cat] || categoryMeta.emerging).label}
-              </span>
-              {activeItem.gap_focus && <span className="gapPill">{activeItem.gap_focus}</span>}
-              <span className={`prioPill prio-${activeItem._prio}`}>{activeItem._prio}</span>
-              <Badge tone={(statusLabel[activeItem._status] || statusLabel.to_learn).tone}>
-                {(statusLabel[activeItem._status] || statusLabel.to_learn).label}
-              </Badge>
-            </div>
-
-            <h2>{activeItem.title}</h2>
-            <small>
-              {sourceOpts[activeItem.source] || activeItem.source}
-              {activeItem.channel ? ` · ${activeItem.channel}` : ""}
-              {activeItem.sender ? ` · 推荐人：${activeItem.sender}` : ""} ·{" "}
-              <time title={activeItem.occurred_at}>
-                {formatShortTime(activeItem.occurred_at)}
-              </time>
-              {activeItem.ingested_at && (
-                <>
-                  {" · 收集于 "}
-                  <time title={activeItem.ingested_at}>
-                    {formatShortTime(activeItem.ingested_at)}
-                  </time>
-                </>
-              )}
-            </small>
-
-            <div className="learnQuickControls">
-              <SelectMenu
-                label="学习状态"
-                value={activeItem._status}
-                onChange={(v) => patchItem(activeItem, { status: v }, true)}
-                options={itemStatusOpts}
-              />
-              <SelectMenu
-                label="优先级"
-                value={activeItem._prio}
-                onChange={(v) => patchItem(activeItem, { priority: v }, true)}
-                options={itemPrioOpts}
-              />
-              <SelectMenu
-                label="缺口分类"
-                value={activeItem._cat}
-                onChange={(v) => patchItem(activeItem, { category: v }, true)}
-                options={categoryFormOpts}
-              />
-            </div>
-
-            {activeItem._tags.length > 0 && (
-              <div className="infoCardMeta" style={{ marginTop: 8 }}>
-                {activeItem._tags.map((t: string) => (
-                  <span className="tagChip" key={t}>
-                    #{t}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {activeItem.summary && <blockquote>{activeItem.summary}</blockquote>}
-
-            {(isOpenableUrl(activeItem.url) || extraUrls.length > 0) && (
-              <div className="learnLinkRow">
-                {isOpenableUrl(activeItem.url) && (
-                  <a
-                    className="extLink"
-                    href={activeItem.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span>{String(activeItem.url).startsWith("/learn-docs/") ? "打开互动图解 HTML 页面" : "打开主链接"}</span>
-                    <ExternalLink size={12} />
-                  </a>
-                )}
-                {extraUrls.map((u, idx) => (
-                  <a
-                    key={idx}
-                    className="extLink"
-                    href={u.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span>{u.label || `附链 ${idx + 1}`}</span>
-                    <ExternalLink size={12} />
-                  </a>
-                ))}
-              </div>
-            )}
-
-            <div className="learnNoteBox">
-              <div className="learnNoteHead">
-                <span>背景 / 群友评价 / 学习笔记</span>
-                {noteDirty && (
-                  <Button
-                    className="primary"
-                    onClick={() =>
-                      patchItem(activeItem, { notes: noteDraft }, true).then(() =>
-                        setNoteDirty(false),
-                      )
-                    }
-                  >
-                    <Save size={12} /> 保存笔记
-                  </Button>
-                )}
-              </div>
-              <textarea
-                rows={7}
-                value={noteDraft}
-                placeholder="记录核心原理、公式直觉、与当前项目的对照、或踩坑总结…"
-                onChange={(e) => {
-                  setNoteDraft(e.target.value);
-                  setNoteDirty(true);
-                }}
-              />
-            </div>
-
-            <div className="actions">
-              <Button className="primary" onClick={() => setPaseoOpen(true)}>
-                <Send size={13} /> 派发 Paseo 精读拆解
-              </Button>
-              {activeItem._status !== "learned" && (
-                <Button onClick={() => patchItem(activeItem, { status: "learned" }, true)}>
-                  <CheckCircle2 size={13} /> 标为已掌握
-                </Button>
-              )}
-              <Button
-                className="ghost"
-                onClick={() => {
-                  if (confirm(`确定删除「${activeItem.title}」吗？`)) {
-                    void act(() => api("learn/" + activeItem.id, "DELETE"));
-                  }
-                }}
-              >
-                <Trash2 size={13} /> 删除
-              </Button>
-            </div>
-
-            <div className="triageShortcutBar">
-              <span><kbd>j</kbd>/<kbd>k</kbd> 切换</span>
-              <span><kbd>s</kbd> 推进状态</span>
-              <span><kbd>o</kbd> 打开链接</span>
-              <span><kbd>p</kbd> 派发 Paseo</span>
-              <span><kbd>e</kbd> 归档</span>
-            </div>
-          </article>
-        )}
-      </div>
-
-      {paseoOpen && activeItem && (
+      {paseoTarget && (
         <PaseoDispatchModal
           initial={{
-            title: `精读学习 · ${activeItem.title}`,
+            title: `精读学习 · ${paseoTarget.title}`,
             prompt: [
               `请帮我精读并拆解这项学习资料，面向我的知识缺口做中文速通讲义：`,
-              `标题：${activeItem.title}`,
-              activeItem.gap_focus ? `缺口方向：${activeItem.gap_focus}` : "",
-              activeItem.url ? `链接：${activeItem.url}` : "",
-              activeItem.summary ? `核心看点：${activeItem.summary}` : "",
-              noteDraft ? `已有背景/笔记：\n${noteDraft}` : "",
+              `标题：${paseoTarget.title}`,
+              paseoTarget.gap_focus ? `缺口方向：${paseoTarget.gap_focus}` : "",
+              paseoTarget.url ? `主链接：${paseoTarget.url}` : "",
+              paseoTarget.id === activeItem?.id && blockEntries.length > 0
+                ? `块内聚合文献：\n${blockEntries
+                    .map((e: any, i: number) => `${i + 1}. ${e.title} (${e.url})`)
+                    .join("\n")}`
+                : "",
+              paseoTarget.summary ? `核心看点：${paseoTarget.summary}` : "",
+              (draftsByBlock[paseoTarget.id]?.text ?? paseoTarget.notes)
+                ? `已有背景/笔记：\n${draftsByBlock[paseoTarget.id]?.text ?? paseoTarget.notes}`
+                : "",
               `\n请输出：1) 核心直觉与关键公式/机制；2) 相比主流基线的真正差异与局限；3) 能直接复用到我们 INTACT / WAM / RP1 / RPW 项目的具体启发。`,
             ]
               .filter(Boolean)
               .join("\n"),
           }}
-          close={() => setPaseoOpen(false)}
+          close={() => setPaseoTarget(null)}
         />
+      )}
+
+      {moveEntry && (
+        <Modal
+          title={moveEntry.review_status === "accepted" ? "将文献移至其他知识块" : "纳入并归并到知识块"}
+          close={() => setMoveEntry(null)}
+        >
+          <div className="learnModalBody">
+            <p className="learnModalDesc">
+              文献：<strong>{moveEntry.title || moveEntry.url}</strong>
+            </p>
+            <label className="learnModalField">
+              <span>快速检索目标知识块</span>
+              <input
+                placeholder="输入关键词筛选知识块…"
+                value={moveBlockQuery}
+                onChange={(e) => setMoveBlockQuery(e.target.value)}
+                style={{ padding: "6px 9px", borderRadius: 7, border: "1px solid var(--line)", background: "var(--canvas)", color: "var(--text)" }}
+              />
+            </label>
+            <label className="learnModalField">
+              <span>选择目标知识块</span>
+              <select
+                value={moveTargetBlock}
+                onChange={(e) => setMoveTargetBlock(e.target.value)}
+              >
+                <option value="">-- 请选择知识块 --</option>
+                {Object.entries(blockSelectOptions)
+                  .filter(([, label]) => !moveBlockQuery.trim() || label.toLowerCase().includes(moveBlockQuery.trim().toLowerCase()))
+                  .map(([bid, label]) => (
+                    <option key={bid} value={bid}>
+                      {label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <div className="actions">
+              <Button
+                className="primary"
+                disabled={!moveTargetBlock || !!busyIds[`entryOp:${moveEntry.id}`]}
+                onClick={() => {
+                  void withBusy(`entryOp:${moveEntry.id}`, async () => {
+                    await api(`learn/entries/${moveEntry.id}`, "PATCH", {
+                      expected_block_id: moveEntry.block_id || "",
+                      expected_review_status: moveEntry.review_status || "",
+                      block_id: moveTargetBlock,
+                      review_status: "accepted",
+                    });
+                    refresh();
+                    setMoveEntry(null);
+                  });
+                }}
+              >
+                {busyIds[`entryOp:${moveEntry.id}`] ? "提交中…" : "确认归并"}
+              </Button>
+              <Button onClick={() => setMoveEntry(null)}>取消</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {peopleOpen && (
+        <Modal title="人物分栏管理（快捷筛选，不限制采集范围）" close={() => setPeopleOpen(false)}>
+          <div className="learnModalBody">
+            <p className="learnModalDesc">
+              所有人转发的链接都会自动进入 AI 审核；这里决定把哪些高价值分享者放在顶部作为快捷人物分栏，同时配置别名归一化（如微信昵称/群名片合并）。
+            </p>
+
+            {recommendedPeople.length > 0 && (
+              <div className="learnPeopleGroup">
+                <h4>
+                  <Sparkles size={13} /> AI 推荐加入分栏的高价值分享者
+                </h4>
+                <div className="learnPeopleList">
+                  {recommendedPeople.map((p) => (
+                    <div key={p.name} className="learnPeopleItem">
+                      <div>
+                        <strong>{p.name}</strong>
+                        <small>
+                          已采纳 {p.entry_count} 篇 · 涉及 {p.block_count} 块 · 均分 {p.avg_score}
+                        </small>
+                      </div>
+                      <Button
+                        className="primary"
+                        onClick={() =>
+                          upsertPerson({
+                            name: p.name,
+                            pinned: true,
+                            pinned_by: "ai_suggested",
+                            note: p.note || `AI 推荐：采纳 ${p.entry_count} 篇，均分 ${p.avg_score}`,
+                          })
+                        }
+                      >
+                        <Plus size={12} /> 加入分栏
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="learnPeopleGroup">
+              <h4>当前顶部人物分栏（{pinnedPeople.length}）</h4>
+              <div className="learnPeopleList">
+                {pinnedPeople.map((p) => (
+                  <div key={p.name} className="learnPeopleItem">
+                    <div>
+                      <strong>{p.name}</strong>
+                      <small>
+                        {p.block_count} 块 / {p.entry_count} 篇
+                        {p.aliases?.length ? ` · 别名：${p.aliases.join(", ")}` : ""}
+                        {p.note ? ` · ${p.note}` : ""}
+                      </small>
+                    </div>
+                    <Button
+                      className="ghost"
+                      onClick={() =>
+                        upsertPerson({
+                          name: p.name,
+                          aliases: p.aliases || [],
+                          pinned: false,
+                          note: p.note || "",
+                          sort_order: p.sort_order ?? 100,
+                        })
+                      }
+                    >
+                      移出分栏
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="learnPeopleGroup">
+              <h4>手动新增人物分栏 / 别名</h4>
+              <div className="learnAddPersonForm">
+                <input
+                  placeholder="规范姓名（如：庄子文、Karpathy）"
+                  value={newPersonName}
+                  onChange={(e) => setNewPersonName(e.target.value)}
+                />
+                <input
+                  placeholder="别名（逗号分隔，可选，如：微信昵称、群名片）"
+                  value={newPersonAliases}
+                  onChange={(e) => setNewPersonAliases(e.target.value)}
+                />
+                <input
+                  placeholder="备注 / 擅长方向（可选）"
+                  value={newPersonNote}
+                  onChange={(e) => setNewPersonNote(e.target.value)}
+                />
+                <Button
+                  className="primary"
+                  disabled={!newPersonName.trim() || !!busyIds["add-person"]}
+                  onClick={() => {
+                    const aliases = newPersonAliases
+                      .split(/[,，、]/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    const noteTrim = newPersonNote.trim();
+                    // Only send aliases/note when explicitly provided so re-pinning an existing
+                    // person NEVER wipes their existing aliases or notes!
+                    const payload: Record<string, unknown> = {
+                      name: newPersonName.trim(),
+                      pinned: true,
+                      pinned_by: "user",
+                    };
+                    if (aliases.length > 0) payload.aliases = aliases;
+                    if (noteTrim) payload.note = noteTrim;
+                    void withBusy("add-person", async () => {
+                      await api("learn/people", "PUT", payload);
+                      refresh();
+                      setNewPersonName("");
+                      setNewPersonAliases("");
+                      setNewPersonNote("");
+                    });
+                  }}
+                >
+                  <Plus size={12} /> {busyIds["add-person"] ? "保存中…" : "添加并置顶到分栏"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {addOpen && (
@@ -688,9 +1622,9 @@ export default function LearnView() {
           <Form
             fields={[
               ["title", "标题"],
-              ["url", "链接（arXiv / GitHub / 课程 / 文章）"],
+              ["url", "链接（arXiv / GitHub / 课程 / 博客 / 网页）"],
               ["category", "补缺口分类", categoryFormOpts],
-              ["gap_focus", "细化主题（如 RL骨架 / 控制论 / 制造万物）"],
+              ["gap_focus", "细化主题（如 RL骨架 / 控制论 / Real2Sim）"],
               ["priority", "优先级", itemPrioOpts],
               ["sender", "推荐人 / 来源人物（可选）"],
               ["channel", "来源群 / 渠道（可选）"],
@@ -701,14 +1635,28 @@ export default function LearnView() {
             label="加入待学清单"
             submit={async (v) => {
               const keySeed = String(v.url || v.title || crypto.randomUUID()).trim();
-              await api("learn/ingest", "POST", {
-                items: [
+              await api("learn/entries/ingest", "POST", {
+                entries: [
                   {
-                    ...v,
-                    source: "manual",
-                    status: "to_learn",
                     source_key: `manual:${keySeed}`,
-                    meta_json: JSON.stringify({ curated: true, user_edited: true }),
+                    review_status: "accepted",
+                    review_score: 90,
+                    review_reason: "手动添加",
+                    title: v.title,
+                    summary: v.summary,
+                    url: v.url,
+                    source: "manual",
+                    channel: v.channel || "手动添加",
+                    sender: v.sender || "用户指定",
+                    raw_text: v.notes || "",
+                    new_block: {
+                      category: v.category || "foundation",
+                      gap_focus: v.gap_focus || "",
+                      priority: v.priority || "P1",
+                      title: v.title,
+                      summary: v.summary,
+                      notes: v.notes || "",
+                    },
                   },
                 ],
               });

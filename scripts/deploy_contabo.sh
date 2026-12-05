@@ -17,7 +17,7 @@ python3 -m unittest discover -s "$REPO/collectors" -p "test_*.py" -v
 
 echo "==> [2/5] Syncing collectors from repo -> $OPT/collectors..."
 for f in common.py cockpit_sync.py gpu_collect.py infohub_refresh.py infohub_sync.py \
-         intact_sheet_sync.py learn_classifier.py learn_sync.py quota_collect.py \
+         intact_sheet_sync.py learn_classifier.py learn_migrate_entries.py learn_sync.py quota_collect.py \
          research_sync.py test_collectors.py watchdog_collect.py; do
   if [[ -f "$REPO/collectors/$f" ]]; then
     cp "$REPO/collectors/$f" "$OPT/collectors/$f"
@@ -56,5 +56,8 @@ for _ in $(seq 1 20); do
   fi
 done
 sleep 1
-curl -sf -H "Host: 127.0.0.1:18097" http://172.29.250.1:18097/api/v1/health/collectors >/dev/null
+curl -sf -H "Host: 127.0.0.1:18097" http://127.0.0.1:18097/api/v1/health/collectors >/dev/null 2>&1 || \
+  curl -sf -H "Host: 127.0.0.1:18097" http://172.29.250.1:18097/api/v1/health/collectors >/dev/null
+echo "==> Running idempotent learn entries & people migration verification..."
+python3 "$OPT/collectors/learn_migrate_entries.py" --addr http://172.29.250.1:18097
 echo "==> Deploy OK (PID $OLD_PID -> $(systemctl show -p MainPID --value droverd.service), backup: $BDIR)"

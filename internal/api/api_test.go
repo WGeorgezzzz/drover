@@ -7,11 +7,13 @@ import (
 	"drover-v2/internal/seed"
 	"drover-v2/internal/store"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -364,5 +366,307 @@ func TestQuotaSuppressesSupersededCLIFallback(t *testing.T) {
 	}
 	if !foundReal {
 		t.Fatalf("expected real agy quota card to remain present, got %v", after)
+	}
+}
+
+func TestLearnEntriesPeopleAndSplit(t *testing.T) {
+	f := setup(t)
+
+	// 1. Register pinned person with alias
+	f.req("PUT", "/learn/people", Row{
+		"name":       "徐灵昀",
+		"aliases":    []string{"君", "wxid_tuqsssc7jxlv11"},
+		"pinned":     true,
+		"sort_order": 10,
+	}, 200)
+
+	// 2. Ingest accepted entry creating a new block
+	res1 := f.req("POST", "/learn/entries/ingest", Row{
+		"entries": []any{
+			Row{
+				"source_key":    "arxiv:2612.01001",
+				"review_status": "accepted",
+				"review_score":  92,
+				"review_reason": "核心 3DGS Real2Sim 方法",
+				"kind":          "paper",
+				"title":         "InstanceRecon: Sparse-View Instance Reconstruction",
+				"summary":       "稀疏视角实例级 3D 重建框架",
+				"url":           "https://arxiv.org/abs/2612.01001",
+				"source":        "feishu",
+				"channel":       "INTACT影溯真机",
+				"sender":        "孙俊涵",
+				"tags":          []string{"Real2Sim", "3DGS"},
+				"occurred_at":   "2026-12-04T10:00:00Z",
+				"new_block": Row{
+					"category":  "control",
+					"gap_focus": "仿真物理与Real2Sim",
+					"priority":  "P0",
+					"title":     "3DGS 与稀疏视角场景重建专题",
+					"summary":   "聚合稀疏视角 3DGS/Mesh 重建与物理形变",
+				},
+			},
+		},
+	}, 200)
+	if int(res1["inserted"].(float64)) != 1 || int(res1["blocks_created"].(float64)) != 1 {
+		t.Fatalf("unexpected ingest 1: %v", res1)
+	}
+
+	// Fetch blocks to get block_id
+	getList := func(path string) []Row {
+		r, _ := http.NewRequest("GET", f.server.URL+prefix+path, nil)
+		resp, err := f.server.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var payload struct {
+			Ok   bool  `json:"ok"`
+			Data []Row `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if !payload.Ok {
+			t.Fatalf("GET %s failed", path)
+		}
+		return payload.Data
+	}
+
+	blocks := getList("/learn")
+	if len(blocks) != 1 {
+		t.Fatalf("expected 1 block, got %d", len(blocks))
+	}
+	blockID := blocks[0].S("id")
+
+	// User marks block as learning and edits notes
+	f.req("PATCH", "/learn/"+blockID, Row{
+		"status": "learning",
+		"notes":  "用户手写笔记：不可被覆盖",
+	}, 200)
+
+	// 3. Another person (using alias "君" -> 徐灵昀) shares same paper AND a second paper merged into same block
+	res2 := f.req("POST", "/learn/entries/ingest", Row{
+		"entries": []any{
+			Row{
+				"source_key":    "arxiv:2612.01001",
+				"review_status": "accepted",
+				"source":        "wechat",
+				"channel":       "RoboParty Lab-吃喝玩乐",
+				"sender":        "君",
+				"raw_text":      "这篇实例重建很有意思",
+				"occurred_at":   "2026-12-05T08:00:00Z",
+			},
+			Row{
+				"source_key":    "x:2128667849308983457",
+				"review_status": "accepted",
+				"review_score":  85,
+				"review_reason": "3DGS + MPM 物理形变",
+				"kind":          "post",
+				"title":         "Deformable Gaussians: 3DGS + MPM 物理形变",
+				"summary":       "68万高斯配合21万MPM粒子做实时形变仿真",
+				"url":           "https://x.com/tokufxug/status/2128667849308983457",
+				"source":        "feishu",
+				"channel":       "112紧急群",
+				"sender":        "孙俊涵",
+				"tags":          []string{"3DGS", "物理仿真"},
+				"block_id":      blockID,
+				"occurred_at":   "2026-12-05T09:00:00Z",
+			},
+			Row{
+				"source_key":    "url:example.com/borderline",
+				"review_status": "needs_review",
+				"review_score":  60,
+				"review_reason": "边界文章待确认",
+				"title":         "某行业观察短评",
+				"url":           "https://example.com/borderline",
+				"source":        "wechat",
+				"sender":        "路人甲",
+				"occurred_at":   "2026-12-05T09:30:00Z",
+			},
+		},
+	}, 200)
+	if int(res2["merged_mentions"].(float64)) != 1 || int(res2["inserted"].(float64)) != 2 || int(res2["blocks_created"].(float64)) != 0 {
+		t.Fatalf("unexpected ingest 2: %v", res2)
+	}
+
+	// Verify user status/notes on block preserved and 2 entries attached
+	detail := f.req("GET", "/learn/"+blockID, nil, 200)
+	if detail.S("status") != "learning" || detail.S("notes") != "用户手写笔记：不可被覆盖" {
+		t.Fatalf("user block state overwritten: %v", detail)
+	}
+	detEntries := detail["entries"].([]any)
+	if len(detEntries) != 2 {
+		t.Fatalf("expected 2 entries on block, got %d", len(detEntries))
+	}
+
+	// Verify person filter matches alias-normalized 徐灵昀
+	xlyBlocks := getList("/learn?person=徐灵昀")
+	if len(xlyBlocks) != 1 || xlyBlocks[0].S("id") != blockID {
+		t.Fatalf("expected 徐灵昀 filter to hit merged block, got %v", xlyBlocks)
+	}
+
+	// 4. Verify people aggregation recommends 孙俊涵 (2 accepted entries, avg >= 72, not pinned)
+	ppl := f.req("GET", "/learn/people", nil, 200)
+	rec := ppl["recommended"].([]any)
+	foundSJH := false
+	for _, item := range rec {
+		if m := item.(map[string]any); m["name"] == "孙俊涵" {
+			foundSJH = true
+		}
+	}
+	if !foundSJH {
+		t.Fatalf("expected 孙俊涵 in recommended people, got %v", rec)
+	}
+
+	// 5. Split second entry into its own standalone block
+	secondEntryID := detEntries[0].(map[string]any)["id"].(string)
+	splitRes := f.req("POST", "/learn/entries/"+secondEntryID+"/split", Row{}, 200)
+	newBlk := splitRes["block"].(map[string]any)
+	if newBlk["id"] == blockID {
+		t.Fatalf("expected split to create a different block id")
+	}
+	if len(getList("/learn")) != 2 {
+		t.Fatalf("expected 2 blocks after split")
+	}
+
+	// 6. Verify catalog endpoint
+	cat := f.req("GET", "/learn/catalog", nil, 200)
+	if len(cat["blocks"].([]any)) != 2 {
+		t.Fatalf("expected 2 blocks in catalog, got %v", cat["blocks"])
+	}
+
+	// 7. Verify idempotent split replay does not create a third block
+	splitAgain := f.req("POST", "/learn/entries/"+secondEntryID+"/split", Row{
+		"expected_block_id": blockID,
+		"op_id":             "replay-1",
+	}, 400)
+	_ = splitAgain
+	// Replay with fresh op_id on current block succeeds once, replaying same op_id returns same block
+	curBlkID := newBlk["id"].(string)
+	s1 := f.req("POST", "/learn/entries/"+secondEntryID+"/split", Row{"expected_block_id": curBlkID, "op_id": "op-stable"}, 200)
+	s2 := f.req("POST", "/learn/entries/"+secondEntryID+"/split", Row{"expected_block_id": curBlkID, "op_id": "op-stable"}, 200)
+	if s1["block"].(map[string]any)["id"] != s2["block"].(map[string]any)["id"] {
+		t.Fatalf("idempotent split replay created duplicate block: %v vs %v", s1, s2)
+	}
+
+	// 8. Verify message_id mention dedup (two comments in same minute preserved) + mentions_only on needs_review
+	f.req("POST", "/learn/entries/ingest", Row{
+		"entries": []any{
+			Row{
+				"source_key":    "url:example.com/borderline",
+				"mentions_only": true,
+				"mentions": []any{
+					Row{"sender": "叶雷", "channel": "技术群", "platform": "wechat", "chat_id": "c1", "message_id": "m1", "shared_at": "2026-12-05T10:00:05Z", "comment": "第一条评论"},
+					Row{"sender": "叶雷", "channel": "技术群", "platform": "wechat", "chat_id": "c1", "message_id": "m2", "shared_at": "2026-12-05T10:00:25Z", "comment": "第二条评论"},
+				},
+			},
+		},
+	}, 200)
+	nrEntries := getList("/learn/entries?review_status=needs_review")
+	if len(nrEntries) != 1 {
+		t.Fatalf("expected borderline entry to remain needs_review, got %d", len(nrEntries))
+	}
+	var ms []learnMention
+	_ = json.Unmarshal([]byte(nrEntries[0].S("mentions_json")), &ms)
+	if len(ms) < 3 {
+		t.Fatalf("expected both distinct message_id mentions preserved alongside initial mention, got %v", ms)
+	}
+
+	// 9. Verify new_block_group shares one block across batch + previous_source_key short-link migration
+	f.req("POST", "/learn/entries/ingest", Row{
+		"entries": []any{
+			Row{"source_key": "url:t.co/shortabc", "review_status": "pending", "url": "https://t.co/shortabc", "sender": "翁颢洋", "occurred_at": "2026-12-05T11:00:00Z"},
+		},
+	}, 200)
+	grpRes := f.req("POST", "/learn/entries/ingest", Row{
+		"entries": []any{
+			Row{
+				"source_key":          "x:9990001",
+				"previous_source_key": "url:t.co/shortabc",
+				"review_status":       "accepted",
+				"review_score":        88,
+				"title":               "新主题文章 A",
+				"url":                 "https://x.com/a/status/9990001",
+				"sender":              "翁颢洋",
+				"new_block_group":     "grp-new-1",
+				"new_block":           Row{"category": "rl", "gap_focus": "新方向", "title": "同批共享新块"},
+				"occurred_at":         "2026-12-05T11:01:00Z",
+			},
+			Row{
+				"source_key":      "x:9990002",
+				"review_status":   "accepted",
+				"review_score":    86,
+				"title":           "新主题文章 B",
+				"url":             "https://x.com/b/status/9990002",
+				"sender":          "孙俊涵",
+				"new_block_group": "grp-new-1",
+				"new_block":       Row{"category": "rl", "gap_focus": "新方向", "title": "同批共享新块"},
+				"occurred_at":     "2026-12-05T11:02:00Z",
+			},
+		},
+	}, 200)
+	if int(grpRes["blocks_created"].(float64)) != 1 {
+		t.Fatalf("expected new_block_group to create exactly 1 block, got %v", grpRes)
+	}
+	// Confirm old short-link key no longer exists
+	if len(getList("/learn/entries?review_status=pending")) != 0 {
+		t.Fatalf("expected short-link pending entry to be migrated")
+	}
+
+	// 10. Verify concurrent first upsert on learning_people succeeds atomically
+	done := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		go func() {
+			r, _ := http.NewRequest("PUT", f.server.URL+prefix+"/learn/people", strings.NewReader(`{"name":"并发测试人物","pinned":true}`))
+			r.Header.Set("Content-Type", "application/json")
+			resp, err := f.server.Client().Do(r)
+			if err != nil {
+				done <- err
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != 200 {
+				done <- fmt.Errorf("status %d", resp.StatusCode)
+				return
+			}
+			done <- nil
+		}()
+	}
+	for i := 0; i < 4; i++ {
+		if err := <-done; err != nil {
+			t.Fatalf("concurrent people upsert failed: %v", err)
+		}
+	}
+
+	// 11. Verify server-side mark_user_edited preserves merge_migrated_extra_urls + optimistic lock
+	f.req("PATCH", "/learn/"+blockID, Row{
+		"merge_migrated_extra_urls": Row{"https://example.com/old": "ent-1"},
+	}, 200)
+	blkAfterMig := f.req("GET", "/learn/"+blockID, nil, 200)
+	updAt := blkAfterMig.S("updated_at")
+	// Editing notes with correct expected_updated_at & mark_user_edited preserves migrated_extra_urls
+	f.req("PATCH", "/learn/"+blockID, Row{
+		"notes":               "更新后的笔记",
+		"mark_user_edited":    true,
+		"expected_updated_at": updAt,
+	}, 200)
+	// Stale expected_updated_at must fail with conflict
+	f.req("PATCH", "/learn/"+blockID, Row{
+		"notes":               "过期并发写入",
+		"expected_updated_at": updAt,
+	}, 400)
+	blkFinal := f.req("GET", "/learn/"+blockID, nil, 200)
+	if !strings.Contains(blkFinal.S("meta_json"), `"migrated_extra_urls"`) || !strings.Contains(blkFinal.S("meta_json"), `"user_edited":true`) {
+		t.Fatalf("expected both migrated_extra_urls and user_edited preserved, got %s", blkFinal.S("meta_json"))
+	}
+
+	// 12. Verify if_not_exists does NOT overwrite user unpin/edit on learning_people
+	f.req("PUT", "/learn/people", Row{"name": "徐灵昀", "pinned": false}, 200)
+	f.req("PUT", "/learn/people", Row{"name": "徐灵昀", "pinned": true, "if_not_exists": true}, 200)
+	pplAfter := f.req("GET", "/learn/people", nil, 200)
+	for _, p := range pplAfter["pinned"].([]any) {
+		if p.(map[string]any)["name"] == "徐灵昀" {
+			t.Fatalf("if_not_exists unexpectedly re-pinned user-unpinned person")
+		}
 	}
 }

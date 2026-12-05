@@ -285,6 +285,44 @@ CREATE TABLE IF NOT EXISTS learning_items (
 
 CREATE INDEX IF NOT EXISTS idx_learning_status_cat ON learning_items(status, category, priority, occurred_at DESC);
 
+CREATE TABLE IF NOT EXISTS learning_entries (
+    id            TEXT PRIMARY KEY,
+    block_id      TEXT REFERENCES learning_items(id) ON DELETE SET NULL,
+    source_key    TEXT NOT NULL UNIQUE,                  -- canonical url key (arxiv:/gh:/bili:/x:/wxart:/url:)
+    review_status TEXT NOT NULL DEFAULT 'pending',       -- pending | accepted | needs_review | rejected
+    review_score  INTEGER NOT NULL DEFAULT 0,            -- 0..100 AI score
+    review_reason TEXT NOT NULL DEFAULT '',              -- AI review justification
+    kind          TEXT NOT NULL DEFAULT 'article',       -- paper | repo | blog | video | post | doc | article
+    title         TEXT NOT NULL DEFAULT '',              -- fetched + AI cleaned title
+    summary       TEXT NOT NULL DEFAULT '',              -- concise Chinese takeaway
+    url           TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT 'wechat',        -- wechat | feishu | shanqiao | manual | web
+    channel       TEXT NOT NULL DEFAULT '',              -- primary channel/group
+    sender        TEXT NOT NULL DEFAULT '',              -- canonical primary recommender
+    raw_text      TEXT NOT NULL DEFAULT '',              -- original chat excerpt
+    tags_json     TEXT NOT NULL DEFAULT '[]',
+    mentions_json TEXT NOT NULL DEFAULT '[]',            -- [{sender, channel, source, shared_at, comment}]
+    meta_json     TEXT NOT NULL DEFAULT '{}',
+    occurred_at   TEXT NOT NULL,
+    ingested_at   TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_learning_entries_block ON learning_entries(block_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_learning_entries_review ON learning_entries(review_status, occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS learning_people (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL UNIQUE,                   -- canonical display name
+    aliases_json TEXT NOT NULL DEFAULT '[]',             -- alias list (wxid, nickname, group suffix)
+    pinned       INTEGER NOT NULL DEFAULT 0,             -- 1 = shown as top quick tab
+    pinned_by    TEXT NOT NULL DEFAULT 'user',           -- user | ai_suggested
+    note         TEXT NOT NULL DEFAULT '',               -- expertise / reason
+    sort_order   INTEGER NOT NULL DEFAULT 100,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS learning_fts USING fts5(
     title,
     summary,

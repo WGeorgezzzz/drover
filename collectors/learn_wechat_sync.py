@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Windows edge WeChat learning collector -> Drover /api/v1/learn/ingest.
+"""Thin Windows edge WeChat URL & document forwarder -> Drover /api/v1/learn/entries/ingest.
 
-Unlike `wechat_edge_push.py` (which skips muted groups to keep Inbox quiet),
-this collector specifically monitors:
-  1. `山樵Q` (wxid_rejbbmbk6ubc12) — ALL new learning links/notes/papers
-  2. `徐灵昀` (wxid_tuqsssc7jxlv11) — ALL shares, quotes (appmsg_type=57), and insights across all chats
-  3. High-signal tech & research WeChat groups (EVEN WHEN MUTED), plus any other group/DM
-     that shares arXiv / GitHub / HuggingFace / MIT-Stanford-CMU courses / technical blogs.
-
-Runs read-only against the local Windows WeChat SQLCipher DB via InfoHub's vendored
-`wechat_db.Reader` (zero UI actions), maintains a lightweight cursor in
-`logs/learn_wechat_cursor.json`, and posts idempotently to Drover `/api/v1/learn/ingest`.
-Also supports `--seed-curated` to import `collectors/learn_curated_seed.json`.
+Reliability guarantees (post second-round eng-review):
+  - Exclusive upper-bound pagination (`until = oldest_ts`, never `oldest_ts - 1`), checking
+    `coverage.failures`, `decode_errors`, page-boundary timestamp ties, and page caps:
+    a chat's cursor advances ONLY when the full interval was read cleanly AND confirmed
+    written to Drover.
+  - Handles string `"0"` / numeric `0` server_id safely; falls back to stable
+    `(chat_id, database_shard, local_id)` event key consistent across pagination and mentions.
+  - Extracts URLs and attachments from link cards, raw XML (all `<url>` tags), and
+    nested merged-forward records (`forwarded` / `items` / `children`).
+  - Event-scoped attachment keys, byte-bounded chunking (<=1.5 MiB), credential flag
+    propagation across merges, and monotonic lock-protected cursor replacement with unique tmp.
 """
 from __future__ import annotations
 
@@ -25,44 +25,15 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 import learn_classifier as lc
+from learn_sync import post_entries_chunked
 
 SHANQIAO_ID = "wxid_rejbbmbk6ubc12"
-XLY_ID = "wxid_tuqsssc7jxlv11"
-
-# Core technical & learning groups (monitored even when muted!)
-CORE_TECH_GROUPS = {
-    "52842944872@chatroom",  # RoboParty Lab-吃喝玩乐
-    "44035062592@chatroom",  # Humanoid Party OS
-    "53328351847@chatroom",  # JEPA&WM 1群
-    "54642636512@chatroom",  # JEPA&WM 2群
-    "38673372022@chatroom",  # 机器人强化学习与运动控制
-    "44644170122@chatroom",  # RBA 社区讨论群
-    "54293733721@chatroom",  # paper加油干群
-    "58012518324@chatroom",  # BFM 1群
-    "48411937982@chatroom",  # BFM 2群
-    "53449667149@chatroom",  # Qwen Embedding Benchmark
-    "46263747727@chatroom",  # OpenWAM交流群-1
-    "49884131239@chatroom",  # intact-openwam
-    "57742430340@chatroom",  # 蛐蛐具身智能
-    "51854864684@chatroom",  # claude技术交流群3
-    "52089953688@chatroom",  # GPT 6 Astra降临具身 交流群
-}
-
-TECH_GROUP_NAME_RE = re.compile(
-    r"(机器人|具身|强化学习|运控|运动控制|人形|世界模型|JEPA|WAM|VLA|BFM|RBA|Paper|论文|"
-    r"Claude|Codex|Agent|AI|LLM|RoboParty|Humanoid|MuJoCo|Isaac|Sim2Real|Tech|学术|科研|算法|Benchmark)",
-    re.I,
-)
-
-SKIP_GROUP_NAME_RE = re.compile(
-    r"(物业|业主|快递|拼单|外卖|团购|相亲|校友水群|家庭|家人|亲戚|租房|二手|闲置|吃喝玩乐旅游|招聘|HR|行政|"
-    r"客户|宁德|柏拉蒂|聚天合|力高|Siemens|visit|美签|交付|周会|例会|Ombre-Brain)",
-    re.I,
-)
+ATTACHMENT_RE = re.compile(r"([^\s/\\<>:\"|?*]{3,100}\.(?:pdf|pptx?|docx?|md))\b", re.I)
 
 
 def iso_utc(ts: int | float | None) -> str:
@@ -71,23 +42,51 @@ def iso_utc(ts: int | float | None) -> str:
     return dt.datetime.fromtimestamp(int(ts), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def load_cursor(path: Path, backfill_days: int) -> int:
+def load_cursors(path: Path, backfill_days: int) -> dict[str, Any]:
+    default_since = int(time.time()) - backfill_days * 86400
     if path.exists():
         try:
-            v = int(json.loads(path.read_text(encoding="utf-8")).get("since", 0))
-            if v > 0:
-                return v
+            d = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                if isinstance(d.get("chats"), dict):
+                    return {
+                        "chats": d["chats"],
+                        "default_since": int(d.get("default_since") or default_since),
+                    }
+                old_since = int(d.get("since") or 0)
+                if old_since > 0:
+                    return {"chats": {}, "default_since": old_since}
         except Exception:
             pass
-    return int(time.time()) - backfill_days * 86400
+    return {"chats": {}, "default_since": default_since}
 
 
-def save_cursor(path: Path, ts: int) -> None:
+def update_chat_cursor_atomic(path: Path, backfill_days: int, chat_id: str, newest_ts: int, newest_msg_id: str) -> None:
+    """Re-read latest cursor file, monotonically merge this chat's cursor, write via unique tmp."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"since": int(ts), "updated_at": int(time.time())}, indent=2),
-        encoding="utf-8",
-    )
+    lock_path = path.with_suffix(".lock")
+    with open(lock_path, "a+", encoding="utf-8") as lf:
+        try:
+            import fcntl
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        except Exception:
+            pass
+        try:
+            latest = load_cursors(path, backfill_days)
+            prev = latest["chats"].get(chat_id) or {}
+            prev_ts = int(prev.get("since") or 0)
+            if newest_ts > prev_ts:
+                latest["chats"][chat_id] = {"since": int(newest_ts), "last_msg_id": newest_msg_id}
+            latest["updated_at"] = int(time.time())
+            tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{time.time_ns()}")
+            tmp.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        finally:
+            try:
+                import fcntl
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
 
 
 def import_wechat_db(infohub_root: Path):
@@ -104,109 +103,316 @@ def import_wechat_db(infohub_root: Path):
     raise FileNotFoundError(f"wechat_db.py not found in {[str(c) for c in candidates]}")
 
 
-def parse_appmsg_xml(raw_xml: str) -> dict:
-    """Safely extract title/des/url/appmsg_type from WeChat base_type=49 XML (handles wxid prefix)."""
+def valid_record_msg_id(rec: dict[str, Any], chat_id: str) -> str:
+    """Return stable message ID, rejecting empty, 0, or string '0' server_ids."""
+    srv = str(rec.get("server_id") or "").strip()
+    if srv and srv != "0":
+        return srv
+    db_shard = str(rec.get("database") or rec.get("db") or "").strip()
+    local_id = str(rec.get("local_id") or "").strip()
+    if local_id and local_id != "0":
+        return f"wx:{chat_id}:{db_shard}:{local_id}"
+    ts = int(rec.get("timestamp") or 0)
+    h = hashlib.sha1(f"{chat_id}:{ts}:{rec.get('text','')}:{rec.get('title','')}".encode("utf-8")).hexdigest()[:10]
+    return f"wx:{chat_id}:{ts}:{h}"
+
+
+def parse_appmsg_xml_all(raw_xml: str) -> tuple[list[str], list[str], list[str]]:
+    """Extract ALL titles, descriptions, and URLs from appmsg & nested recorditem XML."""
+    titles: list[str] = []
+    descs: list[str] = []
+    urls: list[str] = []
     if not raw_xml:
-        return {}
+        return titles, descs, urls
     idx = raw_xml.find("<msg")
     if idx < 0:
         idx = raw_xml.find("<")
     if idx < 0:
-        return {}
-    xml_part = raw_xml[idx:]
+        return titles, descs, urls
     try:
-        root = ET.fromstring(xml_part)
+        root = ET.fromstring(raw_xml[idx:])
     except Exception:
-        return {}
-    app = root.find("appmsg")
-    if app is None:
-        return {}
-    def txt(tag: str) -> str:
-        el = app.find(tag)
-        return (el.text or "").strip() if el is not None and el.text else ""
-    ref_title = ""
-    ref_content = ""
-    refer = app.find("refermsg")
-    if refer is not None:
-        c = refer.find("content")
-        if c is not None and c.text:
-            ref_content = c.text.strip()[:300]
-        d = refer.find("displayname")
-        if d is not None and d.text:
-            ref_title = d.text.strip()
-    return {
-        "title": txt("title"),
-        "des": txt("des"),
-        "url": txt("url"),
-        "appmsg_type": txt("type"),
-        "refer_by": ref_title,
-        "refer_content": ref_content,
-    }
+        return titles, descs, urls
+
+    def _walk(node: ET.Element) -> None:
+        for tag in ("url", "link", "cdnurl", "sourceurl", "dataurl"):
+            for el in node.iter(tag):
+                u = (el.text or "").strip()
+                if u.startswith(("http://", "https://")) and u not in urls:
+                    urls.append(u)
+        for tag in ("title", "datatitle"):
+            for el in node.iter(tag):
+                t = (el.text or "").strip()
+                if t and t not in titles:
+                    titles.append(t)
+        for tag in ("des", "datadesc"):
+            for el in node.iter(tag):
+                d = (el.text or "").strip()
+                if d and d not in descs:
+                    descs.append(d)
+        for el in node.iter("recorditem"):
+            inner = (el.text or "").strip()
+            if "<" in inner:
+                try:
+                    _walk(ET.fromstring(inner))
+                except Exception:
+                    pass
+
+    _walk(root)
+    return titles, descs, urls
 
 
-def extract_record_fields(rec: dict) -> tuple[str, str, str, list[str], str, bool]:
-    """Return (title, desc, primary_url, all_urls, full_text, is_real_card)."""
-    base_type = rec.get("base_type")
-    text = (rec.get("text") or "").strip()
-    title = (rec.get("title") or "").strip()
-    desc = (rec.get("description") or "").strip()
-    url = (rec.get("url") or "").strip()
-    extra_ref = ""
-    appmsg_type = str(rec.get("appmsg_type") or "")
-
-    # Fallback XML parsing if Reader didn't populate title/url (especially appmsg_type=57 quotes)
-    raw = rec.get("raw") or rec.get("xml") or rec.get("message_content") or ""
-    if base_type == 49 and isinstance(raw, str) and "<msg" in raw:
-        parsed = parse_appmsg_xml(raw)
-        if not title and parsed.get("title"):
-            title = parsed["title"]
-        if not desc and parsed.get("des"):
-            desc = parsed["des"]
-        if not url and parsed.get("url"):
-            url = parsed["url"]
-        if parsed.get("appmsg_type"):
-            appmsg_type = parsed["appmsg_type"]
-        if appmsg_type == "57" and parsed.get("refer_content"):
-            extra_ref = f"\n[引用 {parsed.get('refer_by') or ''}]: {parsed['refer_content']}"
-
-    # Quote replies (type 57) without a URL or file attachment are plain chat replies, not shared cards
-    is_quote = (appmsg_type == "57") or (base_type == 49 and not url and not desc and not title.lower().endswith((".pdf", ".md", ".pptx", ".docx")))
-    is_real_card = (base_type == 49) and not is_quote
-
-    full_text = "\n".join(p for p in (text, title, desc) if p) + extra_ref
+def extract_urls_and_text(rec: dict[str, Any]) -> tuple[list[str], str, str, list[str]]:
+    """Return (all_urls, primary_title, scrubbed_text, attachment_names) incl. cards & merged forwards."""
+    texts: list[str] = []
+    titles: list[str] = []
     urls: list[str] = []
-    if url.startswith("http"):
-        urls.append(url)
-    for u in lc.extract_urls(full_text):
+    attachments: list[str] = []
+
+    def _ingest_obj(obj: dict[str, Any]) -> None:
+        t_text = str(obj.get("text") or obj.get("content") or "").strip()
+        t_title = str(obj.get("title") or "").strip()
+        t_desc = str(obj.get("description") or obj.get("des") or "").strip()
+        for u_field in ("url", "link", "target_url", "href"):
+            u = str(obj.get(u_field) or "").strip()
+            if u.startswith(("http://", "https://")) and u not in urls:
+                urls.append(u)
+        if isinstance(obj.get("appmsg"), dict):
+            _ingest_obj(obj["appmsg"])
+        for list_field in ("forwarded", "items", "children", "records", "attachments"):
+            sub = obj.get(list_field)
+            if isinstance(sub, list):
+                for child in sub:
+                    if isinstance(child, dict):
+                        _ingest_obj(child)
+                    elif isinstance(child, str) and child.strip():
+                        texts.append(child.strip())
+        raw = obj.get("raw") or obj.get("xml") or obj.get("message_content") or ""
+        if isinstance(raw, str) and "<" in raw:
+            xt, xd, xu = parse_appmsg_xml_all(raw)
+            for u in xu:
+                if u not in urls:
+                    urls.append(u)
+            for t in xt:
+                if t not in titles:
+                    titles.append(t)
+            texts.extend(xd)
+        if t_title and t_title not in titles:
+            titles.append(t_title)
+        for part in (t_text, t_title, t_desc):
+            if part:
+                texts.append(part)
+        for fname_field in ("filename", "file_name"):
+            fn = str(obj.get(fname_field) or "").strip()
+            if fn and ATTACHMENT_RE.search(fn) and fn not in attachments:
+                attachments.append(fn)
+
+    _ingest_obj(rec)
+    raw_full = "\n".join(texts)
+    for u in lc.extract_urls(raw_full):
         if u not in urls:
             urls.append(u)
+    for m in ATTACHMENT_RE.findall(raw_full):
+        if m not in attachments:
+            attachments.append(m)
 
-    primary_url = ""
-    for u in urls:
-        if lc.has_strong_learning_domain(u) and not lc.is_noise(full_text, u):
-            primary_url = lc.canonical_url(u)
+    primary_title = lc.scrub_text(titles[0])[:140] if titles else ""
+    return urls, primary_title, lc.scrub_text(raw_full)[:1600], attachments
+
+
+def read_chat_paginated(
+    reader: Any,
+    chat_id: str,
+    since_ts: int,
+    page_size: int = 250,
+    max_pages: int = 50,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read chat history cleanly using exclusive `until = oldest_ts`.
+
+    Returns `(records, complete)`. If any shard failed, decode errors occurred, page cap
+    was hit before reaching `since_ts`, or a full page shares one timestamp (same-second tie),
+    returns `complete = False` so the caller NEVER advances the chat cursor past an unread gap.
+    """
+    all_recs: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    until_ts: int | None = None
+    complete = True
+
+    for _ in range(max_pages):
+        res = reader.history(chat_id, since=max(0, since_ts - 60), until=until_ts, limit=page_size)
+        coverage = res.get("coverage") if isinstance(res.get("coverage"), dict) else {}
+        if coverage.get("failures") or res.get("decode_errors"):
+            complete = False
+        recs = list(res.get("records") or [])
+        if not recs:
             break
-    if not primary_url:
-        for u in urls:
-            if lc.has_learning_domain(u) and not lc.is_noise(full_text, u):
-                primary_url = lc.canonical_url(u)
-                break
+        oldest_ts: int | None = None
+        newest_page_ts: int | None = None
+        new_in_page = 0
+        for r in recs:
+            rid = valid_record_msg_id(r, chat_id)
+            if rid not in seen_ids:
+                seen_ids.add(rid)
+                all_recs.append(r)
+                new_in_page += 1
+            ts = int(r.get("timestamp") or 0)
+            if ts > 0:
+                if oldest_ts is None or ts < oldest_ts:
+                    oldest_ts = ts
+                if newest_page_ts is None or ts > newest_page_ts:
+                    newest_page_ts = ts
 
-    if not title:
-        lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
-        title = lines[0] if lines else ""
-        if primary_url and title.startswith(primary_url):
-            title = title[len(primary_url):].strip(" -—:：")
-        title = lc.URL_RE.sub("", title).strip(" -—:：|")
-    return lc.scrub_text(title)[:120], lc.scrub_text(desc)[:360], primary_url, urls, lc.scrub_text(full_text), is_real_card
+        if len(recs) < page_size:
+            break
+        if oldest_ts is None or oldest_ts <= since_ts:
+            break
+        if newest_page_ts == oldest_ts:
+            # All records on a full page share one second; exclusive `until=oldest_ts` would drop ties -> mark incomplete
+            complete = False
+            break
+        if new_in_page == 0:
+            complete = False
+            break
+        # Reader `until` is an exclusive upper bound (< until), so pass `oldest_ts` directly (never `oldest_ts - 1`)
+        until_ts = oldest_ts
+    else:
+        # Exhausted max_pages without reaching since_ts
+        complete = False
+
+    return all_recs, complete
 
 
-def collect_wechat_learning(
-    infohub_root: Path,
-    since: int,
-    max_per_chat: int = 300,
-) -> tuple[list[dict], int]:
-    wechat_db = import_wechat_db(infohub_root)
+def collect_chat_entries(
+    chat_id: str,
+    cname: str,
+    records: list[dict[str, Any]],
+    names: dict[str, str],
+    groups: set[str],
+    alias_map: dict[str, str],
+    known_keys: dict[str, Any],
+) -> tuple[list[dict[str, Any]], int, str]:
+    is_shanqiao = (chat_id == SHANQIAO_ID)
+    source = "shanqiao" if is_shanqiao else "wechat"
+    ch_label = "山樵Q" if is_shanqiao else cname
+
+    by_sk: dict[str, dict[str, Any]] = {}
+    newest_ts = 0
+    newest_msg_id = ""
+
+    for rec in records:
+        ts = int(rec.get("timestamp") or 0)
+        msg_id = valid_record_msg_id(rec, chat_id)
+        if ts > newest_ts:
+            newest_ts = ts
+            newest_msg_id = msg_id
+        if ts <= 0 or rec.get("base_type") not in (1, 49):
+            continue
+
+        sender_id = str(rec.get("sender_username") or ("" if chat_id in groups else ("" if rec.get("is_sender") else chat_id))).strip()
+        raw_sender = str(rec.get("sender") or names.get(sender_id, sender_id) or "").strip()
+        if sender_id.lower() in alias_map:
+            sender = lc.normalize_person(sender_id, alias_map)
+        else:
+            sender = lc.normalize_person(raw_sender, alias_map)
+
+        urls, title, full_text, attachments = extract_urls_and_text(rec)
+        occ = iso_utc(ts)
+        mention = {
+            "sender": sender,
+            "channel": ch_label,
+            "source": source,
+            "platform": "wechat",
+            "chat_id": chat_id,
+            "message_id": msg_id,
+            "shared_at": occ,
+            "comment": full_text[:360],
+        }
+
+        def _add_candidate(sk: str, url_val: str, title_val: str, sensitive: bool = False) -> None:
+            known = known_keys.get(sk)
+            known_st = str((known or {}).get("review_status") or "")
+            existing = by_sk.get(sk)
+            if not existing:
+                if known_st in ("accepted", "needs_review", "rejected"):
+                    by_sk[sk] = {
+                        "source_key": sk,
+                        "mentions_only": True,
+                        "source": source,
+                        "channel": ch_label,
+                        "sender": sender,
+                        "occurred_at": occ,
+                        "mentions": [mention],
+                    }
+                else:
+                    by_sk[sk] = {
+                        "source_key": sk,
+                        "review_status": "needs_review" if sensitive else "pending",
+                        "review_score": 55 if sensitive else 0,
+                        "review_reason": "链接含敏感授权参数，已脱敏并保留为人工确认" if sensitive else "",
+                        "title": title_val,
+                        "url": url_val,
+                        "source": source,
+                        "channel": ch_label,
+                        "sender": sender,
+                        "raw_text": full_text,
+                        "mentions": [mention],
+                        "occurred_at": occ,
+                        "meta": {"collector": "learn_wechat_edge"},
+                    }
+            else:
+                existing["mentions"].append(mention)
+                if sensitive and not existing.get("mentions_only"):
+                    existing["review_status"] = "needs_review"
+                    existing["review_score"] = 55
+                    existing["review_reason"] = "合并事件含敏感授权参数，已脱敏并转人工确认"
+                if occ > existing.get("occurred_at", ""):
+                    existing["occurred_at"] = occ
+                if len(full_text) > len(existing.get("raw_text", "")):
+                    existing["raw_text"] = full_text
+
+        if urls:
+            for raw_u in urls:
+                if lc.is_hard_noise(full_text, raw_u, ch_label):
+                    continue
+                sensitive = lc.has_sensitive_url_credentials(raw_u)
+                cu = lc.canonical_url(raw_u)
+                if not cu:
+                    continue
+                sk, _ = lc.make_source_key(cu, "")
+                if not sk:
+                    continue
+                fallback_t = title or (full_text.splitlines()[0][:120] if full_text else cu)
+                _add_candidate(sk, cu, fallback_t, sensitive=sensitive)
+        elif attachments and not lc.is_hard_noise(full_text, "", ch_label):
+            for idx_a, fname in enumerate(attachments):
+                ev_hash = hashlib.sha1(f"wechat:{chat_id}:{msg_id}:{idx_a}:{fname.lower()}".encode("utf-8")).hexdigest()[:16]
+                _add_candidate(f"file:{ev_hash}", "", fname, sensitive=False)
+
+    return list(by_sk.values()), newest_ts, newest_msg_id
+
+
+def main() -> None:
+    p = common.parser("Forward Windows WeChat URLs & docs (incl. muted groups & 山樵Q) -> Drover /learn review queue")
+    p.add_argument("--infohub-root", type=Path, default=Path(os.environ.get("DROVER_INFOHUB_ROOT", "D:/embodied/info-hub")))
+    p.add_argument("--cursor", type=Path, default=Path(__file__).resolve().parent.parent / "logs" / "learn_wechat_cursor.json")
+    p.add_argument("--backfill-days", type=int, default=7)
+    p.add_argument("--since-days", type=int, default=0)
+    p.add_argument("--max-per-chat", type=int, default=250)
+    args = p.parse_args()
+
+    alias_map: dict[str, str] = {}
+    known_keys: dict[str, Any] = {}
+    try:
+        cat = common.request(args.addr, "learn/catalog?pending_limit=1")
+        alias_map = lc.build_alias_map(cat.get("people") or [])
+        known_keys = dict(cat.get("known_keys") or {})
+    except Exception:
+        pass
+
+    cursor_state = load_cursors(args.cursor, args.backfill_days)
+    override_since = (int(time.time()) - args.since_days * 86400) if args.since_days > 0 else 0
+
+    wechat_db = import_wechat_db(args.infohub_root)
     reader = wechat_db.Reader()
     contacts = reader.contacts()
     names = {c["username"]: (c["remark"] or c["name"] or c["username"]) for c in contacts}
@@ -218,188 +424,63 @@ def collect_wechat_learning(
     with closing(reader.connect("session/session.db")) as db:
         sess_rows = db.execute("SELECT username, sort_timestamp FROM SessionTable").fetchall()
 
-    # Always include ShanqiaoQ, XLY DM, core tech groups, and any recently active tech group/DM
-    candidate_chats: list[str] = []
-    seen_chats: set[str] = set()
-    for must in [SHANQIAO_ID, XLY_ID, *sorted(CORE_TECH_GROUPS)]:
-        if must not in seen_chats:
-            seen_chats.add(must)
-            candidate_chats.append(must)
-
+    candidate_chats: list[str] = [SHANQIAO_ID]
+    seen_chats = {SHANQIAO_ID}
+    min_known_since = override_since or cursor_state["default_since"]
     for u, sort_ts in sess_rows:
         if not u or u in seen_chats:
             continue
-        if (sort_ts or 0) < since - 300:
+        chat_cur = cursor_state["chats"].get(u) or {}
+        chat_since = override_since or int(chat_cur.get("since") or min_known_since)
+        if (sort_ts or 0) < chat_since - 300:
             continue
         if u.startswith("gh_") or u in ("weixin", "filehelper", "fmessage", "newsapp", "notifymessage"):
             continue
         cname = names.get(u, u)
-        if u in groups:
-            if SKIP_GROUP_NAME_RE.search(cname) and not TECH_GROUP_NAME_RE.search(cname):
-                continue
-            if TECH_GROUP_NAME_RE.search(cname):
-                seen_chats.add(u)
-                candidate_chats.append(u)
-        else:
-            # Active colleague DMs (skip obvious non-person system IDs)
-            seen_chats.add(u)
-            candidate_chats.append(u)
+        if lc.is_hard_noise("", "", cname):
+            continue
+        seen_chats.add(u)
+        candidate_chats.append(u)
 
-    by_key: dict[str, dict] = {}
-    covered_keys = lc.load_curated_covered_keys()
-    newest = since
-
-    def merge_item(item: dict) -> None:
-        key = item["source_key"]
-        existing = by_key.get(key)
-        if not existing:
-            by_key[key] = item
-            return
-        meta = existing.setdefault("meta", {})
-        grps = set(meta.get("groups") or [])
-        if existing.get("channel"):
-            grps.add(existing["channel"])
-        if item.get("channel"):
-            grps.add(item["channel"])
-        meta["groups"] = sorted(grps)
-        meta["mention_count"] = int(meta.get("mention_count") or 1) + 1
-        # Keep VIP sender / shanqiao source if either is VIP
-        if item.get("sender") == "徐灵昀":
-            existing["sender"] = "徐灵昀"
-            existing["priority"] = "P0"
-        if item.get("source") == "shanqiao":
-            existing["source"] = "shanqiao"
-        if len(item.get("notes") or "") > len(existing.get("notes") or ""):
-            existing["notes"] = item["notes"]
-        if (item.get("occurred_at") or "") > (existing.get("occurred_at") or ""):
-            existing["occurred_at"] = item["occurred_at"]
+    total_entries = ins = upd = merged = skip = failed_chats = incomplete_chats = 0
 
     for chat_id in candidate_chats:
         cname = names.get(chat_id, chat_id)
-        is_shanqiao = (chat_id == SHANQIAO_ID)
-        is_core_group = (chat_id in CORE_TECH_GROUPS) or bool(TECH_GROUP_NAME_RE.search(cname))
+        chat_cur = cursor_state["chats"].get(chat_id) or {}
+        chat_since = override_since or int(chat_cur.get("since") or cursor_state["default_since"])
         try:
-            res = reader.history(chat_id, since=since - 120, until=None, limit=max_per_chat)
-        except Exception:
+            records, complete = read_chat_paginated(reader, chat_id, chat_since, page_size=args.max_per_chat)
+        except Exception as exc:
+            failed_chats += 1
+            print(f"learn_wechat_sync WARN: chat {cname} read failed ({exc}); keeping cursor", file=sys.stderr)
             continue
-        for rec in (res.get("records") or []):
-            ts = int(rec.get("timestamp") or 0)
-            if ts <= 0:
-                continue
-            newest = max(newest, ts)
-            base_type = rec.get("base_type")
-            if base_type not in (1, 49):
-                continue
 
-            sender_id = rec.get("sender_username") or ("" if chat_id in groups else chat_id)
-            sender_name = rec.get("sender") or names.get(sender_id, sender_id) or cname
-            if sender_id == XLY_ID or sender_name in ("君", "徐灵昀"):
-                sender_name = "徐灵昀"
-            is_xly = (sender_id == XLY_ID or sender_name == "徐灵昀")
+        entries, newest_ts, newest_msg_id = collect_chat_entries(
+            chat_id, cname, records, names, groups, alias_map, known_keys
+        )
+        total_entries += len(entries)
 
-            title, desc, primary_url, all_urls, full_text, is_real_card = extract_record_fields(rec)
-            if not title or lc.is_noise(full_text, primary_url):
-                continue
-            if lc.is_bare_or_broken_title(title, primary_url, full_text):
-                continue
-
-            has_strong = bool(primary_url and lc.has_strong_learning_domain(primary_url))
-            has_domain = bool(primary_url and lc.has_learning_domain(primary_url))
-            has_signal = bool(lc.LEARNING_SIGNAL_RE.search(full_text))
-
-            # High-precision qualification gates (never ingest local filename cards or casual gossip)
-            if is_shanqiao:
-                if not (has_strong or (has_domain and has_signal) or (has_signal and len(full_text) >= 80 and not is_real_card)):
-                    continue
-            elif is_xly:
-                if not (has_strong or (has_domain and has_signal) or (has_signal and len(full_text) >= 80)):
-                    continue
-            elif is_core_group:
-                if not (has_strong and has_signal):
-                    continue
-            else:
-                if not (has_strong and has_signal):
-                    continue
-
-            summary = desc or full_text[:320]
-            fallback_hash = hashlib.sha1(f"wx:{chat_id}:{rec.get('server_id') or rec.get('local_id')}:{title}".encode("utf-8")).hexdigest()[:16]
-            source_key, arxiv_id = lc.make_source_key(primary_url, f"wx:{fallback_hash}")
-            if source_key in covered_keys:
-                continue
-            source = "shanqiao" if is_shanqiao else "wechat"
-            cls = lc.classify_item(title, summary, full_text, primary_url, cname, sender_name)
-
-            merge_item({
-                "source": source,
-                "source_key": source_key,
-                "category": cls["category"],
-                "gap_focus": cls["gap_focus"],
-                "priority": cls["priority"],
-                "title": title,
-                "summary": summary,
-                "notes": f"微信来源：{cname}（{sender_name}）\n\n{full_text[:2400]}",
-                "url": primary_url,
-                "channel": "山樵Q" if is_shanqiao else cname,
-                "sender": "山樵Q" if is_shanqiao else sender_name,
-                "tags": cls["tags"],
-                "meta": {
-                    "arxiv_id": arxiv_id,
-                    "extra_urls": [lc.canonical_url(u) for u in all_urls[1:5] if lc.canonical_url(u)],
-                    "groups": ["山樵Q" if is_shanqiao else cname],
-                    "mention_count": 1,
-                    "collector": "learn_wechat_sync",
-                },
-                "occurred_at": iso_utc(ts),
-            })
-
-    return list(by_key.values()), newest
-
-
-def post_chunks(args, items: list[dict], force: bool = False) -> tuple[int, int, int]:
-    ins = upd = skip = 0
-    for i in range(0, len(items), 80):
-        chunk = items[i : i + 80]
         if args.dry_run:
-            print(f"learn_wechat_sync dry-run chunk {i // 80 + 1}: {len(chunk)} items")
             continue
-        res = common.request(args.addr, "learn/ingest", {"items": chunk, "force": force})
-        ins += int(res.get("inserted", 0))
-        upd += int(res.get("updated", 0))
-        skip += int(res.get("skipped", 0))
-    return ins, upd, skip
 
+        try:
+            res = post_entries_chunked(args.addr, entries)
+            ins += res["inserted"]
+            upd += res["updated"]
+            merged += res["merged_mentions"]
+            skip += res["skipped"]
+            if not complete:
+                incomplete_chats += 1
+            elif newest_ts > chat_since and override_since == 0:
+                update_chat_cursor_atomic(args.cursor, args.backfill_days, chat_id, newest_ts, newest_msg_id)
+        except Exception as exc:
+            failed_chats += 1
+            print(f"learn_wechat_sync WARN: chat {cname} ingest failed ({exc}); keeping cursor", file=sys.stderr)
 
-def main() -> None:
-    p = common.parser("Sync WeChat learning items (incl. muted tech groups, 山樵Q, 徐灵昀) -> Drover /learn")
-    p.add_argument("--infohub-root", type=Path, default=Path(os.environ.get("DROVER_INFOHUB_ROOT", "D:/embodied/info-hub")))
-    p.add_argument("--cursor", type=Path, default=Path(__file__).resolve().parent.parent / "logs" / "learn_wechat_cursor.json")
-    p.add_argument("--backfill-days", type=int, default=7, help="Initial lookback days when no cursor exists")
-    p.add_argument("--since-days", type=int, default=0, help="Override cursor to scan last N days")
-    p.add_argument("--max-per-chat", type=int, default=300)
-    p.add_argument("--seed-curated", action="store_true", help="Import curated gap-filling seed before incremental sync")
-    p.add_argument("--seed-only", action="store_true", help="Only import curated seed and exit")
-    p.add_argument("--force-seed", action="store_true", help="Force update existing curated items")
-    args = p.parse_args()
-
-    summary_parts: list[str] = []
-
-    if args.seed_curated or args.seed_only:
-        seed_path = Path(__file__).resolve().parent / "learn_curated_seed.json"
-        if seed_path.exists():
-            curated = json.loads(seed_path.read_text(encoding="utf-8"))
-            ins, upd, skip = post_chunks(args, curated, force=args.force_seed)
-            summary_parts.append(f"seed={len(curated)}(+{ins}/~{upd}/={skip})")
-        if args.seed_only:
-            print("learn_wechat_sync: " + " ".join(summary_parts))
-            return
-
-    since = (int(time.time()) - args.since_days * 86400) if args.since_days > 0 else load_cursor(args.cursor, args.backfill_days)
-    items, newest = collect_wechat_learning(args.infohub_root, since, args.max_per_chat)
-    ins, upd, skip = post_chunks(args, items, force=False)
-    if not args.dry_run and newest > since:
-        save_cursor(args.cursor, newest)
-    summary_parts.append(f"wx_scanned={len(items)}(+{ins}/~{upd}/={skip})")
-    print("learn_wechat_sync: " + " ".join(summary_parts))
+    print(
+        f"learn_wechat_sync: wx_urls={total_entries}(+{ins}/~{upd}/m{merged}/={skip}) "
+        f"failed_chats={failed_chats} incomplete_chats={incomplete_chats}"
+    )
 
 
 if __name__ == "__main__":

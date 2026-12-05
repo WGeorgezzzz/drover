@@ -8,6 +8,8 @@ from gpu_collect import allowed, aliases, decode_gpus, host_specs, tier_for
 from quota_collect import agy_snapshot, codex
 from feishu_collect import ps_literal
 import watchdog_collect
+import learn_classifier as lc
+import learn_sync
 
 
 class CollectorTests(unittest.TestCase):
@@ -96,6 +98,149 @@ class CollectorTests(unittest.TestCase):
         self.assertIn("--user-id", argv)
         self.assertNotIn("--open-id", argv)
         self.assertIn("watchdog_collect.py", watchdog_collect.SYNCED_COLLECTORS)
+
+    def test_learn_classifier_and_review_payload(self):
+        # Canonicalization & source keys
+        sk1, aid1 = lc.make_source_key("https://arxiv.org/html/2611.26596v1", "")
+        sk2, aid2 = lc.make_source_key("https://arxiv.org/abs/2611.26596", "")
+        self.assertEqual(sk1, "arxiv:2611.26596")
+        self.assertEqual(sk1, sk2)
+        self.assertEqual(aid1, aid2)
+        sk_x, _ = lc.make_source_key("https://twitter.com/foo/status/2128667849308983457?s=20", "")
+        self.assertEqual(sk_x, "x:2128667849308983457")
+
+        # Distinct GitHub docs must NOT collide onto repo key; generic query params like `s` preserved
+        sk_doc1, _ = lc.make_source_key("https://github.com/org/repo/blob/main/control.md", "")
+        sk_doc2, _ = lc.make_source_key("https://github.com/org/repo/blob/main/vision.md", "")
+        sk_repo, _ = lc.make_source_key("https://github.com/org/repo", "")
+        self.assertEqual(sk_repo, "gh:org/repo")
+        self.assertNotEqual(sk_doc1, sk_repo)
+        self.assertNotEqual(sk_doc1, sk_doc2)
+        sk_q1, _ = lc.make_source_key("https://example.org/book?s=ch1", "")
+        sk_q2, _ = lc.make_source_key("https://example.org/book?s=ch2", "")
+        self.assertNotEqual(sk_q1, sk_q2)
+
+        # Path containing `10.` (DOI, Oct arXiv) must NOT be misclassified as private IP; bad ports must not crash
+        self.assertFalse(lc.is_hard_noise("", "https://arxiv.org/abs/2310.01234", "paper群"))
+        self.assertFalse(lc.is_hard_noise("", "https://doi.org/10.1145/1234567", "paper群"))
+        self.assertTrue(lc.is_hard_noise("", "http://10.0.0.5:8080/admin", "paper群"))
+        self.assertTrue(lc.is_hard_noise("", "https://applink.feishu.cn/client/message/open?id=1", "技术群"))
+        self.assertFalse(lc.is_hard_noise("公开文档", "https://roboparty.feishu.cn/wiki/abc", "技术群"))
+        self.assertEqual(lc.expand_short_url("https://t.co:99999/badport"), "https://t.co:99999/badport")
+
+        # Credential detection & sanitization
+        cred_url = "https://user:pass@docs.example.com/file?token=secret123&page=2"
+        self.assertTrue(lc.has_sensitive_url_credentials(cred_url))
+        san = lc.sanitize_url_for_display(cred_url)
+        self.assertNotIn("secret123", san)
+        self.assertNotIn("user:pass", san)
+        self.assertIn("page=2", san)
+
+        # Narrow hard-noise gate: allows bare arXiv/X/blogs, blocks commerce/meetings/self-promo
+        self.assertFalse(lc.is_hard_noise("https://arxiv.org/abs/2611.37700", "https://arxiv.org/abs/2611.37700", "HomeParty Bench"))
+        self.assertFalse(lc.is_hard_noise("", "https://cleo.blog/", "Humanoid Party OS"))
+        self.assertTrue(lc.is_hard_noise("发糖视频", "https://x.com/RoboPartyLab/status/123", "吃喝玩乐"))
+        self.assertTrue(lc.is_hard_noise("入会链接", "https://meeting.dingtalk.com/j/abc", "技术群"))
+
+        # Person alias normalization
+        amap = lc.build_alias_map([
+            {"name": "徐灵昀", "aliases": ["君", "wxid_tuqsssc7jxlv11"]},
+            {"name": "叶雷", "aliases": []},
+        ])
+        self.assertEqual(lc.normalize_person("君", amap), "徐灵昀")
+        self.assertEqual(lc.normalize_person("叶雷 哈工大 上海创智学院", amap), "叶雷")
+
+        # Review payload validation: float string score, score/decision consistency gate, bad score fallback
+        cand = {
+            "source_key": "arxiv:2612.01678",
+            "url": "https://arxiv.org/abs/2612.01678",
+            "source": "wechat",
+            "channel": "技术群",
+            "sender": "孙俊涵",
+            "raw_text": "看这篇",
+            "mentions": [{"sender": "孙俊涵", "channel": "技术群", "source": "wechat", "shared_at": "2026-12-05T10:00:00Z", "comment": "看这篇"}],
+            "occurred_at": "2026-12-05T10:00:00Z",
+            "fetched_title": "Test Paper",
+            "fetched_desc": "Abstract",
+            "inferred_kind": "paper",
+        }
+        p_merge = learn_sync.build_ingest_payload(cand, {
+            "decision": "accept",
+            "score": "85.5",
+            "reason": "高价值",
+            "kind": "paper",
+            "clean_title": "测试论文",
+            "summary": "核心摘要",
+            "tags": ["RL"],
+            "merge_block_id": "blk-1",
+        }, {"blk-1"})
+        self.assertEqual(p_merge["block_id"], "blk-1")
+        self.assertEqual(p_merge["review_score"], 86)
+        self.assertNotIn("new_block", p_merge)
+
+        # Contradictory accept with score=5 must downgrade to needs_review
+        p_low = learn_sync.build_ingest_payload(cand, {
+            "decision": "accept",
+            "score": 5,
+            "reason": "低分却写accept",
+            "clean_title": "矛盾样本",
+        }, {"blk-1"})
+        self.assertEqual(p_low["review_status"], "needs_review")
+
+        # Malformed NaN score must safely keep pending without raising
+        p_nan = learn_sync.build_ingest_payload(cand, {
+            "decision": "accept",
+            "score": "NaN",
+        }, {"blk-1"})
+        self.assertEqual(p_nan["review_status"], "pending")
+
+        p_new = learn_sync.build_ingest_payload(cand, {
+            "decision": "accept",
+            "score": 82,
+            "reason": "新主题",
+            "clean_title": "测试论文",
+            "summary": "核心摘要",
+            "merge_block_id": "nonexistent",
+            "new_block_group": "grp-1",
+            "new_block": {"category": "rl", "gap_focus": "RL骨架", "priority": "P1", "title": "新块"},
+        }, {"blk-1"})
+        self.assertNotIn("block_id", p_new)
+        self.assertEqual(p_new["new_block_group"], "grp-1")
+        self.assertEqual(p_new["new_block"]["title"], "新块")
+
+        p_pend = learn_sync.build_ingest_payload(cand, None, {"blk-1"})
+        self.assertEqual(p_pend["review_status"], "pending")
+
+        # IPv6 literal bracket preservation & Bilibili multi-part episode key & generic `feature` param
+        ipv6_u = lc.canonical_url("https://[2606:4700:4700::1111]:8443/doc?feature=v2")
+        self.assertEqual(ipv6_u, "https://[2606:4700:4700::1111]:8443/doc?feature=v2")
+        sk_b1, _ = lc.make_source_key("https://www.bilibili.com/video/BV1JUbxeMEsL?p=1", "")
+        sk_b2, _ = lc.make_source_key("https://www.bilibili.com/video/BV1JUbxeMEsL?p=2", "")
+        self.assertEqual(sk_b1, "bili:BV1JUbxeMEsL")
+        self.assertEqual(sk_b2, "bili:BV1JUbxeMEsL:p2")
+        sk_f1, _ = lc.make_source_key("https://example.org/docs?feature=a", "")
+        sk_f2, _ = lc.make_source_key("https://example.org/docs?feature=b", "")
+        self.assertNotEqual(sk_f1, sk_f2)
+
+        # Out-of-range score (101) rejected -> pending; reject with score=55 -> needs_review
+        p_oob = learn_sync.build_ingest_payload(cand, {"decision": "accept", "score": 101, "clean_title": "OOB"}, set())
+        self.assertEqual(p_oob["review_status"], "pending")
+        p_mid_rej = learn_sync.build_ingest_payload(cand, {"decision": "reject", "score": 55, "clean_title": "Mid"}, set())
+        self.assertEqual(p_mid_rej["review_status"], "needs_review")
+
+        # WeChat string "0" server_id & nested forwarded URL extraction
+        import learn_wechat_sync as lws
+        id1 = lws.valid_record_msg_id({"server_id": "0", "database": "msg_0.db", "local_id": 101, "timestamp": 1000}, "c1")
+        id2 = lws.valid_record_msg_id({"server_id": "0", "database": "msg_0.db", "local_id": 102, "timestamp": 1000}, "c1")
+        self.assertNotEqual(id1, id2)
+        self.assertNotEqual(id1, "0")
+        urls_f, _, _, _ = lws.extract_urls_and_text({
+            "base_type": 49,
+            "title": "合集",
+            "forwarded": [{"title": "子卡片", "link": "https://arxiv.org/abs/2612.01678"}],
+        })
+        self.assertIn("https://arxiv.org/abs/2612.01678", urls_f)
+
 
 
 

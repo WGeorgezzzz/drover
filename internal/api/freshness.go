@@ -141,7 +141,8 @@ func (s *Server) pageFreshness() map[string]Row {
 	// 5. /learn (待学清单)
 	learnAutoIng := queryScalarTimestamp(db, "SELECT COALESCE(MAX(ingested_at), '') FROM learning_items WHERE source != 'manual'")
 	learnAutoUpd := queryScalarTimestamp(db, "SELECT COALESCE(MAX(updated_at), '') FROM learning_items WHERE source != 'manual'")
-	learnDBAt := latestTimestamp(learnAutoIng, learnAutoUpd)
+	learnEntryUpd := queryScalarTimestamp(db, "SELECT COALESCE(MAX(updated_at), '') FROM learning_entries WHERE source != 'manual'")
+	learnDBAt := latestTimestamp(learnAutoIng, learnAutoUpd, learnEntryUpd)
 	if learnDBAt == "" {
 		learnDBAt = latestTimestamp(
 			queryScalarTimestamp(db, "SELECT COALESCE(MAX(ingested_at), '') FROM learning_items"),

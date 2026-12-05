@@ -71,12 +71,7 @@ func (s *Server) domainRoutes() {
 	s.crud("inbox", "inbox_items", "inbox.updated", "triage_status topic digest kind priority ai_organized tags_json meta_json", false, false)
 	s.route("POST "+prefix+"/ingest", s.ingest)
 	s.route("POST "+prefix+"/inbox/{id}/convert-task", s.convert)
-	s.listing("learn", "learning_items", "", "source category status priority sender channel", "CASE status WHEN 'learning' THEN 0 WHEN 'to_learn' THEN 1 WHEN 'learned' THEN 2 ELSE 3 END, priority, occurred_at DESC")
-	s.route("GET "+prefix+"/learn/{id}", func(r *http.Request, b Row) (any, error) {
-		return store.Get(s.S.DB, "learning_items", r.PathValue("id"))
-	})
-	s.crud("learn", "learning_items", "learn.updated", "source source_key category gap_focus status priority title summary notes url channel sender tags_json meta_json occurred_at", true, true)
-	s.route("POST "+prefix+"/learn/ingest", s.learnIngest)
+	s.learnRoutes()
 	for _, kind := range []string{"tasks", "ablation/arms"} {
 		s.route("POST "+prefix+"/"+kind+"/{id}/dispatch", func(r *http.Request, b Row) (any, error) {
 			var row Row
