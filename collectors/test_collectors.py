@@ -99,6 +99,74 @@ class CollectorTests(unittest.TestCase):
         self.assertNotIn("--open-id", argv)
         self.assertIn("watchdog_collect.py", watchdog_collect.SYNCED_COLLECTORS)
 
+    def test_watchdog_inbox_health_avoids_quiet_period_false_positive(self):
+        import datetime as dt
+        import sqlite3
+
+        now = dt.datetime(2026, 12, 5, 21, 15, 0, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            hub_db = Path(tmp) / "hub.db"
+            con = sqlite3.connect(hub_db)
+            con.execute(
+                "CREATE TABLE polls (id INTEGER PRIMARY KEY, layer TEXT, source TEXT, started_at REAL, finished_at REAL, status TEXT, error TEXT)"
+            )
+            # Upstream sync succeeded 12 minutes ago (0 new messages during overnight quiet hours)
+            con.execute(
+                "INSERT INTO polls (layer, source, started_at, finished_at, status, error) VALUES ('sync', 'all', ?, ?, 'ok', NULL)",
+                (now.timestamp() - 740, now.timestamp() - 720),
+            )
+            con.commit()
+            con.close()
+
+            # 1. Quiet hours: MAX(ingested_at) is 180m old, but infohub sync (2m ago) and hub.db poll (12m ago) are fresh -> OK
+            issues = watchdog_collect._check_inbox_health(
+                now=now,
+                infohub_last_ok_at="2026-12-05T21:13:00Z",
+                max_inbox_ing="2026-12-05T18:15:00Z",
+                infohub_db=hub_db,
+            )
+            self.assertEqual(issues, [])
+
+            # 2. drover-infohub-sync stalled (>30m) -> inbox_stale
+            issues_sync = watchdog_collect._check_inbox_health(
+                now=now,
+                infohub_last_ok_at="2026-12-05T20:30:00Z",
+                max_inbox_ing="2026-12-05T18:15:00Z",
+                infohub_db=hub_db,
+            )
+            self.assertEqual([x["key"] for x in issues_sync], ["inbox_stale"])
+
+            # 3. infohub.service upstream poll stalled (>60m) with latest error -> infohub_poll_stale
+            con = sqlite3.connect(hub_db)
+            con.execute("DELETE FROM polls")
+            con.execute(
+                "INSERT INTO polls (layer, source, started_at, finished_at, status, error) VALUES ('sync', 'all', ?, ?, 'ok', NULL)",
+                (now.timestamp() - 4600, now.timestamp() - 4500),
+            )
+            con.execute(
+                "INSERT INTO polls (layer, source, started_at, finished_at, status, error) VALUES ('sync', 'all', ?, ?, 'error', 'token expired')",
+                (now.timestamp() - 600, now.timestamp() - 590),
+            )
+            con.commit()
+            con.close()
+            issues_poll = watchdog_collect._check_inbox_health(
+                now=now,
+                infohub_last_ok_at="2026-12-05T21:13:00Z",
+                max_inbox_ing="2026-12-05T18:15:00Z",
+                infohub_db=hub_db,
+            )
+            self.assertEqual([x["key"] for x in issues_poll], ["infohub_poll_stale"])
+            self.assertIn("token expired", issues_poll[0]["detail"])
+
+            # 4. Legacy fallback (no infohub_last_ok_at, no hub.db): stale ingested_at >120m still flags inbox_stale
+            issues_fb = watchdog_collect._check_inbox_health(
+                now=now,
+                infohub_last_ok_at=None,
+                max_inbox_ing="2026-12-05T18:15:00Z",
+                infohub_db=Path(tmp) / "missing.db",
+            )
+            self.assertEqual([x["key"] for x in issues_fb], ["inbox_stale"])
+
     def test_learn_classifier_and_review_payload(self):
         # Canonicalization & source keys
         sk1, aid1 = lc.make_source_key("https://arxiv.org/html/2611.26596v1", "")

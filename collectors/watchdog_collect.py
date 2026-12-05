@@ -29,12 +29,15 @@ OWNER_OPEN_ID = os.getenv("DROVER_OWNER_OPEN_ID", "ou_6d5c3f4bef3510b36049813bf3
 REPO_DIR = Path(os.getenv("DROVER_REPO_DIR", "/srv/drover/workspace/projects/drover"))
 OPT_COLLECTORS_DIR = Path(os.getenv("DROVER_COLLECTORS_DIR", "/opt/drover/collectors"))
 DROVER_DB = Path(os.getenv("DROVER_DB", "/opt/drover/drover.db"))
+INFOHUB_DB = Path(os.getenv("DROVER_INFOHUB_DB", "/opt/infohub/data/hub.db"))
 ABLATION_DOCS_DIR = Path("/home/drover/embodied/docs/automations/ablation")
 STATE_FILE = Path(os.getenv("DROVER_WATCHDOG_STATE", "/opt/drover/automations/state/watchdog_state.json"))
 
 REPAIR_COOLDOWN_S = 2 * 3600
 ALERT_COOLDOWN_S = 12 * 3600
 BOOT_GRACE_S = 5 * 60
+INBOX_SYNC_STALE_MIN = 30.0
+INFOHUB_POLL_STALE_MIN = 60.0
 
 SYNCED_COLLECTORS = (
     "cockpit_sync.py",
@@ -76,6 +79,91 @@ def _age_minutes(ts: str | None, now: dt.datetime) -> float | None:
     if not d:
         return None
     return (now - d).total_seconds() / 60.0
+
+
+def _unix_age_minutes(ts: float | int | None, now: dt.datetime) -> float | None:
+    if ts is None:
+        return None
+    try:
+        val = float(ts)
+    except (TypeError, ValueError):
+        return None
+    if val <= 0:
+        return None
+    if val > 1e11:
+        val /= 1000.0
+    return (now.timestamp() - val) / 60.0
+
+
+def _check_inbox_health(
+    now: dt.datetime,
+    infohub_last_ok_at: str | None,
+    max_inbox_ing: str | None,
+    infohub_db: Path | None = None,
+    uptime_s: float = 99999.0,
+) -> list[dict]:
+    """Check actual InfoHub->Drover sync & upstream poll freshness instead of only MAX(ingested_at).
+
+    Because inbox_items.ingested_at only advances on INSERT of a brand-new source_key,
+    overnight quiet hours with 0 new messages would falsely trigger inbox_stale even when
+    infohub.service and drover-infohub-sync.timer are both healthy.
+    """
+    issues: list[dict] = []
+
+    # Stage B: drover-infohub-sync.timer -> Drover /api/v1/ingest (5m cadence)
+    if uptime_s > BOOT_GRACE_S:
+        if infohub_last_ok_at:
+            sync_age = _age_minutes(infohub_last_ok_at, now)
+            if sync_age is not None and sync_age > INBOX_SYNC_STALE_MIN:
+                issues.append({
+                    "key": "inbox_stale",
+                    "detail": f"收件箱同步（drover-infohub-sync）已 {sync_age:.0f} 分钟未成功刷新（last_ok_at={infohub_last_ok_at}）",
+                })
+        else:
+            inbox_age = _age_minutes(max_inbox_ing, now)
+            if inbox_age is not None and inbox_age > 120:
+                issues.append({
+                    "key": "inbox_stale",
+                    "detail": f"收件箱已 {inbox_age:.0f} 分钟无任何入库（infohub.service 或 drover-infohub-sync.timer 可能异常）",
+                })
+
+    # Stage A: infohub.service upstream sync poll into hub.db (20m cadence)
+    if infohub_db is not None and infohub_db.is_file():
+        con = None
+        try:
+            con = sqlite3.connect(f"file:{infohub_db}?mode=ro", uri=True, timeout=5)
+            last_ok_ts = con.execute(
+                "SELECT MAX(COALESCE(finished_at, started_at)) FROM polls WHERE layer='sync' AND status='ok'"
+            ).fetchone()[0]
+            latest_row = con.execute(
+                "SELECT status, error FROM polls WHERE layer='sync' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            poll_age = _unix_age_minutes(last_ok_ts, now)
+            err_hint = ""
+            if latest_row and latest_row[0] != "ok":
+                err_txt = str(latest_row[1] or latest_row[0] or "").strip()[:180]
+                if err_txt:
+                    err_hint = f"，最近轮询错误：{err_txt}"
+            if poll_age is not None and poll_age > INFOHUB_POLL_STALE_MIN:
+                issues.append({
+                    "key": "infohub_poll_stale",
+                    "detail": f"infohub.service 上游同步轮询已 {poll_age:.0f} 分钟无成功记录{err_hint}",
+                })
+            elif last_ok_ts is None and latest_row and latest_row[0] != "ok":
+                issues.append({
+                    "key": "infohub_poll_stale",
+                    "detail": f"infohub.service 上游同步轮询无成功记录{err_hint}",
+                })
+        except Exception as exc:
+            issues.append({
+                "key": "infohub_db_check_err",
+                "detail": f"检查 infohub hub.db 失败：{exc}",
+            })
+        finally:
+            if con is not None:
+                con.close()
+
+    return issues
 
 
 def _sha256(path: Path) -> str:
@@ -210,12 +298,17 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
     ext_issues: list[dict] = []
 
     # 1. Collector health from droverd
+    infohub_last_ok_at: str | None = None
+    uptime_s = 99999.0
     try:
         health = request(addr, "health/collectors")
         boot_dt = _parse_iso(health.get("boot_at"))
         uptime_s = (now - boot_dt).total_seconds() if boot_dt else 99999.0
         for c in health.get("collectors") or []:
             name = c.get("name", "")
+            if name == "infohub":
+                infohub_last_ok_at = c.get("last_ok_at") or None
+                continue
             if not name or name == "watchdog":
                 continue
             interval = int(c.get("interval_minutes") or 0)
@@ -295,6 +388,13 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
             max_inbox_ing = con.execute(
                 "SELECT MAX(ingested_at) FROM inbox_items WHERE source IN ('feishu','local_ai','wechat')"
             ).fetchone()[0] or ""
+            if not infohub_last_ok_at:
+                try:
+                    row = con.execute("SELECT last_ok_at FROM collector_runs WHERE name='infohub'").fetchone()
+                    if row and row[0]:
+                        infohub_last_ok_at = str(row[0])
+                except sqlite3.OperationalError:
+                    pass
             con.close()
 
             if ABLATION_DOCS_DIR.is_dir():
@@ -312,12 +412,15 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
                     except ValueError:
                         pass
 
-            inbox_age = _age_minutes(max_inbox_ing, now)
-            if inbox_age is not None and inbox_age > 120:
-                auto_issues.append({
-                    "key": "inbox_stale",
-                    "detail": f"收件箱已 {inbox_age:.0f} 分钟无任何入库（infohub.service 或 drover-infohub-sync.timer 可能异常）",
-                })
+            auto_issues.extend(
+                _check_inbox_health(
+                    now=now,
+                    infohub_last_ok_at=infohub_last_ok_at,
+                    max_inbox_ing=max_inbox_ing,
+                    infohub_db=INFOHUB_DB,
+                    uptime_s=uptime_s,
+                )
+            )
         except Exception as exc:
             auto_issues.append({"key": "db_check_err", "detail": f"检查 drover.db 失败：{exc}"})
 
