@@ -14,13 +14,17 @@ import {
   Server,
   SunMoon,
 } from "lucide-react";
-import { act, api, go, refresh, token, useData, useLocation, type Row } from "../api/client";
+import { act, api, go, refresh, rows, token, useData, useLocation, type Row } from "../api/client";
+import { extractColabSummary, formatCu } from "../api/colab";
 import {
   Button,
+  CollectedTimeTag,
   CommandPalette,
   Modal,
   StatusDot,
+  type HealthPayload,
 } from "../components/ui";
+import { formatShortTime } from "../api/time.mjs";
 
 const InboxView = lazy(() => import("../views/InboxView"));
 const BoardView = lazy(() => import("../views/BoardView"));
@@ -93,16 +97,18 @@ export default function AppShell() {
     }
   }, [page.url, paseoMounted, isPhone]);
 
-  const health = useData<{
-      counts?: { unread_inbox?: number; tasks_ball_me?: number; to_learn?: number };
-    } | null>("health", null),
+  const health = useData<HealthPayload | null>("health", null),
     paseo = useData<{
       available?: boolean;
       running?: boolean;
       desktop_installed?: boolean;
       ui_url?: string;
+      updated_at?: string;
       agents?: Row[];
-    } | null>("paseo/status", null);
+    } | null>("paseo/status", null),
+    quotaRows = rows("quota"),
+    hostRows = rows("hosts");
+  const colabSummary = extractColabSummary(quotaRows, hostRows);
 
   useEffect(() => {
     document.title = page.title + " · Drover";
@@ -167,6 +173,11 @@ export default function AppShell() {
   const openTasksCount = health?.counts?.tasks_ball_me ?? 0;
   const toLearnCount = health?.counts?.to_learn ?? 0;
   const activePageIdx = Math.max(0, pages.findIndex((p) => p.url === page.url));
+  const pageFreshness = health?.collected_at?.[page.url];
+  const pageCollectedAt =
+    page.url === "/"
+      ? paseo?.updated_at || pageFreshness?.at || ""
+      : pageFreshness?.at || "";
 
   return (
     <div className={"app" + (rail ? " collapsed" : "")}>
@@ -244,16 +255,50 @@ export default function AppShell() {
 
       <main>
         <header className="appHead">
-          <div>
-            <span className="wordmark">Drover</span>
-            <span className="slash">/</span>
-            <h1>{page.title}</h1>
+          <div className="headTitleGroup">
+            <div className="headBreadcrumb">
+              <span className="wordmark">Drover</span>
+              <span className="slash">/</span>
+              <h1>{page.title}</h1>
+            </div>
+            <CollectedTimeTag
+              className="headCollected"
+              at={pageCollectedAt}
+              prefix={page.url === "/" ? "同步于" : "收集于"}
+              source={pageFreshness?.source || (page.url === "/" ? "Paseo 状态同步" : undefined)}
+              running={Boolean(pageFreshness?.running)}
+              loading={health === null && (page.url !== "/" || paseo === null)}
+              details={pageFreshness?.details}
+            />
           </div>
           <div>
             <button className="searchKey" onClick={() => search(true)}>
               <Search size={13} />
               搜索 <kbd>Ctrl K</kbd>
             </button>
+            {colabSummary.hasData && (
+              <Button
+                className="ghost paseoPill colabPill"
+                title={colabSummary.tooltip + "\n点击前往「算力与额度」查看详情"}
+                onClick={() => go("/fleet")}
+              >
+                <StatusDot
+                  status={
+                    colabSummary.totalBalance < 100
+                      ? "offline"
+                      : colabSummary.anyStale
+                        ? "idle"
+                        : "online"
+                  }
+                />
+                <span>
+                  Colab · {formatCu(colabSummary.totalBalance)} CU
+                  {colabSummary.totalActive > 0
+                    ? ` (${colabSummary.totalActive}运行)`
+                    : ""}
+                </span>
+              </Button>
+            )}
             {paseo?.available && (
               <Button
                 className="ghost paseoPill"
@@ -293,6 +338,7 @@ export default function AppShell() {
             <PhoneAgentList
               agents={paseo?.agents || []}
               running={Boolean(paseo?.running)}
+              updatedAt={pageCollectedAt}
               load={() => setPaseoMounted(true)}
             />
           </div>
@@ -402,10 +448,12 @@ export default function AppShell() {
 function PhoneAgentList({
   agents,
   running,
+  updatedAt,
   load,
 }: {
   agents: Row[];
   running: boolean;
+  updatedAt?: string;
   load: () => void;
 }) {
   const sorted = [...agents].sort((a, b) =>
@@ -418,6 +466,7 @@ function PhoneAgentList({
           <strong>Paseo Agent</strong>
           <small>
             {running ? `服务器 daemon 在线 · ${agents.length} 个会话` : "服务器 daemon 未运行"}
+            {updatedAt ? ` · 同步于 ${formatShortTime(updatedAt)}` : ""}
           </small>
         </div>
         <Button className="primary" onClick={load} disabled={!running}>

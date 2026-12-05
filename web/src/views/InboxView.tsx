@@ -481,6 +481,14 @@ export default function InboxView() {
               <time title={item.occurred_at}>
                 {formatShortTime(item.occurred_at)}
               </time>
+              {item.ingested_at && (
+                <>
+                  {" · 收集于 "}
+                  <time title={item.ingested_at}>
+                    {formatShortTime(item.ingested_at)}
+                  </time>
+                </>
+              )}
               {item._meta?.evidence_count > 0 && ` · 聚合 ${item._meta.evidence_count} 条原文`}
             </small>
             {item._tags.length > 0 && (

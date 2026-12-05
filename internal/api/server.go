@@ -18,18 +18,21 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Row = store.Row
 type Server struct {
-	S       *store.Store
-	H       *hub.Hub
-	Path    string
-	Roots   []string
-	Token   string
-	Started time.Time
-	Mux     *http.ServeMux
+	S               *store.Store
+	H               *hub.Hub
+	Path            string
+	Roots           []string
+	Token           string
+	Started         time.Time
+	Mux             *http.ServeMux
+	collectorMu     sync.RWMutex
+	collectorStates map[string]*collectorHealth
 }
 type action func(*http.Request, Row) (any, error)
 
@@ -363,7 +366,16 @@ func Artifact(roots []string) http.HandlerFunc {
 const prefix = "/api/v1"
 
 func New(s *store.Store, h *hub.Hub, path, token string, roots []string) *Server {
-	a := &Server{s, h, path, roots, token, time.Now(), http.NewServeMux()}
+	a := &Server{
+		S:               s,
+		H:               h,
+		Path:            path,
+		Roots:           roots,
+		Token:           token,
+		Started:         time.Now(),
+		Mux:             http.NewServeMux(),
+		collectorStates: map[string]*collectorHealth{},
+	}
 	a.collectorRoutes()
 	a.routes()
 	a.sessionRoutes()
@@ -381,7 +393,17 @@ func (s *Server) routes() {
 		if e != nil {
 			return nil, e
 		}
-		return Row{"version": "2.0.0", "uptime_sec": int(time.Since(s.Started).Seconds()), "db_path": s.Path, "counts": rows[0], "providers": runner.Discover()}, nil
+		return Row{
+			"version":      "2.0.0",
+			"uptime_sec":   int(time.Since(s.Started).Seconds()),
+			"db_path":      s.Path,
+			"counts":       rows[0],
+			"providers":    runner.Discover(),
+			"collected_at": s.pageFreshness(),
+		}, nil
+	})
+	s.route("GET "+prefix+"/freshness", func(r *http.Request, b Row) (any, error) {
+		return s.pageFreshness(), nil
 	})
 	s.route("POST "+prefix+"/seed", func(r *http.Request, b Row) (any, error) {
 		e := seed.Load(s.S)

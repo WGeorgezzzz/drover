@@ -4263,3 +4263,114 @@ dialog header {
     width: 100%;
   }
 }
+
+/* Page & Section Collected-At Freshness Tag */
+.headTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.headBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.collectedTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: default;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.collectedTag:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.collectedTag time {
+  font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.collectedTag .collectedIcon {
+  color: var(--muted);
+  flex: none;
+}
+
+.collectedTag.isRunning {
+  border-color: rgba(94, 106, 210, 0.35);
+  background: var(--wash);
+  color: var(--accent);
+}
+
+.collectedTag.isRunning .collectedIcon {
+  color: var(--accent);
+}
+
+.collectedTag.isEmpty {
+  color: var(--muted);
+}
+
+.collectedTag.sectionCollected {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+  height: 24px;
+}
+
+@media (max-width: 640px) {
+  .appHead {
+    height: calc(52px + env(safe-area-inset-top));
+  }
+  .appHead .colabPill {
+    display: none;
+  }
+  .appHead > div:last-child {
+    flex-shrink: 0;
+  }
+  .appHead > .headTitleGroup {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .headBreadcrumb {
+    max-width: 100%;
+  }
+  .appHead h1 {
+    font-size: 14.5px;
+    line-height: 1.2;
+  }
+  .collectedTag.headCollected {
+    padding: 0;
+    height: auto;
+    border: 0;
+    background: transparent;
+    font-size: 10.5px;
+    color: var(--muted);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .collectedTag.headCollected .collectedIcon {
+    width: 10px;
+    height: 10px;
+  }
+}

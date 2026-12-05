@@ -30,6 +30,7 @@ func (s *Server) domainRoutes() {
 		v["last_seen_at"] = store.Now()
 		row, e := s.S.Write(s.S.DB, "hosts", id, v)
 		if e == nil {
+			s.recordExternalCollection("gpu", row.S("last_seen_at"))
 			s.H.Event("host.updated", row)
 		}
 		return row, e
@@ -40,6 +41,9 @@ func (s *Server) domainRoutes() {
 	s.route("POST "+prefix+"/quota/snapshot", func(r *http.Request, b Row) (any, error) {
 		row, e := s.S.Write(s.S.DB, "quota_snapshots", "", b.Pick("provider", "account_label", "window_label", "used_pct", "remaining_text", "reset_at", "stale", "captured_at"))
 		if e == nil {
+			if row.S("window_label") != "手动校准" {
+				s.recordExternalCollection("quota", row.S("captured_at"))
+			}
 			s.H.Event("quota.updated", row)
 		}
 		return row, e
@@ -116,6 +120,7 @@ func (s *Server) dispatch(r *http.Request, tx *sql.Tx, b, task Row) (Row, error)
 }
 func (s *Server) ingest(r *http.Request, b Row) (any, error) {
 	inserted, updated := 0, 0
+	hasAutoSource := false
 	items, ok := b["items"].([]any)
 	if !ok {
 		return nil, errors.New("items must be an array")
@@ -129,6 +134,9 @@ func (s *Server) ingest(r *http.Request, b Row) (any, error) {
 			v := Row(m).Pick("source", "source_key", "channel", "sender", "title", "body", "url", "topic", "digest", "kind", "priority", "ai_organized", "tags_json", "meta_json", "occurred_at")
 			if err := required(v, "source", "source_key", "title"); err != nil {
 				return err
+			}
+			if v.S("source") != "manual" {
+				hasAutoSource = true
 			}
 			var id string
 			e := tx.QueryRow("SELECT id FROM inbox_items WHERE source_key=?", v["source_key"]).Scan(&id)
@@ -146,12 +154,16 @@ func (s *Server) ingest(r *http.Request, b Row) (any, error) {
 		return nil
 	})
 	if e == nil {
+		if hasAutoSource {
+			s.recordExternalCollection("infohub")
+		}
 		s.H.Event("inbox.updated", Row{"inserted": inserted, "updated": updated})
 	}
 	return Row{"inserted": inserted, "updated": updated}, e
 }
 func (s *Server) learnIngest(r *http.Request, b Row) (any, error) {
 	inserted, updated, skipped := 0, 0, 0
+	hasAutoSource := false
 	ids := []string{}
 	items, ok := b["items"].([]any)
 	if !ok {
@@ -170,6 +182,9 @@ func (s *Server) learnIngest(r *http.Request, b Row) (any, error) {
 			}
 			if v.S("source") == "" {
 				v["source"] = "manual"
+			}
+			if v.S("source") != "manual" {
+				hasAutoSource = true
 			}
 			if strings.TrimSpace(v.S("occurred_at")) == "" {
 				delete(v, "occurred_at")
@@ -209,6 +224,9 @@ func (s *Server) learnIngest(r *http.Request, b Row) (any, error) {
 		return nil
 	})
 	if e == nil {
+		if hasAutoSource {
+			s.recordExternalCollection("learn")
+		}
 		s.H.Event("learn.updated", Row{"inserted": inserted, "updated": updated, "skipped": skipped})
 	}
 	return Row{"inserted": inserted, "updated": updated, "skipped": skipped, "ids": ids}, e
@@ -261,6 +279,7 @@ func (s *Server) convert(r *http.Request, b Row) (any, error) {
 }
 func (s *Server) syncStudies(r *http.Request, b Row) (any, error) {
 	n := 0
+	hasIntact, hasResearch := false, false
 	e := s.S.Tx(func(tx *sql.Tx) error {
 		var upsert func(string, any, string) error
 		upsert = func(table string, raw any, parent string) error {
@@ -276,6 +295,12 @@ func (s *Server) syncStudies(r *http.Request, b Row) (any, error) {
 				v := Row(m)
 				if e := required(v, "id"); e != nil {
 					return e
+				}
+				vid := v.S("id")
+				if strings.HasPrefix(vid, "intact-") || strings.HasPrefix(vid, "ablation-") {
+					hasIntact = true
+				} else {
+					hasResearch = true
 				}
 				if parent != "" {
 					v["study_id"] = parent
@@ -302,6 +327,12 @@ func (s *Server) syncStudies(r *http.Request, b Row) (any, error) {
 		return nil
 	})
 	if e == nil {
+		if hasIntact {
+			s.recordExternalCollection("intact")
+		}
+		if hasResearch || (!hasIntact && n > 0) {
+			s.recordExternalCollection("research")
+		}
 		s.H.Event("ablation.updated", Row{"synced": n})
 	}
 	return Row{"synced": n}, e
@@ -343,6 +374,9 @@ func (s *Server) syncBoard(r *http.Request, b Row) (any, error) {
 		return nil
 	})
 	if e == nil {
+		if tracksSynced > 0 || tasksSynced > 0 {
+			s.recordExternalCollection("cockpit")
+		}
 		if tracksSynced > 0 {
 			s.H.Event("track.updated", Row{"synced": tracksSynced})
 		}

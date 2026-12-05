@@ -27,9 +27,11 @@ import {
   useData,
   type Row,
 } from "../api/client";
+import { extractColabSummary, formatCu } from "../api/colab";
 import {
   Badge,
   CollectButton,
+  CollectedTimeTag,
   FilterBar,
   PaseoDispatchModal,
   StatusBadge,
@@ -42,6 +44,7 @@ import {
   Form,
   Modal,
   options,
+  type HealthPayload,
 } from "../components/ui";
 import {
   DirectionEvolutionGraph,
@@ -221,9 +224,13 @@ function Evidence({ a }: { a: Row }) {
 export default function ResearchView() {
   const allStudies = rows("ablation/studies"),
     hosts = rows("hosts"),
+    quota = rows("quota"),
+    colabSummary = extractColabSummary(quota, hosts),
+    health = useData<HealthPayload | null>("health", null),
     liveData = useData<LiveResearchPayload>("research/live", {}),
     mapsData = useData<ResearchMapsPayload>("research/maps", { maps: [] }),
     initialId = selected();
+  const researchFreshness = health?.collected_at?.["/research"];
 
   // null = Overview (研究大方向总览); string = Drill-down into that Research Direction (方向演进与详情)
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
@@ -583,6 +590,32 @@ export default function ResearchView() {
               />
             </label>
           )}
+          <CollectedTimeTag
+            className="sectionCollected"
+            at={researchFreshness?.at || liveData?.captured_at}
+            prefix="进展收集"
+            source={researchFreshness?.source || "研究进展 & INTACT 同步"}
+            running={Boolean(researchFreshness?.running)}
+            details={researchFreshness?.details}
+          />
+          {colabSummary.hasData && (
+            <Button
+              className="ghost"
+              onClick={() => setShowGpuRail((v) => !v)}
+              title={colabSummary.tooltip + "\n点击展开/收起算力与 Colab 余额面板"}
+            >
+              <StatusDot
+                status={
+                  colabSummary.totalBalance < 100
+                    ? "offline"
+                    : colabSummary.anyStale
+                      ? "idle"
+                      : "online"
+                }
+              />
+              Colab {formatCu(colabSummary.totalBalance)} CU
+            </Button>
+          )}
           <Button
             className="ghost"
             onClick={() => setShowGpuRail((v) => !v)}
@@ -917,6 +950,48 @@ export default function ResearchView() {
         {/* Right Sticky Sidebar: Live GPU Running Column (collapsed by default) */}
         {showGpuRail && (
           <aside className="researchGpuRail">
+            {colabSummary.hasData && (
+              <section className="railCard">
+                <header className="railCardHead">
+                  <div className="inline">
+                    <StatusDot
+                      status={colabSummary.totalBalance < 100 ? "offline" : "online"}
+                    />
+                    <strong>Colab 余额</strong>
+                  </div>
+                  <Badge tone={colabSummary.totalBalance < 100 ? "red" : "green"}>
+                    {formatCu(colabSummary.totalBalance)} CU
+                  </Badge>
+                </header>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px", paddingTop: "4px" }}>
+                  {colabSummary.accounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "8px",
+                        fontSize: "12px",
+                      }}
+                    >
+                      <span title={acc.label}>
+                        <strong>{acc.shortLabel}</strong>
+                        <small style={{ display: "block", opacity: 0.72 }}>
+                          {acc.rate.toFixed(2)}/hr · {acc.active} 活跃
+                        </small>
+                      </span>
+                      <Badge tone={acc.balance < 100 ? "red" : "green"}>
+                        {formatCu(acc.balance)} CU
+                      </Badge>
+                    </div>
+                  ))}
+                  <div style={{ display: "flex", justifyContent: "flex-end", paddingTop: "2px" }}>
+                    <CollectButton name="quota" label="刷新余额" />
+                  </div>
+                </div>
+              </section>
+            )}
             <section className="railCard">
               <header className="railCardHead">
                 <div className="inline">

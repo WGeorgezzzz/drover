@@ -9,7 +9,8 @@ import {
   RefreshCw,
   Shield,
 } from "lucide-react";
-import { act, api, parseRows, refresh, rows, type Row } from "../api/client";
+import { act, api, parseRows, refresh, rows, useData, type Row } from "../api/client";
+import { extractColabSummary, formatCu } from "../api/colab";
 import {
   formatRelativeReset,
   formatShortTime,
@@ -17,6 +18,7 @@ import {
 } from "../api/time.mjs";
 import {
   CollectButton,
+  CollectedTimeTag,
   Badge,
   Button,
   FilterBar,
@@ -24,6 +26,7 @@ import {
   Modal,
   PaseoDispatchModal,
   StatusDot,
+  type HealthPayload,
 } from "../components/ui";
 
 const TIER_ORDER = ["Pro6000D", "4090-48", "4090", "Colab", "H200", "H20", "local"];
@@ -55,6 +58,7 @@ const QUOTA_LABELS: Record<string, string> = {
 export default function FleetView() {
   const hosts = rows("hosts"),
     quota = rows("quota"),
+    health = useData<HealthPayload | null>("health", null),
     [id, set] = useState(""),
     [tierFilter, setTierFilter] = useState(""),
     [onlyFree, setOnlyFree] = useState(false),
@@ -64,6 +68,25 @@ export default function FleetView() {
 
   const allowedHosts = hosts.filter((h) => h.policy !== "restricted");
   const onlineHosts = allowedHosts.filter((h) => h.status === "online");
+  const fleetFreshness = health?.collected_at?.["/fleet"];
+  const latestHostSeen = hosts.reduce(
+    (best, h) =>
+      h.last_seen_at && (!best || String(h.last_seen_at) > best)
+        ? String(h.last_seen_at)
+        : best,
+    "",
+  );
+  const latestQuotaCap = quota.reduce(
+    (best, q) =>
+      q.captured_at && (!best || String(q.captured_at) > best)
+        ? String(q.captured_at)
+        : best,
+    "",
+  );
+  const gpuCollectedAt = fleetFreshness?.gpu_at || latestHostSeen;
+  const quotaCollectedAt = fleetFreshness?.quota_at || latestQuotaCap;
+  const colabSummary = extractColabSummary(quota, hosts);
+  const colabByLabel = new Map(colabSummary.accounts.map((a) => [a.label, a]));
   let totalGpus = 0,
     freeGpus = 0;
   const hostMeta = new Map<string, { gpus: Row[]; free: number }>();
@@ -146,8 +169,20 @@ export default function FleetView() {
           在线 <code>{onlineHosts.length}</code> /{" "}
           <code>{allowedHosts.length}</code> 台 · 空闲卡{" "}
           <code>{freeGpus}</code> / <code>{totalGpus}</code>
+          {colabSummary.hasData && (
+            <span title={colabSummary.tooltip}>
+              {" "}
+              · Colab 余额 <code>{formatCu(colabSummary.totalBalance)} CU</code>
+            </span>
+          )}
         </span>
         <div className="actions" style={{ margin: 0, marginLeft: "auto" }}>
+          <CollectedTimeTag
+            className="sectionCollected"
+            at={gpuCollectedAt}
+            prefix="算力收集"
+            source="GPU 算力采集"
+          />
           <CollectButton name="gpu" label="采集算力" />
           <Button onClick={refresh}>
             <RefreshCw size={13} />
@@ -173,7 +208,9 @@ export default function FleetView() {
               <Cpu size={14} />
               <span>{t === "local" ? "服务器" : t}</span>
               <small className="nowrap">
-                {groupOnline}/{group.length} 在线 · {groupFree} 空闲卡
+                {t === "Colab" && colabSummary.hasData
+                  ? `${groupOnline}/${group.length} 在线 · 合计余额 ${formatCu(colabSummary.totalBalance)} CU · ${colabSummary.totalRate.toFixed(2)}/hr · ${colabSummary.totalActive} 活跃会话`
+                  : `${groupOnline}/${group.length} 在线 · ${groupFree} 空闲卡`}
               </small>
             </h3>
             <div className={compact ? "hostGrid" : "hostRows"}>
@@ -214,6 +251,25 @@ export default function FleetView() {
                         </small>
                       </div>
                       <div className="hostCardActions">
+                        {h.gpu_tier === "Colab" && (() => {
+                          const cb = colabByLabel.get(String(h.name || ""));
+                          if (!cb) return null;
+                          return (
+                            <>
+                              <Badge
+                                tone={cb.balance < 100 ? "red" : "green"}
+                                title={cb.rawText}
+                              >
+                                {formatCu(cb.balance)} CU
+                              </Badge>
+                              {cb.rate > 0 && (
+                                <Badge tone="blue">
+                                  {cb.rate.toFixed(2)}/hr
+                                </Badge>
+                              )}
+                            </>
+                          );
+                        })()}
                         {activeArkJobs.length > 0 && (
                           <Badge tone="blue" title={activeArkJobs.join(", ")}>
                             {activeArkJobs[0].slice(0, 22)}
@@ -345,7 +401,15 @@ export default function FleetView() {
         );
       })}
       <div className="subhead">
-        <h2>模型订阅与中转额度</h2>
+        <div className="inline">
+          <h2>模型订阅与中转额度</h2>
+          <CollectedTimeTag
+            className="sectionCollected"
+            at={quotaCollectedAt}
+            prefix="额度收集"
+            source="模型额度采集"
+          />
+        </div>
         <div className="actions" style={{ margin: 0 }}>
           <Button onClick={() => setQuotaModal(true)}>
             <Plus size={13} />
@@ -360,8 +424,20 @@ export default function FleetView() {
       </div>
       <div className="quotas">
         {quota.map((q) => {
+          const isColab = String(q.provider || "").toLowerCase() === "colab";
           const pct = Math.min(100, Math.max(0, +q.used_pct || 0));
-          const qTier = pct >= 90 ? "hot" : pct >= 75 ? "warn" : "brand";
+          const barPct = isColab ? Math.max(0, 100 - pct) : pct;
+          const qTier = isColab
+            ? barPct <= 10
+              ? "hot"
+              : barPct <= 25
+                ? "warn"
+                : "brand"
+            : pct >= 90
+              ? "hot"
+              : pct >= 75
+                ? "warn"
+                : "brand";
           return (
             <section key={q.id}>
               <div className="quotaHead">
@@ -371,10 +447,24 @@ export default function FleetView() {
                 </Badge>
               </div>
               <p>
-                <code>{q.used_pct}%</code> · {q.remaining_text}
+                {isColab ? (
+                  <>
+                    <code>
+                      {(() => {
+                        const cb = colabByLabel.get(String(q.account_label || ""));
+                        return cb ? `${formatCu(cb.balance)} CU` : `${q.used_pct}%`;
+                      })()}
+                    </code>{" "}
+                    · {q.remaining_text}
+                  </>
+                ) : (
+                  <>
+                    <code>{q.used_pct}%</code> · {q.remaining_text}
+                  </>
+                )}
               </p>
               <div className={"meter " + qTier}>
-                <span style={{ width: `${pct}%` }} />
+                <span style={{ width: `${barPct}%` }} />
               </div>
               <small title={q.captured_at}>
                 {q.window_label} · 更新于 {formatShortTime(q.captured_at)}

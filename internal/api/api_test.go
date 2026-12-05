@@ -244,3 +244,57 @@ func TestLearnIngestAndSearch(t *testing.T) {
 		t.Fatalf("expected 1 FTS hit for SuperMimic, got %v", listRes.Data)
 	}
 }
+
+func TestPageFreshnessAndCollectorPersistence(t *testing.T) {
+	f := setup(t)
+	// Push an automatic inbox item and a GPU heartbeat to advance freshness
+	f.req("POST", "/ingest", Row{
+		"items": []any{
+			Row{
+				"source":     "feishu",
+				"source_key": "freshness-test-1",
+				"title":      "测试采集时间",
+			},
+		},
+	}, 200)
+	f.req("POST", "/hosts/host-4090-6/heartbeat", Row{"status": "online", "gpus": []any{}}, 200)
+	f.req("POST", "/learn/ingest", Row{
+		"items": []any{
+			Row{
+				"source":     "wechat",
+				"source_key": "freshness-learn-1",
+				"title":      "测试学习采集时间",
+			},
+		},
+	}, 200)
+
+	health := f.req("GET", "/health", nil, 200)
+	collected, ok := health["collected_at"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing collected_at in /health: %v", health)
+	}
+	for _, route := range []string{"/", "/inbox", "/board", "/tasks", "/learn", "/research", "/fleet"} {
+		entry, ok := collected[route].(map[string]any)
+		if !ok {
+			t.Fatalf("missing route %s in collected_at: %v", route, collected)
+		}
+		if route != "/" && entry["at"] == "" {
+			t.Fatalf("expected non-empty collected_at for %s, got %v", route, entry)
+		}
+	}
+
+	// Verify collector_runs persisted infohub and gpu
+	var infohubOK, gpuOK string
+	if err := f.s.S.DB.QueryRow("SELECT last_ok_at FROM collector_runs WHERE name='infohub'").Scan(&infohubOK); err != nil || infohubOK == "" {
+		t.Fatalf("expected persisted infohub last_ok_at, got %q err=%v", infohubOK, err)
+	}
+	if err := f.s.S.DB.QueryRow("SELECT last_ok_at FROM collector_runs WHERE name='gpu'").Scan(&gpuOK); err != nil || gpuOK == "" {
+		t.Fatalf("expected persisted gpu last_ok_at, got %q err=%v", gpuOK, err)
+	}
+
+	// Verify GET /freshness matches
+	fresh := f.req("GET", "/freshness", nil, 200)
+	if _, ok := fresh["/fleet"].(map[string]any); !ok {
+		t.Fatalf("expected /fleet in /freshness, got %v", fresh)
+	}
+}

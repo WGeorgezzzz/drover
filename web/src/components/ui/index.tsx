@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type ButtonHTMLAttributes,
 } from "react";
-import { Check, ChevronDown, Search, X, Inbox } from "lucide-react";
+import { Check, ChevronDown, Clock, Search, X, Inbox } from "lucide-react";
 import {
   act,
   api,
@@ -16,6 +16,11 @@ import {
   useData,
   type Row,
 } from "../../api/client";
+import {
+  formatAgeHint,
+  formatCollectedSummary,
+  formatFullBeijingTime,
+} from "../../api/time.mjs";
 
 export function Button({
   children,
@@ -42,6 +47,97 @@ export function Badge({
   return (
     <span className={`badge ${tone} ${className}`.trim()} title={title}>
       {children}
+    </span>
+  );
+}
+
+export interface FreshnessDetail {
+  label: string;
+  at?: string;
+  running?: boolean;
+}
+
+export interface PageFreshness {
+  at?: string;
+  gpu_at?: string;
+  quota_at?: string;
+  source?: string;
+  running?: boolean;
+  details?: FreshnessDetail[];
+}
+
+export interface HealthPayload {
+  counts?: { unread_inbox?: number; tasks_ball_me?: number; to_learn?: number };
+  collected_at?: Record<string, PageFreshness>;
+}
+
+export function CollectedTimeTag({
+  at,
+  prefix = "收集于",
+  source,
+  running = false,
+  loading = false,
+  details,
+  className = "",
+}: {
+  at?: string;
+  prefix?: string;
+  source?: string;
+  running?: boolean;
+  loading?: boolean;
+  details?: FreshnessDetail[];
+  className?: string;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const summary = formatCollectedSummary(at, now);
+  const age = formatAgeHint(at, now);
+  const tipLines: string[] = [];
+  if (source) tipLines.push(`来源：${source}`);
+  if (at) {
+    tipLines.push(
+      `最近收集：${formatFullBeijingTime(at)}${age ? `（${age}）` : ""}`,
+    );
+  } else if (loading) {
+    tipLines.push("正在读取最近收集时间…");
+  } else {
+    tipLines.push(running ? "正在首次收集信息…" : "暂无收集记录");
+  }
+  if (Array.isArray(details) && details.length > 0) {
+    for (const d of details) {
+      const dAge = d.at ? formatAgeHint(d.at, now) : "";
+      const dVal = d.running
+        ? d.at
+          ? `采集中（上次 ${formatFullBeijingTime(d.at)}）`
+          : "采集中…"
+        : d.at
+          ? `${formatFullBeijingTime(d.at)}${dAge ? ` · ${dAge}` : ""}`
+          : "暂无记录";
+      tipLines.push(`· ${d.label}：${dVal}`);
+    }
+  }
+
+  return (
+    <span
+      className={`collectedTag ${running ? "isRunning" : ""} ${!at && !running ? "isEmpty" : ""} ${className}`.trim()}
+      title={tipLines.join("\n")}
+    >
+      <Clock size={11.5} className="collectedIcon" />
+      <time dateTime={at || undefined}>
+        {running
+          ? at
+            ? `采集中 · 上次 ${summary}`
+            : "采集中…"
+          : at
+            ? `${prefix} ${summary}`
+            : loading
+              ? "读取时间…"
+              : "尚未收集"}
+      </time>
     </span>
   );
 }

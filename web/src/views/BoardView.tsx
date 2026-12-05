@@ -10,6 +10,7 @@ import {
   selected,
   type Row,
 } from "../api/client";
+import { formatShortTime } from "../api/time.mjs";
 import {
   Badge,
   Button,
@@ -525,6 +526,11 @@ export default function BoardView() {
               {row.ddl && <code>DDL {row.ddl}</code>}
               {rowMeta.last_active && (
                 <small>最近活跃 {rowMeta.last_active}</small>
+              )}
+              {row.updated_at && (
+                <small title={row.updated_at}>
+                  收集于 {formatShortTime(row.updated_at)}
+                </small>
               )}
             </div>
             {rowMeta.contacts && (

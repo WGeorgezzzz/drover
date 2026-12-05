@@ -533,6 +533,14 @@ export default function LearnView() {
               <time title={activeItem.occurred_at}>
                 {formatShortTime(activeItem.occurred_at)}
               </time>
+              {activeItem.ingested_at && (
+                <>
+                  {" · 收集于 "}
+                  <time title={activeItem.ingested_at}>
+                    {formatShortTime(activeItem.ingested_at)}
+                  </time>
+                </>
+              )}
             </small>
 
             <div className="learnQuickControls">

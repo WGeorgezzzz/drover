@@ -144,6 +144,16 @@ func refreshPaseoCacheAsync() {
 	}()
 }
 
+func paseoStatusUpdatedAt() string {
+	paseoCacheMu.Lock()
+	ts := paseoCacheUpdatedAt
+	paseoCacheMu.Unlock()
+	if ts.IsZero() {
+		return ""
+	}
+	return ts.UTC().Format(time.RFC3339)
+}
+
 func paseoCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	if runtime.GOOS == "windows" {
 		if appData := os.Getenv("APPDATA"); appData != "" {
@@ -352,11 +362,16 @@ func (s *Server) paseoRoutes() {
 		ver := paseoCacheVersion
 		provs := paseoCacheProviders
 		agents := paseoCacheAgents
-		stale := time.Since(paseoCacheUpdatedAt) > 10*time.Second
+		updatedAt := paseoCacheUpdatedAt
+		stale := time.Since(updatedAt) > 10*time.Second
 		paseoCacheMu.Unlock()
 
 		if running && available && stale {
 			refreshPaseoCacheAsync()
+		}
+		updatedAtStr := ""
+		if !updatedAt.IsZero() {
+			updatedAtStr = updatedAt.UTC().Format(time.RFC3339)
 		}
 		res := Row{
 			"available":         available,
@@ -369,6 +384,7 @@ func (s *Server) paseoRoutes() {
 			"version":           ver,
 			"agents":            agents,
 			"providers":         provs,
+			"updated_at":        updatedAtStr,
 		}
 		if !available {
 			res["error"] = "未检测到 paseo CLI，请先安装 @getpaseo/cli"

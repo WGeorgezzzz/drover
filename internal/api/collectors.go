@@ -37,10 +37,7 @@ type collectorHealth struct {
 }
 
 var (
-	collectorLocks    sync.Map // name -> *sync.Mutex
-	collectorHealthMu sync.RWMutex
-	collectorStates   = map[string]*collectorHealth{}
-	collectorBootAt   = time.Now().UTC().Format(time.RFC3339)
+	collectorLocks sync.Map // name -> *sync.Mutex
 )
 
 func collectorLock(name string) *sync.Mutex {
@@ -48,26 +45,72 @@ func collectorLock(name string) *sync.Mutex {
 	return m.(*sync.Mutex)
 }
 
-func recordCollectorStart(job collectorConfig) {
-	collectorHealthMu.Lock()
-	defer collectorHealthMu.Unlock()
-	st := collectorStates[job.Name]
+func (s *Server) loadCollectorRuns() {
+	if s == nil || s.S == nil || s.S.DB == nil {
+		return
+	}
+	rows, err := s.S.DB.Query(`
+		SELECT name, last_started_at, last_ok_at, last_err_at, last_error, consecutive_fails, last_duration_ms
+		FROM collector_runs
+	`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	s.collectorMu.Lock()
+	defer s.collectorMu.Unlock()
+	for rows.Next() {
+		var st collectorHealth
+		if rows.Scan(&st.Name, &st.LastStartedAt, &st.LastOKAt, &st.LastErrAt, &st.LastError, &st.ConsecutiveFails, &st.LastDurationMs) == nil && st.Name != "" {
+			cp := st
+			s.collectorStates[st.Name] = &cp
+		}
+	}
+}
+
+func (s *Server) persistCollectorState(st collectorHealth) {
+	if s == nil || s.S == nil || s.S.DB == nil || st.Name == "" {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, _ = s.S.DB.Exec(`
+		INSERT INTO collector_runs (name, last_started_at, last_ok_at, last_err_at, last_error, consecutive_fails, last_duration_ms, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			last_started_at=excluded.last_started_at,
+			last_ok_at=excluded.last_ok_at,
+			last_err_at=excluded.last_err_at,
+			last_error=excluded.last_error,
+			consecutive_fails=excluded.consecutive_fails,
+			last_duration_ms=excluded.last_duration_ms,
+			updated_at=excluded.updated_at
+	`, st.Name, st.LastStartedAt, st.LastOKAt, st.LastErrAt, st.LastError, st.ConsecutiveFails, st.LastDurationMs, now)
+}
+
+func (s *Server) recordCollectorStart(job collectorConfig) {
+	s.collectorMu.Lock()
+	st := s.collectorStates[job.Name]
 	if st == nil {
 		st = &collectorHealth{Name: job.Name}
-		collectorStates[job.Name] = st
+		s.collectorStates[job.Name] = st
 	}
 	st.IntervalMinutes = job.IntervalMinutes
 	st.Running = true
 	st.LastStartedAt = time.Now().UTC().Format(time.RFC3339)
+	cp := *st
+	s.collectorMu.Unlock()
+	s.persistCollectorState(cp)
+	if s.H != nil {
+		s.H.Event("collectors.updated", Row{"name": job.Name, "running": true})
+	}
 }
 
-func recordCollectorFinish(job collectorConfig, dur time.Duration, err error) {
-	collectorHealthMu.Lock()
-	defer collectorHealthMu.Unlock()
-	st := collectorStates[job.Name]
+func (s *Server) recordCollectorFinish(job collectorConfig, dur time.Duration, err error) {
+	s.collectorMu.Lock()
+	st := s.collectorStates[job.Name]
 	if st == nil {
 		st = &collectorHealth{Name: job.Name}
-		collectorStates[job.Name] = st
+		s.collectorStates[job.Name] = st
 	}
 	st.IntervalMinutes = job.IntervalMinutes
 	st.Running = false
@@ -82,9 +125,58 @@ func recordCollectorFinish(job collectorConfig, dur time.Duration, err error) {
 		st.LastError = ""
 		st.ConsecutiveFails = 0
 	}
+	cp := *st
+	s.collectorMu.Unlock()
+	s.persistCollectorState(cp)
+	if s.H != nil {
+		s.H.Event("collectors.updated", Row{"name": job.Name, "running": false, "last_ok_at": cp.LastOKAt})
+	}
 }
 
-func runCollector(ctx context.Context, job collectorConfig, addr string) error {
+// recordExternalCollection advances a collector's last_ok_at timestamp when data
+// is pushed directly into droverd by an external timer, edge script, or collector
+// without overriding running/failure counters.
+func (s *Server) recordExternalCollection(name string, ts ...string) {
+	if s == nil || name == "" {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if len(ts) > 0 && strings.TrimSpace(ts[0]) != "" {
+		if parsed, ok := parseAnyTimestamp(ts[0]); ok {
+			now = parsed.UTC().Format(time.RFC3339)
+		}
+	}
+	s.collectorMu.Lock()
+	st := s.collectorStates[name]
+	if st == nil {
+		st = &collectorHealth{Name: name}
+		s.collectorStates[name] = st
+	}
+	changed := false
+	if existing, ok := parseAnyTimestamp(st.LastOKAt); !ok {
+		st.LastOKAt = now
+		changed = true
+	} else if cand, ok := parseAnyTimestamp(now); ok && cand.After(existing) {
+		st.LastOKAt = now
+		changed = true
+	}
+	cp := *st
+	s.collectorMu.Unlock()
+	if changed {
+		s.persistCollectorState(cp)
+	}
+}
+
+func (s *Server) collectorSnapshot(name string) collectorHealth {
+	s.collectorMu.RLock()
+	defer s.collectorMu.RUnlock()
+	if st := s.collectorStates[name]; st != nil {
+		return *st
+	}
+	return collectorHealth{Name: name}
+}
+
+func (s *Server) runCollector(ctx context.Context, job collectorConfig, addr string) error {
 	dir := os.Getenv("DROVER_COLLECTORS_DIR")
 	if dir == "" {
 		dir = "collectors"
@@ -96,7 +188,7 @@ func runCollector(ctx context.Context, job collectorConfig, addr string) error {
 	if addr != "" {
 		args = append(args, "--addr", addr)
 	}
-	recordCollectorStart(job)
+	s.recordCollectorStart(job)
 	start := time.Now()
 	out, err := process.Command(ctx, python, args...).CombinedOutput()
 	if err != nil {
@@ -108,13 +200,13 @@ func runCollector(ctx context.Context, job collectorConfig, addr string) error {
 			err = fmt.Errorf("%v | %s", err, strings.ReplaceAll(tail, "\n", " "))
 		}
 	}
-	recordCollectorFinish(job, time.Since(start), err)
+	s.recordCollectorFinish(job, time.Since(start), err)
 	return err
 }
 
 // startCollectorSchedules launches one ticker per collector that declares
 // interval_minutes. The first run is staggered so startup is not a burst.
-func startCollectorSchedules() {
+func (s *Server) startCollectorSchedules() {
 	jobs, err := collectorPlan()
 	if err != nil {
 		log.Printf("collectors: schedule disabled: %v", err)
@@ -133,7 +225,7 @@ func startCollectorSchedules() {
 				mu := collectorLock(job.Name)
 				if mu.TryLock() {
 					start := time.Now()
-					err := runCollector(context.Background(), job, addr)
+					err := s.runCollector(context.Background(), job, addr)
 					mu.Unlock()
 					if err != nil {
 						log.Printf("collectors: scheduled %s failed after %s: %v", job.Name, time.Since(start).Round(time.Second), err)
@@ -181,8 +273,9 @@ func collectorPlan() ([]collectorConfig, error) {
 	return plan, nil
 }
 func (s *Server) collectorRoutes() {
+	s.loadCollectorRuns()
 	if os.Getenv("DROVER_COLLECTORS_NO_SCHEDULE") != "1" {
-		startCollectorSchedules()
+		s.startCollectorSchedules()
 	}
 	s.route("GET "+prefix+"/collectors", func(r *http.Request, b Row) (any, error) {
 		p, e := collectorPlan()
@@ -200,11 +293,11 @@ func (s *Server) collectorRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		collectorHealthMu.RLock()
-		defer collectorHealthMu.RUnlock()
+		s.collectorMu.RLock()
+		defer s.collectorMu.RUnlock()
 		items := make([]collectorHealth, 0, len(p))
 		for _, job := range p {
-			if st := collectorStates[job.Name]; st != nil {
+			if st := s.collectorStates[job.Name]; st != nil {
 				cp := *st
 				cp.IntervalMinutes = job.IntervalMinutes
 				items = append(items, cp)
@@ -216,7 +309,7 @@ func (s *Server) collectorRoutes() {
 			}
 		}
 		return Row{
-			"boot_at":    collectorBootAt,
+			"boot_at":    s.Started.UTC().Format(time.RFC3339),
 			"now":        time.Now().UTC().Format(time.RFC3339),
 			"collectors": items,
 		}, nil
@@ -241,7 +334,7 @@ func (s *Server) collectorRoutes() {
 				failed = append(failed, job.Name+": 正在后台采集中，请稍后刷新")
 				continue
 			}
-			e := runCollector(r.Context(), job, addr)
+			e := s.runCollector(r.Context(), job, addr)
 			mu.Unlock()
 			if e != nil {
 				failed = append(failed, job.Name+": "+e.Error())

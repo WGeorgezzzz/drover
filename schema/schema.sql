@@ -312,3 +312,14 @@ CREATE TRIGGER IF NOT EXISTS learning_au AFTER UPDATE ON learning_items BEGIN
     INSERT INTO learning_fts(rowid, title, summary, notes, gap_focus, channel, sender)
     VALUES (new.rowid, new.title, new.summary, new.notes, new.gap_focus, new.channel, new.sender);
 END;
+
+CREATE TABLE IF NOT EXISTS collector_runs (
+    name              TEXT PRIMARY KEY,
+    last_started_at   TEXT NOT NULL DEFAULT '',
+    last_ok_at        TEXT NOT NULL DEFAULT '',
+    last_err_at       TEXT NOT NULL DEFAULT '',
+    last_error        TEXT NOT NULL DEFAULT '',
+    consecutive_fails INTEGER NOT NULL DEFAULT 0,
+    last_duration_ms  INTEGER NOT NULL DEFAULT 0,
+    updated_at        TEXT NOT NULL DEFAULT ''
+);

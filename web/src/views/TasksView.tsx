@@ -563,6 +563,11 @@ export default function TasksView() {
 
       {row && (
         <Drawer title={row.title} close={() => select("")}>
+          {row.updated_at && (
+            <small title={row.updated_at} style={{ marginBottom: 6, display: "block" }}>
+              记录收集于 {formatShortTime(row.updated_at)}
+            </small>
+          )}
           {String(row.id).startsWith("fs-act-") && (
             <small className="syncHint" style={{ marginBottom: 8, display: "block" }}>
               此事项关联飞书总控台 Base：勾选完成或保存修改将自动实时回写至飞书原记录
