@@ -52,7 +52,7 @@ def codex(path):
     return last
 
 
-def agy_snapshot(status_path=None, brain_dir=None):
+def agy_snapshot(status_path=None, brain_dir=None, allow_cli_fallback=True):
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     if status_path and status_path.is_file():
         doc = json.loads(status_path.read_text(encoding="utf-8-sig"))
@@ -60,17 +60,23 @@ def agy_snapshot(status_path=None, brain_dir=None):
         if any(k in section for k in ("used_percent", "used_percentage", "utilization")):
             stamp = dt.datetime.fromtimestamp(status_path.stat().st_mtime, dt.timezone.utc).isoformat()
             return snapshot("agy", section, stamp, doc.get("window_label", "Gemini / Claude 配额"))
-    root = brain_dir or (Path.home() / ".gemini/antigravity/brain")
+    if not allow_cli_fallback:
+        return None
+    roots = [brain_dir] if brain_dir is not None else [
+        Path.home() / ".gemini/antigravity/brain",
+        Path.home() / ".gemini/antigravity-cli/brain",
+    ]
     recent = 0
-    if root.is_dir():
-        cutoff = time.time() - 86400
-        for child in root.iterdir():
-            if child.is_dir():
-                try:
-                    if child.stat().st_mtime >= cutoff:
-                        recent += 1
-                except OSError:
-                    pass
+    cutoff = time.time() - 86400
+    for root in roots:
+        if root.is_dir():
+            for child in root.iterdir():
+                if child.is_dir():
+                    try:
+                        if child.stat().st_mtime >= cutoff:
+                            recent += 1
+                    except OSError:
+                        pass
     has_cli = bool(shutil.which("agy") or (Path.home() / "AppData/Local/agy/bin/agy.exe").is_file())
     if not has_cli and recent == 0:
         return None
@@ -85,15 +91,20 @@ def agy_snapshot(status_path=None, brain_dir=None):
     }
 
 
-def paseo_usage():
-    """Read live usage windows from local Paseo daemon when available (refreshing manual sources)."""
+def _paseo_base_argv():
     script = Path(os.getenv("APPDATA", "")) / "npm/node_modules/@getpaseo/cli/bin/paseo"
     node = shutil.which("node")
     if script.is_file() and node:
-        base_argv = [node, str(script), "usage"]
-    elif paseo_bin := shutil.which("paseo"):
-        base_argv = [paseo_bin, "usage"]
-    else:
+        return [node, str(script), "usage"]
+    if paseo_bin := shutil.which("paseo"):
+        return [paseo_bin, "usage"]
+    return None
+
+
+def paseo_usage():
+    """Read live usage windows from local Paseo daemon when available (refreshing manual sources)."""
+    base_argv = _paseo_base_argv()
+    if not base_argv:
         return []
     docs = None
     for extra, tout in ((["--refresh", "--json"], 25), (["--json"], 10)):
@@ -328,6 +339,7 @@ def main():
     p.add_argument("--claude-status", type=Path, help="Claude statusLine JSON with rate_limits.five_hour")
     p.add_argument("--agy-status", type=Path, help="Optional Antigravity quota JSON")
     args = p.parse_args()
+    has_paseo = bool(_paseo_base_argv())
     items = []
     seen = set()
     for item in paseo_usage():
@@ -353,7 +365,7 @@ def main():
         items.append(cl_item)
         seen.add("claude")
     agy_src = args.agy_status or (Path(os.getenv("DROVER_AGY_STATUS_FILE")) if os.getenv("DROVER_AGY_STATUS_FILE") else Path.home() / ".gemini/antigravity/quota.json")
-    if "agy" not in seen and (agy_item := agy_snapshot(agy_src)):
+    if "agy" not in seen and (agy_item := agy_snapshot(agy_src, allow_cli_fallback=not has_paseo)):
         items.append(agy_item)
         seen.add("agy")
     if sub_item := sub2api_snapshot():

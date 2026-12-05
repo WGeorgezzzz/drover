@@ -36,7 +36,15 @@ func (s *Server) domainRoutes() {
 		return row, e
 	})
 	s.route("GET "+prefix+"/quota", func(r *http.Request, b Row) (any, error) {
-		return store.List(s.S.DB, "SELECT id,provider,account_label,window_label,used_pct,remaining_text,reset_at,captured_at,CASE WHEN stale=1 OR julianday('now')-julianday(captured_at)>1.0/48 THEN 1 ELSE 0 END stale FROM (SELECT *,row_number() OVER(PARTITION BY provider,account_label ORDER BY CASE WHEN id LIKE 'qt-%' THEN 1 ELSE 0 END, captured_at DESC, rowid DESC) rank FROM quota_snapshots) WHERE rank=1 ORDER BY provider")
+		return store.List(s.S.DB, `SELECT id,provider,account_label,window_label,used_pct,remaining_text,reset_at,captured_at,
+			CASE WHEN stale=1 OR julianday('now')-julianday(captured_at)>1.0/48 THEN 1 ELSE 0 END stale
+			FROM (SELECT *,row_number() OVER(PARTITION BY provider,account_label ORDER BY CASE WHEN id LIKE 'qt-%' THEN 1 ELSE 0 END, captured_at DESC, rowid DESC) rank FROM quota_snapshots) q
+			WHERE rank=1
+			  AND NOT (q.window_label LIKE '本地 CLI 活跃统计%' AND EXISTS (
+			    SELECT 1 FROM quota_snapshots r
+			    WHERE r.provider = q.provider AND r.id NOT LIKE 'qt-%' AND r.window_label NOT LIKE '本地 CLI 活跃统计%'
+			  ))
+			ORDER BY provider`)
 	})
 	s.route("POST "+prefix+"/quota/snapshot", func(r *http.Request, b Row) (any, error) {
 		row, e := s.S.Write(s.S.DB, "quota_snapshots", "", b.Pick("provider", "account_label", "window_label", "used_pct", "remaining_text", "reset_at", "stale", "captured_at"))

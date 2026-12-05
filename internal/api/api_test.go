@@ -298,3 +298,71 @@ func TestPageFreshnessAndCollectorPersistence(t *testing.T) {
 		t.Fatalf("expected /fleet in /freshness, got %v", fresh)
 	}
 }
+
+func TestQuotaSuppressesSupersededCLIFallback(t *testing.T) {
+	f := setup(t)
+	getQuota := func() []Row {
+		t.Helper()
+		r, _ := http.NewRequest("GET", f.server.URL+prefix+"/quota", nil)
+		resp, err := f.server.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var listRes struct {
+			Data []Row `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&listRes); err != nil {
+			t.Fatal(err)
+		}
+		return listRes.Data
+	}
+
+	// Post a stale synthetic CLI fallback card for agy (e.g. from transient paseo failure)
+	f.req("POST", "/quota/snapshot", Row{
+		"provider":       "agy",
+		"account_label":  "Antigravity (agy)",
+		"window_label":   "本地 CLI 活跃统计（未开放余额接口）",
+		"used_pct":       0,
+		"remaining_text": "CLI 已就绪 · 近24h 0 个会话",
+		"captured_at":    "2026-12-05T17:13:43Z",
+		"stale":          0,
+	}, 200)
+
+	// Without any real non-seed agy measurement, the CLI fallback card is still visible
+	before := getQuota()
+	foundFallback := false
+	for _, row := range before {
+		if row.S("provider") == "agy" && row.S("account_label") == "Antigravity (agy)" {
+			foundFallback = true
+		}
+	}
+	if !foundFallback {
+		t.Fatalf("expected CLI fallback card before real measurement, got %v", before)
+	}
+
+	// Once a real Paseo measurement exists for agy, the obsolete CLI fallback must be suppressed
+	f.req("POST", "/quota/snapshot", Row{
+		"provider":       "agy",
+		"account_label":  "Antigravity (云端 · d5eea7)",
+		"window_label":   "Gemini · Weekly",
+		"used_pct":       31.9,
+		"remaining_text": "剩余 68.1%",
+		"captured_at":    time.Now().UTC().Format(time.RFC3339),
+		"stale":          0,
+	}, 200)
+
+	after := getQuota()
+	foundReal := false
+	for _, row := range after {
+		if row.S("provider") == "agy" && row.S("account_label") == "Antigravity (agy)" {
+			t.Fatalf("stale CLI fallback card should be suppressed once real agy quota exists: %v", row)
+		}
+		if row.S("provider") == "agy" && row.S("account_label") == "Antigravity (云端 · d5eea7)" {
+			foundReal = true
+		}
+	}
+	if !foundReal {
+		t.Fatalf("expected real agy quota card to remain present, got %v", after)
+	}
+}
