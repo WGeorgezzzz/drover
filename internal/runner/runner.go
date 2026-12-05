@@ -26,7 +26,7 @@ import (
 type Row = store.Row
 
 var Restricted = errors.New("WAM policy: restricted host")
-var denied = regexp.MustCompile("(?i)(^|[^a-z0-9])(?:5090d-[a-z0-9-]+|5090-(?:16|17|18|19)|h20-(?:96-)?4)(?:$|[^a-z0-9])")
+var denied = regexp.MustCompile("(?i)(^|[^a-z0-9])(?:5090d-(?:0|[7-9]|[0-9]{2,}|[a-z][a-z0-9-]*|[1-6][a-z0-9-]+)|5090-(?:16|17|18|19)|h20-(?:96-)?4)(?:$|[^a-z0-9])")
 
 func Guard(h Row) error {
 	if h.S("policy") == "restricted" {

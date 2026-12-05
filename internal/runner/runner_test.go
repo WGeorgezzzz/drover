@@ -62,12 +62,12 @@ func TestRemoteReconnectAtOffset(t *testing.T) {
 }
 
 func TestWAMHostGuard(t *testing.T) {
-	for _, alias := range []string{"4090-1", "4090-48-2", "5090-12", "5090-13", "5090-14", "5090-15", "Pro6000D-1"} {
+	for _, alias := range []string{"4090-1", "4090-48-2", "5090-12", "5090-13", "5090-14", "5090-15", "5090D-1", "5090D-6", "Pro6000D-1"} {
 		if err := Guard(Row{"policy": "allowed", "ssh_alias": alias}); err != nil {
 			t.Fatalf("expected %s allowed, got %v", alias, err)
 		}
 	}
-	for _, alias := range []string{"5090D-1", "5090D-5", "5090-16", "5090-17", "5090-18", "5090-19", "H20-4", "H20-96-4"} {
+	for _, alias := range []string{"5090D-0", "5090D-7", "5090D-15", "5090-16", "5090-17", "5090-18", "5090-19", "H20-4", "H20-96-4"} {
 		if err := Guard(Row{"policy": "allowed", "ssh_alias": alias}); err == nil {
 			t.Fatalf("expected %s restricted", alias)
 		}

@@ -118,7 +118,7 @@ Supported runners in v2.0:
 - Any Feishu `lark-cli` invocation in collectors MUST invoke native `node <path-to-@larksuite/cli/scripts/run.js>` (configured via `DROVER_LARK_CLI_JS`) — NEVER `lark-cli.cmd`.
 - **WAM GPU Group Policy**:
   - Allowed H-series & shared GPUs: `H20-1`, `H20-2`, `H20-3`, `H20-96-1`, `H20-96-2`, `H20-96-3`, `H200-1`, `H200-2`, and `4090-*` / `4090-48-*`.
-  - **Policy-Excluded (DO NOT schedule or auto-dispatch)**: `5090D-*`, `H20-4`, `H20-96-4`. In `hosts`, mark these as `policy = 'restricted'` if ever listed, and never auto-poll or dispatch jobs to them by default.
+  - **Policy-Excluded (DO NOT schedule or auto-dispatch)**: `H200-*`, `H20-*`, `5090-16..19`, and `5090D-*` outside `1..6` (`5090D-1..6` and `5090-12..15` are WAM-allowed). In `hosts`, mark restricted nodes as `policy = 'restricted'` if ever listed, and never auto-poll or dispatch jobs to them by default.
 
 ### 4.3 Parallel Session Capabilities
 - **Worktree Isolation**: Creating a session can optionally check out a dedicated Git worktree (`<repo>/.drover-worktrees/<branch>`) so parallel agents never clobber files.

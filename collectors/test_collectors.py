@@ -14,8 +14,10 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(allowed(dict(policy="allowed",ssh_alias="4090-48-2")))
         self.assertTrue(allowed(dict(policy="allowed",ssh_alias="5090-12")))
         self.assertTrue(allowed(dict(policy="allowed",ssh_alias="5090-15")))
+        self.assertTrue(allowed(dict(policy="allowed",ssh_alias="5090D-1")))
+        self.assertTrue(allowed(dict(policy="allowed",ssh_alias="5090D-6")))
         self.assertTrue(allowed(dict(policy="allowed",ssh_alias="Pro6000D-1")))
-        for name in ["H20-4","H20-96-4","H200-1","H20-1","5090D-15","5090-16","5090-19","unknown"]:
+        for name in ["H20-4","H20-96-4","H200-1","H20-1","5090D-0","5090D-7","5090D-15","5090-16","5090-19","unknown"]:
             self.assertFalse(allowed(dict(policy="allowed",ssh_alias=name)))
         self.assertFalse(allowed(dict(id="host-h20-4",policy="allowed",ssh_alias="4090-1")))
         self.assertFalse(allowed(dict(policy="restricted",ssh_alias="4090-1")))
@@ -23,10 +25,10 @@ class CollectorTests(unittest.TestCase):
     def test_ssh_config_and_gpu_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/"config"
-            p.write_text("Host H200-1 H20-4\nHost * 5090D-2 5090-16\nHost 4090-1 4090-10 4090-48-2 5090-12 5090-15 Pro6000D-1 H20-96-3 H20-96-4\n")
-            self.assertEqual(aliases(p), {"4090-1", "4090-10", "4090-48-2", "5090-12", "5090-15", "pro6000d-1"})
+            p.write_text("Host H200-1 H20-4\nHost * 5090D-2 5090D-7 5090-16\nHost 4090-1 4090-10 4090-48-2 5090-12 5090-15 Pro6000D-1 H20-96-3 H20-96-4\n")
+            self.assertEqual(aliases(p), {"4090-1", "4090-10", "4090-48-2", "5090-12", "5090-15", "5090d-2", "pro6000d-1"})
             specs = host_specs(p)
-            self.assertEqual([s["ssh_alias"] for s in specs], ["4090-1", "4090-10", "4090-48-2", "5090-12", "5090-15", "Pro6000D-1"])
+            self.assertEqual([s["ssh_alias"] for s in specs], ["4090-1", "4090-10", "4090-48-2", "5090-12", "5090-15", "5090D-2", "Pro6000D-1"])
             self.assertEqual(tier_for("4090-48-2"), "4090-48")
             self.assertEqual(tier_for("4090-10"), "4090")
             self.assertEqual(tier_for("5090-12"), "5090")
@@ -65,4 +67,10 @@ class CollectorTests(unittest.TestCase):
             a = agy_snapshot(q, Path(tmp)/"brain")
             self.assertEqual(a["provider"], "agy")
             self.assertEqual(a["used_pct"], 22.0)
+            # Explicit quota file still works even when synthetic CLI fallback is disabled
+            a_no_fb = agy_snapshot(q, Path(tmp)/"brain", allow_cli_fallback=False)
+            self.assertEqual(a_no_fb["used_pct"], 22.0)
+            # Missing quota file must NOT emit synthetic Antigravity (agy) card when CLI fallback is disabled
+            self.assertIsNone(agy_snapshot(Path(tmp)/"missing.json", Path(tmp)/"brain", allow_cli_fallback=False))
+
 

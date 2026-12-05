@@ -726,12 +726,12 @@ def _collect_report_campaign_study(cdir: Path) -> dict | None:
 
 
 def _discover_wam_ssh_hosts(ssh_config: Path) -> list[str]:
-    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (5090-12..15 & 4090; never H200-* / H20-* / 5090D-* / 5090-16..19 / Pro6000D-*)."""
+    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (5090-12..15, 5090D-1..6 & 4090; never H200-* / H20-* / non-1..6 5090D / 5090-16..19 / Pro6000D-*)."""
     import shlex
     from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
 
-    allow_re = re.compile(r"^(?:4090-(?:48-)?[0-9]+|5090-(?:12|13|14|15))$", re.I)
-    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|5090-(?:16|17|18|19)|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+|Pro6000D-[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
+    allow_re = re.compile(r"^(?:4090-(?:48-)?[0-9]+|5090-(?:12|13|14|15)|5090D-[1-6])$", re.I)
+    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-(?![1-6](?:$|[^a-z0-9]))[a-z0-9-]+|5090-(?:16|17|18|19)|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+|Pro6000D-[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
     if not ssh_config.exists():
         return []
     found: list[str] = []

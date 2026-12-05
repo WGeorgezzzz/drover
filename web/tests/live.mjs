@@ -616,7 +616,7 @@ try {
       { status: "online" },
       403,
     );
-    for (const alias of ["5090D-1", "H20-96-4"]) {
+    for (const alias of ["5090D-7", "5090-16", "H20-96-4"]) {
       const h = await request("POST", "hosts", {
         name: alias,
         ssh_alias: alias,

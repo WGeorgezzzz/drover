@@ -29,7 +29,7 @@ import {
   type HealthPayload,
 } from "../components/ui";
 
-const TIER_ORDER = ["5090", "Pro6000D", "4090-48", "4090", "Colab", "H200", "H20", "5090D", "local"];
+const TIER_ORDER = ["5090", "5090D", "Pro6000D", "4090-48", "4090", "Colab", "H200", "H20", "local"];
 
 function tierRank(t: string) {
   const i = TIER_ORDER.indexOf(t);
@@ -135,7 +135,7 @@ export default function FleetView() {
   return (
     <>
       <p className="policy">
-        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 5090-12..15 / 4090 / 4090-48 / Colab；Pro6000D 实时监控（大显存需协调）；H200 / H20 / 5090D 及其他组 5090-16..19 禁止派发与自动轮询。
+        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 5090-12..15 / 5090D-1..6 / 4090 / 4090-48 / Colab；Pro6000D 实时监控（大显存需协调）；H200 / H20、其他组 5090-16..19 及非 1–6 的 5090D 禁止派发与自动轮询。
       </p>
       <FilterBar>
         <div className="tabs" role="tablist">

@@ -1,7 +1,7 @@
 """WAM-safe declarative lightweight GPU allocator & remote execution watcher.
 
 Design goals:
-- Hard policy guard: NEVER schedule on forbidden hosts (5090D-*, H20-4, H20-96-4).
+- Hard policy guard: NEVER schedule on forbidden hosts (H200-*, H20-*, 5090-16..19, non-1..6 5090D-*).
 - Respectful multi-user sharing: yield immediately to any external teammate process;
   never kill processes owned by others; only clean up our own remote PIDs.
 - Anti-self-collision: short-TTL SQLite lease lock prevents parallel arms from grabbing
@@ -21,7 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 FORBIDDEN_HOSTS = {"h20-4", "h20-96-4", "5090-16", "5090-17", "5090-18", "5090-19"}
-FORBIDDEN_PREFIXES = ("5090d", "h200-", "h20-")
+FORBIDDEN_PREFIXES = ("h200-", "h20-")
+ALLOWED_5090D_RE = re.compile(r"^5090d-[1-6]$", re.I)
 
 
 class PolicyViolationError(RuntimeError):
@@ -30,7 +31,11 @@ class PolicyViolationError(RuntimeError):
 
 def assert_host_allowed(host: str) -> None:
     norm = host.strip().lower()
-    if norm in FORBIDDEN_HOSTS or any(norm.startswith(p) for p in FORBIDDEN_PREFIXES):
+    if (
+        norm in FORBIDDEN_HOSTS
+        or any(norm.startswith(p) for p in FORBIDDEN_PREFIXES)
+        or (norm.startswith("5090d") and not ALLOWED_5090D_RE.fullmatch(norm))
+    ):
         raise PolicyViolationError(f"Host '{host}' is forbidden by WAM GPU group policy")
 
 

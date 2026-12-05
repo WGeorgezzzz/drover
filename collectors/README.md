@@ -22,7 +22,7 @@ python collectors/quota_collect.py --claude-status C:\data\statusline.json --dry
 
 微信依赖已经初始化的本地只读导出器。飞书依赖当前 Codex MSIX 包内已有的用户身份，子进程完成后才读取输出。飞书聊天读取一页近期消息，表格读取指定范围。配置源数据请使用最小够用的日期、群名与表格范围。
 
-GPU 采集仅允许 H200-1/2、H20-1/2/3、H20-96-1/2/3 和已登记的 4090 数字别名。5090D-*、H20-4、H20-96-4 和 `policy=restricted` 均会跳过。单台连接超时会继续处理其他允许主机，最后汇报失败的别名。
+GPU 采集允许已登记的 `4090-*` / `4090-48-*`、`5090-12..15`、`5090D-1..6` 及 `Pro6000D-*` 别名。`H200-*`、`H20-*`（含 `H20-96-*`）、`5090-16..19`、非 1–6 的 `5090D-*` 和 `policy=restricted` 均会跳过。单台连接超时会继续处理其他允许主机，最后汇报失败的别名。
 
 额度采集优先读取 `--codex-log`，省略时查找最近的 Codex rollout。Claude 可指定 `--claude-status`，默认读取 Claude 配置目录的 `statusline.json`。设置 `DROVER_RELAY_BASE_URL` 后读取该服务的 `GET /v1/usage`，期望响应含 `used_percent`、`used_percentage` 或 `utilization`。可通过 `DROVER_RELAY_TOKEN` 提供鉴权。缺少测量值会跳过或报告来源错误。
 
