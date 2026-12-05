@@ -46,6 +46,7 @@ SYNCED_COLLECTORS = (
     "learn_sync.py",
     "quota_collect.py",
     "research_sync.py",
+    "watchdog_collect.py",
 )
 
 REQUIRED_UNITS = (
@@ -99,6 +100,10 @@ def _save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _feishu_send_argv(lark: str, text: str) -> list[str]:
+    return [lark, "--as", "bot", "im", "+messages-send", "--user-id", OWNER_OPEN_ID, "--text", text]
+
+
 def _send_feishu(text: str) -> bool:
     lark = shutil.which("lark-cli")
     if not lark:
@@ -108,7 +113,7 @@ def _send_feishu(text: str) -> bool:
     env["LARKSUITE_CLI_NO_SKILLS_NOTIFIER"] = "1"
     try:
         proc = subprocess.run(
-            [lark, "--as", "bot", "im", "+messages-send", "--open-id", OWNER_OPEN_ID, "--text", text],
+            _feishu_send_argv(lark, text),
             capture_output=True,
             text=True,
             timeout=20,
@@ -117,6 +122,14 @@ def _send_feishu(text: str) -> bool:
         return proc.returncode == 0
     except Exception:
         return False
+
+
+def _is_running_repair_agent(agent: dict) -> bool:
+    if not isinstance(agent, dict):
+        return False
+    st = str(agent.get("status") or "").lower()
+    label = str(agent.get("name") or agent.get("title") or "")
+    return st in ("running", "initializing") and "Drover 自动巡检修复" in label
 
 
 def _has_running_repair_agent() -> bool:
@@ -129,16 +142,9 @@ def _has_running_repair_agent() -> bool:
         if "[" not in raw:
             return False
         agents = json.loads(raw[raw.index("[") :])
-        for a in agents:
-            if not isinstance(a, dict):
-                continue
-            st = str(a.get("status") or "").lower()
-            title = str(a.get("title") or "")
-            if st in ("running", "initializing") and "Drover 自动巡检修复" in title:
-                return True
+        return any(_is_running_repair_agent(a) for a in agents)
     except Exception:
         return False
-    return False
 
 
 def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict]) -> tuple[bool, str]:
@@ -166,7 +172,7 @@ def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict]) -> tupl
         "3. 修改代码后必须全部通过 `python3 -m unittest discover -s /srv/drover/workspace/projects/drover/collectors -p 'test_*.py'`（若改动 Go 代码还须通过 `go test ./internal/api ./internal/runner`），再通过 `/srv/drover/workspace/projects/drover/scripts/deploy_contabo.sh`（自动备份二进制与 SQLite DB）安全发布。",
         "4. 验证 `/api/v1/health/collectors`、`/api/v1/hosts`、`/api/v1/quota` 与 `drover.db` 恢复正常后，commit 并 push 到 `origin/main`。",
         "5. 若排查发现根因在外部环境（远端网络/SSH/上游接口宕机/本机关机）而非采集 bug，不要强改代码，直接输出清晰诊断即可。",
-        f"6. 完成后务必用中文简报通过 `lark-cli --as bot im +messages-send --open-id {OWNER_OPEN_ID} --text ...` 汇报根因、修改、测试与验收结果（时间统一用北京时间 UTC+8）。",
+        f"6. 完成后务必用中文简报通过 `lark-cli --as bot im +messages-send --user-id {OWNER_OPEN_ID} --text ...` 汇报根因、修改、测试与验收结果（时间统一用北京时间 UTC+8）。",
     ])
     prompt = "\n".join(lines)
     try:
@@ -382,6 +388,9 @@ def main() -> None:
     # Dispatch bounded Auto-Repair agent for persistent auto-fixable issues (2h cooldown per signature)
     if auto_issues:
         sig = hashlib.sha256("\n".join(sorted(x["key"] for x in auto_issues)).encode()).hexdigest()[:12]
+        if _has_running_repair_agent():
+            print(f"watchdog: auto_issues={len(auto_issues)} suppressed (repair agent already running, sig={sig})")
+            return
         last_rep = state.get("last_repair") or {}
         if last_rep.get("sig") == sig and (now_ts - float(last_rep.get("ts", 0))) < REPAIR_COOLDOWN_S:
             print(f"watchdog: auto_issues={len(auto_issues)} suppressed by 2h repair cooldown (sig={sig})")
@@ -391,7 +400,7 @@ def main() -> None:
             if ok:
                 state["last_repair"] = {"sig": sig, "ts": now_ts, "keys": [x["key"] for x in auto_issues]}
                 _save_state(state)
-            else:
+            elif msg != "repair agent already running":
                 # Fallback: notify Feishu directly if agent spawn failed
                 alert = "【Drover 看门狗告警｜自动修复触发失败】\n" + "\n".join(
                     f"- {x['detail']}" for x in auto_issues + ext_issues

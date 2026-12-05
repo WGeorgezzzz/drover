@@ -7,6 +7,7 @@ from ablation_sync import read
 from gpu_collect import allowed, aliases, decode_gpus, host_specs, tier_for
 from quota_collect import agy_snapshot, codex
 from feishu_collect import ps_literal
+import watchdog_collect
 
 
 class CollectorTests(unittest.TestCase):
@@ -72,5 +73,29 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(a_no_fb["used_pct"], 22.0)
             # Missing quota file must NOT emit synthetic Antigravity (agy) card when CLI fallback is disabled
             self.assertIsNone(agy_snapshot(Path(tmp)/"missing.json", Path(tmp)/"brain", allow_cli_fallback=False))
+
+    def test_watchdog_single_flight_and_lark_flag(self):
+        # paseo ls --json returns "name" (not "title"); single-flight must match both schemas
+        self.assertTrue(watchdog_collect._is_running_repair_agent({
+            "status": "running",
+            "name": "Drover 自动巡检修复｜quota_stale:agy",
+        }))
+        self.assertTrue(watchdog_collect._is_running_repair_agent({
+            "status": "initializing",
+            "title": "Drover 自动巡检修复｜collector_drift",
+        }))
+        self.assertFalse(watchdog_collect._is_running_repair_agent({
+            "status": "idle",
+            "name": "Drover 自动巡检修复｜quota_stale:agy",
+        }))
+        self.assertFalse(watchdog_collect._is_running_repair_agent({
+            "status": "running",
+            "name": "普通科研任务",
+        }))
+        argv = watchdog_collect._feishu_send_argv("/usr/bin/lark-cli", "hello")
+        self.assertIn("--user-id", argv)
+        self.assertNotIn("--open-id", argv)
+        self.assertIn("watchdog_collect.py", watchdog_collect.SYNCED_COLLECTORS)
+
 
 
