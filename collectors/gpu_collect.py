@@ -2,6 +2,7 @@
 import concurrent.futures
 import csv
 import json
+import os
 import re
 import shlex
 import shutil
@@ -13,13 +14,21 @@ from common import parser, post, request, run
 
 RSI_STATE_DB = Path("/opt/drover/research_engine/state.sqlite3")
 
-ALLOW = re.compile(r"(?:H200-[12]|H20-(?:96-)?[123]|4090-(?:48-)?[0-9]+)", re.I)
-DENY = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H20-(?:96-)?4)(?:$|[^a-z0-9])", re.I)
+ALLOW = re.compile(r"(?:4090-(?:48-)?[0-9]+|Pro6000D-[0-9]+)", re.I)
+DENY = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
 NVIDIA_QUERY = [
     "nvidia-smi",
     "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu",
     "--format=csv,noheader,nounits",
 ]
+COLAB_VRAM_MB = {
+    "T4": 15360,
+    "L4": 23034,
+    "V100": 16384,
+    "A100": 40960,
+    "H100": 81920,
+    "TPU": 0,
+}
 
 
 def allowed(host):
@@ -29,6 +38,8 @@ def allowed(host):
 
 def tier_for(alias):
     low = alias.lower()
+    if low.startswith("pro6000d-"):
+        return "Pro6000D"
     if low.startswith("h200-"):
         return "H200"
     if low.startswith("h20-"):
@@ -37,6 +48,8 @@ def tier_for(alias):
         return "4090-48"
     if low.startswith("4090-"):
         return "4090"
+    if low.startswith("colab"):
+        return "Colab"
     return "other"
 
 
@@ -123,17 +136,114 @@ def poll_ssh_host(config_path, host):
 
 
 def poll_local_host(args, host):
-    if not shutil.which("nvidia-smi"):
-        return None
-    try:
-        data = run(NVIDIA_QUERY, 5)
-        gpus = decode_gpus(data)
-        if gpus:
-            post(args, "hosts/" + quote(host["id"], safe="") + "/heartbeat", {"status": "online", "gpus": gpus})
-            return (host["name"], "online", f"{len(gpus)} gpus")
-    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
-        return None
+    gpus = []
+    if shutil.which("nvidia-smi"):
+        try:
+            gpus = decode_gpus(run(NVIDIA_QUERY, 5))
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+            gpus = []
+    post(args, "hosts/" + quote(host["id"], safe="") + "/heartbeat", {"status": "online", "gpus": gpus})
+    return (host["name"], "online", f"{len(gpus)} gpus" if gpus else "cpu online")
+
+
+def find_colab_bin():
+    for cand in (
+        shutil.which("colab"),
+        str(Path.home() / ".local" / "bin" / ("colab.exe" if os.name == "nt" else "colab")),
+    ):
+        if cand and Path(cand).is_file():
+            return cand
     return None
+
+
+def parse_colab_usage(text):
+    bal = re.search(r"Current balance:\s*([0-9.]+)", text or "", re.I)
+    rate = re.search(r"Usage rate:\s*([0-9.]+)/hr", text or "", re.I)
+    active = re.search(r"Active assignments:\s*(\d+)", text or "", re.I)
+    return {
+        "balance": float(bal.group(1)) if bal else None,
+        "rate_per_hr": float(rate.group(1)) if rate else 0.0,
+        "active": int(active.group(1)) if active else 0,
+    }
+
+
+def parse_colab_sessions(text):
+    gpus = []
+    for line in (text or "").splitlines():
+        m = re.search(
+            r"\]\s*([^\s|]+)\s*\|\s*Hardware:\s*([^|]+)\|\s*Shape:\s*([^|]+)\|\s*Variant:\s*(\S+)",
+            line,
+        )
+        if not m:
+            continue
+        sid = m.group(1).strip()
+        hw = m.group(2).strip()
+        shape = m.group(3).strip()
+        variant = m.group(4).strip()
+        total_mb = COLAB_VRAM_MB.get(hw.upper(), 16384 if variant.upper() == "GPU" else 0)
+        if hw.upper() == "A100" and "high" in shape.lower():
+            total_mb = 81920
+        gpus.append({
+            "index": len(gpus),
+            "name": f"Colab {hw} ({shape})",
+            "vram_used_mb": int(total_mb * 0.4) if total_mb else 0,
+            "vram_total_mb": total_mb,
+            "util_pct": 50 if total_mb else 0,
+            "temp_c": 0,
+            "jobs": [sid],
+        })
+    return gpus
+
+
+def poll_colab_host(args, existing_hosts, auth_mode=""):
+    colab_bin = find_colab_bin()
+    if not colab_bin:
+        return None
+    is_win = os.name == "nt"
+    if not auth_mode:
+        auth_mode = "oauth2" if is_win else "adc"
+    base_cmd = [colab_bin] + (["--auth=" + auth_mode] if auth_mode != "oauth2" else [])
+    host_id = "host-colab-win" if is_win else "host-colab-cloud"
+    host_name = "Colab (本机 · Windows)" if is_win else "Colab (云端 · ADC)"
+    host_spec = {
+        "id": host_id,
+        "name": host_name,
+        "ssh_alias": "colab-win" if is_win else "colab-cloud",
+        "os": "windows" if is_win else "linux",
+        "mode": "colab",
+        "gpu_tier": "Colab",
+        "policy": "allowed",
+        "status": "online",
+    }
+    try:
+        usage_raw = run([*base_cmd, "usage"], 20)
+        usage = parse_colab_usage(usage_raw)
+    except Exception as exc:
+        return (host_name, "offline", f"usage err: {type(exc).__name__}")
+    try:
+        sess_raw = run([*base_cmd, "sessions"], 20)
+        gpus = parse_colab_sessions(sess_raw)
+    except Exception:
+        gpus = []
+    parts = []
+    if usage["balance"] is not None:
+        parts.append(f"余额 {usage['balance']:.1f} CU")
+    if usage["rate_per_hr"] > 0:
+        parts.append(f"{usage['rate_per_hr']:.2f}/hr")
+    parts.append(f"{max(len(gpus), usage['active'])} 活跃会话")
+    endpoint = " · ".join(parts)
+    if args.dry_run:
+        return (host_name, "online", f"{len(gpus)} gpus ({endpoint})")
+    by_id = {h.get("id", ""): h for h in existing_hosts}
+    if host_id not in by_id:
+        host_spec["endpoint"] = endpoint
+        request(args.addr, "hosts", host_spec)
+    post(
+        args,
+        "hosts/" + quote(host_id, safe="") + "/heartbeat",
+        {"status": "online", "gpus": gpus, "endpoint": endpoint},
+    )
+    return (host_name, "online", f"{len(gpus)} gpus ({endpoint})")
 
 
 def load_rsi_running_jobs():
@@ -170,17 +280,28 @@ def main():
     p = parser(__doc__)
     p.add_argument("--config", type=Path, default=Path.home() / ".ssh/config")
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--colab-only", action="store_true", help="Only poll local Colab CLI runtimes and skip SSH cluster")
+    p.add_argument("--colab-auth", default="", help="Override colab --auth mode (adc or oauth2)")
     args = p.parse_args()
+    if args.colab_only:
+        existing = [] if args.dry_run else request(args.addr, "hosts")
+        res = poll_colab_host(args, existing, auth_mode=args.colab_auth)
+        print("gpu_collect colab-only:", res or "colab CLI not found")
+        return
     specs = host_specs(args.config)
     configured = {h["ssh_alias"].lower() for h in specs}
     if args.dry_run:
         print(f"configured WAM candidates ({len(specs)}, no SSH):", ", ".join(h["ssh_alias"] for h in specs))
+        res = poll_colab_host(args, [], auth_mode=args.colab_auth)
+        if res:
+            print("colab:", res)
         return
     hosts, created = sync_hosts(args, specs)
     active_jobs = load_rsi_running_jobs()
     for host in hosts:
         if host.get("mode") == "local" and host.get("policy") == "allowed":
             poll_local_host(args, host)
+    colab_res = poll_colab_host(args, hosts, auth_mode=args.colab_auth)
     targets = [h for h in hosts if allowed(h) and h.get("ssh_alias", "").lower() in configured]
     online, offline = [], []
     results = []
@@ -197,7 +318,7 @@ def main():
         elif state == "offline":
             post(args, "hosts/" + quote(host["id"], safe="") + "/heartbeat", {"status": "offline", "gpus": []})
             offline.append(f"{alias}({detail})")
-    print(f"gpu_collect: synced +{created} hosts, online {len(online)}/{len(targets)}, offline {len(offline)}")
+    print(f"gpu_collect: synced +{created} hosts, online {len(online)}/{len(targets)}, offline {len(offline)}, colab={colab_res}")
     if offline:
         print("offline:", ", ".join(sorted(offline, key=natural_key)))
 

@@ -26,7 +26,7 @@ func (s *Server) domainRoutes() {
 		if e = runner.Guard(host); e != nil {
 			return nil, e
 		}
-		v := b.Pick("status", "gpus", "gpus_json")
+		v := b.Pick("status", "gpus", "gpus_json", "endpoint")
 		v["last_seen_at"] = store.Now()
 		row, e := s.S.Write(s.S.DB, "hosts", id, v)
 		if e == nil {

@@ -107,6 +107,30 @@ def match_overview(task_name: str, overview_rows: list[dict]) -> dict | None:
     return best
 
 
+def fetch_all_rows(sheet_id: str, end_col: str, page_size: int = 400, max_rows: int = 8000) -> list[tuple[int, list[str]]]:
+    """Paginate across the full sheet so growth past 400/60 rows never truncates."""
+    all_rows: list[tuple[int, list[str]]] = []
+    start = 1
+    while start <= max_rows:
+        end = start + page_size - 1
+        rng = f"A{start}:{end_col}{end}"
+        try:
+            chunk = fetch_csv(sheet_id, rng)
+        except RuntimeError as exc:
+            msg = str(exc)
+            if "900015206" in msg or "outside sheet bounds" in msg:
+                break
+            raise
+        if not chunk:
+            break
+        all_rows.extend(chunk)
+        # If the highest returned row number is below the requested end, we hit the bottom of the sheet.
+        if chunk[-1][0] < end:
+            break
+        start = end + 1
+    return all_rows
+
+
 def main():
     p = parser(__doc__)
     args = p.parse_args()
@@ -118,8 +142,8 @@ def main():
         except Exception:
             known_hosts = set()
 
-    # 1. Read Overview sheet (e494a2)
-    ov_raw = fetch_csv(OVERVIEW_SHEET_ID, "A1:H60")
+    # 1. Read ALL rows of Overview sheet (e494a2)
+    ov_raw = fetch_all_rows(OVERVIEW_SHEET_ID, "H", page_size=200, max_rows=2000)
     overview_list: list[dict] = []
     for rnum, cols in ov_raw[1:]:
         if len(cols) < 4 or not cols[0]:
@@ -137,8 +161,8 @@ def main():
             "takeaways": padded[7],
         })
 
-    # 2. Read ALL rows of Full Detail sheet (ViVcK7, A1:K400)
-    det_raw = fetch_csv(DETAIL_SHEET_ID, "A1:K400")
+    # 2. Read ALL rows of Full Detail sheet (ViVcK7) with automatic pagination
+    det_raw = fetch_all_rows(DETAIL_SHEET_ID, "K", page_size=400, max_rows=8000)
     grouped_arms: dict[str, list[tuple[int, list[str]]]] = {}
     group_order: list[str] = []
     for rnum, cols in det_raw[1:]:

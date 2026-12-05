@@ -12,20 +12,22 @@ from feishu_collect import ps_literal
 class CollectorTests(unittest.TestCase):
     def test_wam_denies_restricted_ids_names_and_policies(self):
         self.assertTrue(allowed(dict(policy="allowed",ssh_alias="4090-48-2")))
-        for name in ["H20-4","H20-96-4","5090D-15","unknown"]:
+        self.assertTrue(allowed(dict(policy="allowed",ssh_alias="Pro6000D-1")))
+        for name in ["H20-4","H20-96-4","H200-1","H20-1","5090D-15","unknown"]:
             self.assertFalse(allowed(dict(policy="allowed",ssh_alias=name)))
-        self.assertFalse(allowed(dict(id="host-h20-4",policy="allowed",ssh_alias="H20-1")))
-        self.assertFalse(allowed(dict(policy="restricted",ssh_alias="H20-1")))
+        self.assertFalse(allowed(dict(id="host-h20-4",policy="allowed",ssh_alias="4090-1")))
+        self.assertFalse(allowed(dict(policy="restricted",ssh_alias="4090-1")))
 
     def test_ssh_config_and_gpu_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/"config"
             p.write_text("Host H200-1 H20-4\nHost * 5090D-2\nHost 4090-1 4090-10 4090-48-2 Pro6000D-1 H20-96-3 H20-96-4\n")
-            self.assertEqual(aliases(p), {"h200-1", "4090-1", "4090-10", "4090-48-2", "h20-96-3"})
+            self.assertEqual(aliases(p), {"4090-1", "4090-10", "4090-48-2", "pro6000d-1"})
             specs = host_specs(p)
-            self.assertEqual([s["ssh_alias"] for s in specs], ["4090-1", "4090-10", "4090-48-2", "H20-96-3", "H200-1"])
+            self.assertEqual([s["ssh_alias"] for s in specs], ["4090-1", "4090-10", "4090-48-2", "Pro6000D-1"])
             self.assertEqual(tier_for("4090-48-2"), "4090-48")
             self.assertEqual(tier_for("4090-10"), "4090")
+            self.assertEqual(tier_for("Pro6000D-1"), "Pro6000D")
             self.assertEqual(tier_for("H20-96-3"), "H20")
             self.assertEqual(tier_for("H200-1"), "H200")
         self.assertEqual(decode_gpus("0, H200, 96, 144, 71, 62")[0]["util_pct"], 71)

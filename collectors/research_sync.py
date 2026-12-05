@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from common import parser, post  # noqa: E402
+from common import parser, post, request  # noqa: E402
 from research_engine.organizer import _scan_local_dir, _slugify  # noqa: E402
 
 DIR_MATCH_RE = re.compile(
@@ -307,7 +307,7 @@ def collect_from_rsi_db(db_path: Path) -> list[dict]:
                     "seeds_done": 1 if a["status"] == "done" else 0,
                     "seeds_total": 1,
                     "status": a["status"],
-                    "host_id": a["host_id"] or None,
+                    "host_id": (f"host-{a['host_id'].lower()}" if a["host_id"] and not str(a["host_id"]).lower().startswith("host-") else (str(a["host_id"]).lower() if a["host_id"] else None)),
                     "data_source": f"rsi:{cid}:r{a['round_num']}",
                     "owner": "RSI Engine",
                     "run_date": a["run_date"],
@@ -518,14 +518,80 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
         }
         studies.append(_overlay_drover_auto_summary(sm.parent, st))
 
-    # Also discover Stage 0 multi-track campaigns without status_map.md yet
+    # Also discover Stage 0 / report-based campaigns without status_map.md yet
     for ent in sorted(campaigns_root.iterdir()):
         if not ent.is_dir() or ent.name.startswith(".") or ent.name in seen_slugs:
             continue
         st0 = _collect_stage0_campaign_study(ent)
         if st0:
             studies.append(st0)
+            seen_slugs.add(ent.name)
+            continue
+        st_rep = _collect_report_campaign_study(ent)
+        if st_rep:
+            studies.append(st_rep)
+            seen_slugs.add(ent.name)
     return studies
+
+
+def _collect_report_campaign_study(cdir: Path) -> dict | None:
+    """Synthesize a lightweight study for active campaigns that have campaign/infra/kickoff reports before status_map.md."""
+    candidates = [
+        cdir / "campaign_report.md",
+        cdir / "infra_report.md",
+        cdir / "kickoff_report.md",
+        cdir / "handoff.md",
+    ]
+    report = next((p for p in candidates if p.exists() and p.stat().st_size > 80), None)
+    if report is None:
+        return None
+    slug = cdir.name
+    txt = report.read_text(encoding="utf-8", errors="ignore")
+    title = slug
+    summary_line = ""
+    for ln in txt.splitlines():
+        s = ln.strip()
+        if s.startswith("# ") and title == slug:
+            title = s[2:].strip()[:140]
+        elif not summary_line and s and not s.startswith(("#", "---", "```", "|", "!")):
+            cleaned = re.sub(r"[>*`]+", "", s).strip()
+            if len(cleaned) >= 12:
+                summary_line = cleaned[:220]
+    mtime_ts = max(
+        (p.stat().st_mtime for p in (*candidates, cdir / "campaign.yaml", cdir / "infra_contract.yaml") if p.exists()),
+        default=cdir.stat().st_mtime,
+    )
+    run_dt = datetime.fromtimestamp(mtime_ts, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+    return {
+        "id": f"rsi-{slug}",
+        "dataset_task": slug,
+        "eval_protocol": title[:140],
+        "sota_arm": f"{slug}_active",
+        "sota_score": "推进中",
+        "baseline_arm": "",
+        "baseline_score": "",
+        "delta_text": report.name,
+        "owner": "自动科研",
+        "takeaways": (summary_line or title)[:240],
+        "status": "active",
+        "arms": [
+            {
+                "id": f"rsi-{slug}-active",
+                "study_id": f"rsi-{slug}",
+                "arm_name": title[:80],
+                "single_change": (summary_line or f"来源 {report.name}")[:240],
+                "primary_metric": "",
+                "aux_metric": "自动推进中",
+                "delta_vs_baseline": "",
+                "seeds_done": 0,
+                "seeds_total": 1,
+                "status": "running",
+                "data_source": f"campaign:{slug}/{report.name}",
+                "owner": "自动科研",
+                "run_date": run_dt,
+            }
+        ],
+    }
 
 
 def _discover_wam_ssh_hosts(ssh_config: Path) -> list[str]:
@@ -905,6 +971,56 @@ def main() -> None:
     if not studies:
         print("research_sync: 0 studies discovered")
         return
+
+    # Sanitize foreign keys (host_id / parent_arm_id / track_id) and deduplicate arm IDs before posting
+    known_hosts: set[str] | None = None
+    known_tracks: set[str] | None = None
+    try:
+        known_hosts = {h["id"] for h in request(args.addr, "hosts") if isinstance(h, dict) and h.get("id")}
+    except Exception:
+        known_hosts = None
+    try:
+        known_tracks = {t["id"] for t in request(args.addr, "tracks") if isinstance(t, dict) and t.get("id")}
+    except Exception:
+        known_tracks = None
+
+    for st in studies:
+        if known_tracks is not None and st.get("track_id") and st["track_id"] not in known_tracks:
+            st["track_id"] = None
+        arms_in = st.get("arms") or []
+        deduped: list[dict] = []
+        seen_aids: set[str] = set()
+        for a in arms_in:
+            aid = str(a.get("id") or "").strip()
+            if not aid:
+                continue
+            if aid in seen_aids:
+                # Disambiguate truncated slug collisions deterministically
+                suffix = 2
+                while f"{aid}-{suffix}" in seen_aids:
+                    suffix += 1
+                aid = f"{aid}-{suffix}"
+                a = {**a, "id": aid}
+            seen_aids.add(aid)
+            hid = a.get("host_id")
+            if hid:
+                norm_hid = str(hid).strip().lower()
+                if not norm_hid.startswith("host-"):
+                    norm_hid = f"host-{norm_hid}"
+                if known_hosts is not None and norm_hid not in known_hosts:
+                    a = {**a, "host_id": None}
+                else:
+                    a = {**a, "host_id": norm_hid}
+            else:
+                a = {**a, "host_id": None}
+            deduped.append(a)
+        valid_ids = {a["id"] for a in deduped}
+        for a in deduped:
+            pid = a.get("parent_arm_id")
+            if pid and pid not in valid_ids:
+                a["parent_arm_id"] = None
+        st["arms"] = deduped
+
     for i in range(0, len(studies), 5):
         post(args, "ablation/sync", {"studies": studies[i : i + 5]})
     print(

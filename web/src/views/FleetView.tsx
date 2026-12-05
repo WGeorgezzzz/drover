@@ -26,7 +26,7 @@ import {
   StatusDot,
 } from "../components/ui";
 
-const TIER_ORDER = ["H200", "H20", "4090-48", "4090", "local"];
+const TIER_ORDER = ["Pro6000D", "4090-48", "4090", "Colab", "H200", "H20", "local"];
 
 function tierRank(t: string) {
   const i = TIER_ORDER.indexOf(t);
@@ -45,9 +45,10 @@ function isFreeGpu(g: Row) {
 }
 
 const QUOTA_LABELS: Record<string, string> = {
-  claude: "Claude Code (本地 OAuth)",
+  claude: "Claude Code (中转额度)",
   codex: "Codex (GPT-6.2 Astra)",
   agy: "Antigravity (agy)",
+  colab: "Google Colab (Compute Units)",
   sub2api: "个人中转站 (sub2api)",
 };
 
@@ -111,8 +112,7 @@ export default function FleetView() {
   return (
     <>
       <p className="policy">
-        <Shield size={14} /> WAM 组策略已启用。5090D-*、H20-4、H20-96-4
-        禁止派发与自动轮询。
+        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 4090 / 4090-48 / Colab；Pro6000D 实时监控（大显存需协调）；H200 / H20 / 5090D 禁止派发与自动轮询。
       </p>
       <FilterBar>
         <div className="tabs" role="tablist">
@@ -206,7 +206,9 @@ export default function FleetView() {
                           <span>{h.name}</span>
                         </strong>
                         <small className="clamp1">
-                          {modelLabel || h.ssh_alias || h.os}
+                          {h.gpu_tier === "Colab" && h.endpoint
+                            ? h.endpoint
+                            : modelLabel || h.ssh_alias || h.os}
                           {h.last_seen_at &&
                             ` · ${formatShortTime(h.last_seen_at)}`}
                         </small>
@@ -326,9 +328,13 @@ export default function FleetView() {
                       <small className="hostEmpty">
                         {h.policy === "restricted"
                           ? "非 WAM 组主机，策略已硬拦截"
-                          : h.status === "offline"
-                            ? "离线或 SSH 暂不可达"
-                            : "尚未采集 GPU 指标，点击上方「采集算力」同步"}
+                          : h.gpu_tier === "Colab"
+                            ? "按需弹性算力（当前 0 活跃会话，随时可用）"
+                            : h.mode === "local" && h.status === "online"
+                              ? "控制面服务器（无 GPU，在线正常）"
+                              : h.status === "offline"
+                                ? "离线或 SSH 暂不可达"
+                                : "尚未采集 GPU 指标，点击上方「采集算力」同步"}
                       </small>
                     )}
                   </div>
