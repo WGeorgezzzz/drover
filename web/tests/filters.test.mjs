@@ -58,4 +58,47 @@ test("research studies and live AI sessions dynamically map to project lines", (
   assert.equal(built.lines[1].id, "dyn-t-0099");
   assert.equal(built.lines[1].sessions.length, 1);
   assert.equal(built.generalSessions.length, 1);
+
+  // pengyun-robot-room consolidates into Any2Sim (r2s2r-bench) and _idea_portfolio never leaks as a separate English card
+  assert.equal(
+    classifyResearchLine({ id: "rsi-pengyun-robot-room-20261128", dataset_task: "pengyun-robot-room-20261128" }),
+    "r2s2r-bench",
+  );
+  assert.match(
+    localizeStudyTitle({ id: "pengyun-robot-room-20261128", dataset_task: "pengyun-robot-room-20261128" }),
+    /Any2Sim/,
+  );
+  assert.match(
+    localizeStudyTitle({ id: "_idea_portfolio", dataset_task: "_idea_portfolio" }),
+    /自动科研 Idea 整理/,
+  );
+  const consolidated = buildDynamicResearchLines(
+    [{ id: "rsi-any2sim-phys-refine-20261205", dataset_task: "any2sim-phys-refine-20261205", arms_count: "4" }],
+    {
+      campaign_meta: {
+        _idea_portfolio: { slug: "_idea_portfolio" },
+        "any2sim-phys-refine-20261205": { slug: "any2sim-phys-refine-20261205" },
+      },
+      auto_schedules: [
+        { id: "s-idea", name: "自动科研｜Idea 定期整理", campaigns: ["_idea_portfolio"], status: "active" },
+      ],
+      running_jobs: [
+        {
+          id: "live-4090-14-3658844",
+          status: "running",
+          server: "4090-14",
+          gpu_indices: "2",
+          job: "pengyun-robot-room-20261128",
+          session: "pengyun-robot-room-20261128",
+          campaigns: ["pengyun-robot-room-20261128"],
+        },
+      ],
+    },
+  );
+  assert.equal(consolidated.lines.some((l) => l.id.includes("idea-portfolio")), false);
+  assert.equal(consolidated.lines.some((l) => l.id.includes("pengyun")), false);
+  const any2simLine = consolidated.lines.find((l) => l.id === "r2s2r-bench");
+  assert.ok(any2simLine);
+  assert.match(any2simLine.title, /Any2Sim/);
+  assert.equal(any2simLine.gpuJobs.length, 1);
 });

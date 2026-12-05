@@ -113,8 +113,8 @@ const CORE_LINE_DEFS = [
   },
   {
     id: "r2s2r-bench",
-    title: "真实到仿真重建与通用评测基准",
-    subtitle: "真实场景一键重建、RoboHome、HomeWorld 与通用仿真能力评测",
+    title: "Any2Sim 真实到仿真重建与通用评测基准",
+    subtitle: "Any2Sim 物理资产自修复、真实场景一键重建、RoboHome、HomeWorld 与通用仿真评测",
     domain: "真仿重建与基准",
     order: 40,
   },
@@ -136,6 +136,15 @@ const SLUG_TITLE_ZH = {
   "newton-solver-auto-20261204": "Newton 物理求解器四赛道并行自动科研",
   "newton-autonabla-20261204": "Newton 可微接触伴随与隐式求解（二期）",
   "any2sim-phys-refine-20261205": "真实到仿真物理资产自修复引擎（Any2Sim）",
+  "pengyun-robot-room-20261128": "Any2Sim 客厅真实场景重建与物理验收",
+  "pengyun_robot_room_20261128": "Any2Sim 客厅真实场景重建与物理验收",
+  "pengyun_0120_home_20261204": "Any2Sim 家庭场景 0120 物理资产自修复",
+  "pengyun-0120-home-20261204": "Any2Sim 家庭场景 0120 物理资产自修复",
+  "_idea_portfolio": "自动科研 Idea 整理与跨线命题重组织",
+  "ecm2027-competition-20261205": "ECM2027 新加坡工业制造具身挑战赛",
+  "ecm2027": "ECM2027 新加坡工业制造具身挑战赛",
+  "xc5-eval": "INTACT 跨视角表征评测（xc5）",
+  "agent_build_plan_wholebody_eval_v0.md": "全身运控自动评测任务",
   "wm-jacobian-align-20261205": "世界模型动力学雅可比对齐",
   "modality-shortcut-theory-20261205": "多模态捷径学习诊断与反事实干预理论",
   "phys-graph-jepa-20261205": "物理与运动学因子图跨本体统一表征",
@@ -337,6 +346,15 @@ export function localizeStudyTitle(study, mapItem = null, campaignMeta = null) {
   }
   if (low.includes("any2sim")) {
     return "真实到仿真物理资产自修复引擎";
+  }
+  if (low.includes("pengyun") || low.includes("robot-room") || low.includes("robot_room")) {
+    return "Any2Sim 真实场景重建与物理验收";
+  }
+  if (low.includes("idea_portfolio") || low.includes("idea-portfolio")) {
+    return "自动科研 Idea 整理与跨线命题重组织";
+  }
+  if (low.includes("ecm2027")) {
+    return "ECM2027 新加坡工业制造具身挑战赛";
   }
   if (low.includes("wm-jacobian")) {
     return "世界模型动力学雅可比对齐";
@@ -554,7 +572,7 @@ export function classifyResearchLine(study, dynamicAnchors = [], campaignMeta = 
     return "tactile";
   }
 
-  // 8. Real2Sim2Real & Simulation Benchmarks (RoboHome / HomeWorld / Scene2Sim / Any2Sim / Gym-Anything)
+  // 8. Real2Sim2Real & Simulation Benchmarks (Any2Sim / RoboHome / HomeWorld / Scene2Sim / Pengyun / Gym-Anything)
   if (
     id.includes("tp-0007") ||
     id.includes("tp-0008") ||
@@ -563,6 +581,9 @@ export function classifyResearchLine(study, dynamicAnchors = [], campaignMeta = 
     low.includes("homeworld") ||
     low.includes("scene2sim") ||
     low.includes("any2sim") ||
+    low.includes("pengyun") ||
+    low.includes("robot-room") ||
+    low.includes("robot_room") ||
     low.includes("simbench") ||
     low.includes("gym-anything") ||
     title.includes("动作数据生成") ||
@@ -660,6 +681,10 @@ export function classifyResearchLine(study, dynamicAnchors = [], campaignMeta = 
     if (uid && (id.includes(uid) || low.includes(uid))) {
       return `dyn-${uid}`;
     }
+  }
+
+  if (low.includes("ecm2027")) {
+    return "auto-ecm2027-competition";
   }
 
   // Genuinely unrelated cross-domain auto-research opens its own top-level direction
@@ -779,7 +804,7 @@ export function matchSessionToLines(session, lines) {
     hay.includes("simbench") ||
     hay.includes("inspatio") ||
     hay.includes("real2sim") ||
-    hay.includes("pengyun-robot-room")
+    hay.includes("pengyun")
   ) {
     matched.add("r2s2r-bench");
   }
@@ -858,7 +883,9 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   const ensureDynamicLine = (lid, fallbackTitle, meta = null, fallbackSub = "") => {
     if (defs.has(lid)) return defs.get(lid);
     const cleanTitle =
-      cleanChineseMetaTitle(meta?.direction_title || meta?.title || "") ||
+      cleanChineseMetaTitle(meta?.direction_title || "") ||
+      (hasChinese(fallbackTitle) ? fallbackTitle : "") ||
+      cleanChineseMetaTitle(meta?.title || "") ||
       fallbackTitle ||
       lid;
     const cleanSub = meta?.summary || fallbackSub || "动态演进中的研究方向";
@@ -909,8 +936,11 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   }
 
   // Also index any brand-new campaign dirs discovered on disk (even before first study row exists)
+  const isInternalMetaSlug = (s) =>
+    !s || s.startsWith("_") || s.startsWith(".") || s.startsWith("overleaf_");
+
   for (const [slug, meta] of Object.entries(campaignMeta)) {
-    if (!slug || slugToLine.has(slug)) continue;
+    if (isInternalMetaSlug(slug) || slugToLine.has(slug)) continue;
     const lid = classifyResearchLine({ id: `rsi-${slug}`, dataset_task: meta?.title || slug }, anchors, campaignMeta);
     slugToLine.set(slug, lid);
   }
@@ -920,7 +950,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     if (Array.isArray(item?.campaigns)) {
       for (const rawSlug of item.campaigns) {
         const s = String(rawSlug || "").toLowerCase();
-        if (!s) continue;
+        if (isInternalMetaSlug(s)) continue;
         let lid = slugToLine.get(s);
         if (!lid) {
           const meta = campaignMeta[s] || null;

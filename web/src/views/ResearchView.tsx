@@ -90,6 +90,7 @@ interface LiveResearchPayload {
   running_jobs?: LiveGPUJob[];
   anchors?: Array<{ uid: string; kind: string; title: string }>;
   auto_schedules?: LiveAutoSchedule[];
+  campaign_meta?: Record<string, any>;
 }
 
 interface ResearchMapsPayload {
@@ -405,7 +406,12 @@ export default function ResearchView() {
     gpuCountByStudyKey.set(lowKey, (gpuCountByStudyKey.get(lowKey) || 0) + 1);
     let grp = gpuGroupsMap.get(key);
     if (!grp) {
-      grp = { key, label: key, jobs: [], hosts: {} };
+      const labelZh = localizeStudyTitle(
+        { id: key, dataset_task: key },
+        null,
+        liveData?.campaign_meta,
+      );
+      grp = { key, label: labelZh || key, jobs: [], hosts: {} };
       gpuGroupsMap.set(key, grp);
     }
     grp.jobs.push(j);

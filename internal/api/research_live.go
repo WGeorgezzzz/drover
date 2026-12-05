@@ -659,7 +659,7 @@ func readCampaignMetadataMap() map[string]campaignMeta {
 	}
 	out := map[string]campaignMeta{}
 	for _, ent := range entries {
-		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") {
+		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") || strings.HasPrefix(ent.Name(), "_") || strings.HasPrefix(strings.ToLower(ent.Name()), "overleaf_") {
 			continue
 		}
 		slug := strings.ToLower(ent.Name())
@@ -872,7 +872,7 @@ func listResearchEvolutionMaps() []researchMapItem {
 	}
 	out := []researchMapItem{}
 	for _, ent := range entries {
-		if !ent.IsDir() || !safeCampaignSlugRe.MatchString(ent.Name()) {
+		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") || strings.HasPrefix(ent.Name(), "_") || !safeCampaignSlugRe.MatchString(ent.Name()) {
 			continue
 		}
 		dir := filepath.Join(root, ent.Name(), ".research")
