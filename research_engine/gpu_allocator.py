@@ -20,8 +20,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-FORBIDDEN_HOSTS = {"h20-4", "h20-96-4"}
-FORBIDDEN_PREFIXES = ("5090d",)
+FORBIDDEN_HOSTS = {"h20-4", "h20-96-4", "5090-16", "5090-17", "5090-18", "5090-19"}
+FORBIDDEN_PREFIXES = ("5090d", "h200-", "h20-")
 
 
 class PolicyViolationError(RuntimeError):

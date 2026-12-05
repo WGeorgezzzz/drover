@@ -14,8 +14,8 @@ from common import parser, post, request, run
 
 RSI_STATE_DB = Path("/opt/drover/research_engine/state.sqlite3")
 
-ALLOW = re.compile(r"(?:4090-(?:48-)?[0-9]+|Pro6000D-[0-9]+)", re.I)
-DENY = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
+ALLOW = re.compile(r"(?:4090-(?:48-)?[0-9]+|5090-(?:12|13|14|15)|Pro6000D-[0-9]+)", re.I)
+DENY = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|5090-(?:16|17|18|19)|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
 NVIDIA_QUERY = [
     "nvidia-smi",
     "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu",
@@ -48,6 +48,10 @@ def tier_for(alias):
         return "4090-48"
     if low.startswith("4090-"):
         return "4090"
+    if low.startswith("5090d-"):
+        return "5090D"
+    if low.startswith("5090-"):
+        return "5090"
     if low.startswith("colab"):
         return "Colab"
     return "other"

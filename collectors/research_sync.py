@@ -31,7 +31,7 @@ from common import parser, post, request  # noqa: E402
 from research_engine.organizer import _scan_local_dir, _slugify  # noqa: E402
 
 DIR_MATCH_RE = re.compile(
-    r"(ablation|vt-jepa|omniphys|omnireset|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain|vla-flow|flow-rl|rgbd|robotwin|tride)",
+    r"(ablation|vt-jepa|omniphys|omnireset|auto-2026|explore|peer-bench|full-suite|upgrade|bench|dagger-rl|vlarl|jepa-ttt|gap-evolve|dex-|superufo|vla-posttrain|vla-flow|flow-rl|rgbd|robotwin|tride|photonics|acl2027)",
     re.I,
 )
 SKIP_DIRS = {
@@ -452,6 +452,76 @@ def _overlay_drover_auto_summary(cdir: Path, study: dict) -> dict:
     return {**study, "arms": arms}
 
 
+def _read_campaign_yaml_zh(cdir: Path) -> dict[str, str]:
+    """Read display-friendly Chinese metadata (direction_title, title, summary) from campaign.yaml."""
+    yp = cdir / "campaign.yaml"
+    if not yp.exists():
+        return {}
+    out: dict[str, str] = {}
+    try:
+        for ln in yp.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = ln.strip()
+            if not s or s.startswith("#"):
+                continue
+            for key in ("direction_title", "title", "summary", "domain"):
+                if key not in out and s.startswith(f"{key}:"):
+                    val = s[len(key) + 1 :].strip()
+                    if val and val not in (">", "|", ">-", "|-"):
+                        val = val.strip("\"'")
+                        if val:
+                            out[key] = val
+    except Exception:
+        return {}
+    return out
+
+
+def _has_cjk(text: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", text or ""))
+
+
+def _collect_yaml_only_campaign_study(cdir: Path) -> dict | None:
+    """Register freshly initialized campaigns that already have campaign.yaml before first report lands."""
+    ym = _read_campaign_yaml_zh(cdir)
+    if not ym:
+        return None
+    slug = cdir.name
+    if slug.startswith(("_", ".")) or slug.lower().startswith("overleaf_"):
+        return None
+    title = ym.get("direction_title") or ym.get("title") or slug
+    summary = ym.get("summary") or ym.get("title") or title
+    run_dt = datetime.fromtimestamp((cdir / "campaign.yaml").stat().st_mtime, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+    return {
+        "id": f"rsi-{slug}",
+        "dataset_task": title[:140],
+        "eval_protocol": (ym.get("title") or title)[:140],
+        "sota_arm": title[:140],
+        "sota_score": "立项推进中",
+        "baseline_arm": "待复现基线",
+        "baseline_score": "",
+        "delta_text": "Stage 0",
+        "owner": "自动科研",
+        "takeaways": summary[:240],
+        "status": "active",
+        "arms": [
+            {
+                "id": f"rsi-{slug}-init",
+                "study_id": f"rsi-{slug}",
+                "arm_name": title[:80],
+                "single_change": summary[:240],
+                "primary_metric": "",
+                "aux_metric": "立项调研与首轮基线推进中",
+                "delta_vs_baseline": "Stage 0",
+                "seeds_done": 0,
+                "seeds_total": 1,
+                "status": "running",
+                "data_source": f"campaign:{slug}/campaign.yaml",
+                "owner": "自动科研",
+                "run_date": run_dt,
+            }
+        ],
+    }
+
+
 def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
     """Parse synced status_map.md, Stage 0 plans, and drover_auto_summary.json on Contabo."""
     if not campaigns_root.exists():
@@ -530,6 +600,11 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
         st_rep = _collect_report_campaign_study(ent)
         if st_rep:
             studies.append(st_rep)
+            seen_slugs.add(ent.name)
+            continue
+        st_yaml = _collect_yaml_only_campaign_study(ent)
+        if st_yaml:
+            studies.append(st_yaml)
             seen_slugs.add(ent.name)
     return studies
 
@@ -632,29 +707,31 @@ def _collect_report_campaign_study(cdir: Path) -> dict | None:
             }
         ]
     best = next((a for a in arms if any(k in a["arm_name"] for k in ("Ours", "本文", "最优", "冠军"))), arms[-1])
+    ym = _read_campaign_yaml_zh(cdir)
+    zh_name = ym.get("direction_title") or ym.get("title") or (title if _has_cjk(title) else slug)
     return {
         "id": f"rsi-{slug}",
-        "dataset_task": slug,
-        "eval_protocol": title[:140],
+        "dataset_task": zh_name[:140],
+        "eval_protocol": (ym.get("title") or title)[:140],
         "sota_arm": best["arm_name"][:140],
         "sota_score": (best["primary_metric"] or "推进中")[:120],
         "baseline_arm": arms[0]["arm_name"][:120],
         "baseline_score": arms[0]["primary_metric"][:80],
         "delta_text": (best["delta_vs_baseline"] or report.name)[:100],
         "owner": "自动科研",
-        "takeaways": (summary_line or title)[:240],
+        "takeaways": (ym.get("summary") or summary_line or title)[:240],
         "status": "active",
         "arms": arms,
     }
 
 
 def _discover_wam_ssh_hosts(ssh_config: Path) -> list[str]:
-    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (4090 only; never H200-* / H20-* / 5090D-* / Pro6000D-*)."""
+    """Parse ~/.ssh/config and return all WAM-allowed SSH host aliases (5090-12..15 & 4090; never H200-* / H20-* / 5090D-* / 5090-16..19 / Pro6000D-*)."""
     import shlex
     from research_engine.gpu_allocator import assert_host_allowed  # noqa: E402
 
-    allow_re = re.compile(r"^4090-(?:48-)?[0-9]+$", re.I)
-    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+|Pro6000D-[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
+    allow_re = re.compile(r"^(?:4090-(?:48-)?[0-9]+|5090-(?:12|13|14|15))$", re.I)
+    deny_re = re.compile(r"(?:^|[^a-z0-9])(?:5090D-[a-z0-9-]+|5090-(?:16|17|18|19)|H200-[a-z0-9-]+|H20-(?:96-)?[a-z0-9-]+|Pro6000D-[a-z0-9-]+)(?:$|[^a-z0-9])", re.I)
     if not ssh_config.exists():
         return []
     found: list[str] = []
