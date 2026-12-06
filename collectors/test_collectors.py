@@ -12,6 +12,7 @@ import watchdog_collect
 import learn_classifier as lc
 import learn_sync
 import infohub_sync
+import research_sync
 
 
 class CollectorTests(unittest.TestCase):
@@ -498,6 +499,72 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(infohub_sync.is_noise("正常讨论", "系统运维日志", ()))
         self.assertTrue(infohub_sync.is_noise("正常讨论", "MyCustomSkipChat", ("customskip",)))
         self.assertFalse(infohub_sync.is_noise("讨论 S100 方案与评测", "核心研发群", ("customskip",)))
+
+    def test_research_sync_reviewed_study_and_zh_title(self):
+        base_study = {
+            "id": "rsi-demo-camp",
+            "dataset_task": "demo-camp",
+            "eval_protocol": "自动整理",
+            "sota_arm": "raw_arm",
+            "sota_score": "10.0",
+            "baseline_arm": "raw_base",
+            "baseline_score": "5.0",
+            "delta_text": "+5.0",
+            "owner": "自动科研整理",
+            "takeaways": "auto",
+            "arms": [],
+        }
+        self.assertIs(research_sync.reviewed_study(None, base_study), base_study)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIs(research_sync.reviewed_study(root, base_study), base_study)
+            cdir = root / "demo-camp"
+            cdir.mkdir(parents=True)
+            (cdir / "campaign.yaml").write_text('direction_title: "中文课题标题"\n', encoding="utf-8")
+            payload = {
+                "campaign": "demo-camp",
+                "reviewed_at_beijing": "2026-12-07 03:46",
+                "eval_protocol": "官方同口径待测",
+                "sota_arm": "官方对照",
+                "sota_score": "胜负待测",
+                "baseline_arm": "基线",
+                "baseline_score": "待复验",
+                "delta_text": "未领先",
+                "takeaways": "人工复核摘要",
+                "rows": [{
+                    "key": "a1",
+                    "arm_name": "A1 开发集",
+                    "primary_metric": "90.00",
+                    "protocol": "九条件",
+                    "denominator": "324/360",
+                    "delta_vs_baseline": "-0.28pp",
+                    "training_seeds": 1,
+                    "source": "logs/audit.md",
+                }],
+            }
+            (cdir / "reviewed_study.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8-sig")
+            out = research_sync.reviewed_study(root, base_study)
+            self.assertEqual(out["sota_arm"], "官方对照")
+            self.assertEqual(out["takeaways"], "人工复核摘要")
+            self.assertEqual(len(out["arms"]), 1)
+            self.assertEqual(out["arms"][0]["id"], "rsi-demo-camp-reviewed-a1")
+            self.assertEqual(out["arms"][0]["run_date"], "2026-12-07 03:46")
+
+            research_sync.write_status_map(root, "demo-camp", base_study)
+            sm_text = (cdir / "status_map.md").read_text(encoding="utf-8")
+            self.assertIn("官方同口径待测", sm_text)
+            self.assertIn("A1 开发集", sm_text)
+
+            collected = research_sync.collect_from_campaigns_dir(root)
+            self.assertEqual(len(collected), 1)
+            self.assertEqual(collected[0]["dataset_task"], "中文课题标题")
+
+            (cdir / "reviewed_study.json").write_text(json.dumps({**payload, "campaign": "wrong"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                research_sync.reviewed_study(root, base_study)
+            (cdir / "reviewed_study.json").write_text(json.dumps({**payload, "rows": []}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                research_sync.reviewed_study(root, base_study)
 
 
 

@@ -222,8 +222,43 @@ def study_from_scan(name: str, scan: dict, run_date: str, src_dir: Path | None =
     }
 
 
+def reviewed_study(campaigns_root: Path | None, study: dict) -> dict:
+    """Apply a campaign's opt-in, protocol-specific study summary to the public card."""
+    if not campaigns_root:
+        return study
+    slug = study["id"].removeprefix("rsi-")
+    source = campaigns_root / slug / "reviewed_study.json"
+    if not source.is_file():
+        return study
+    data = json.loads(source.read_text(encoding="utf-8-sig"))
+    if data["campaign"] != slug:
+        raise ValueError(f"Campaign mismatch in {source}")
+    if not isinstance(data["rows"], list) or not data["rows"]:
+        raise ValueError(f"Missing protocol-specific rows in {source}")
+    fields = ("eval_protocol", "sota_arm", "sota_score", "baseline_arm",
+              "baseline_score", "delta_text", "takeaways")
+    summary = {key: data[key] for key in fields}
+    arms = []
+    for row in data["rows"]:
+        arms.append({
+            "id": f"{study['id']}-reviewed-{row['key']}",
+            "study_id": study["id"], "arm_name": row["arm_name"],
+            "single_change": row["protocol"], "primary_metric": row["primary_metric"],
+            "aux_metric": f"{row['protocol']} · {row['denominator']}",
+            "delta_vs_baseline": row["delta_vs_baseline"], "status": "done",
+            "seeds_done": row["training_seeds"], "seeds_total": row["training_seeds"],
+            "data_source": f"campaign:{slug}/{row['source']}", "owner": study["owner"],
+            "run_date": data["reviewed_at_beijing"],
+        })
+    return {**study, **summary, "arms": arms}
+
+
 def write_status_map(campaigns_root: Path, name: str, study: dict, run_date: str = "") -> None:
     slug = _slugify(name)[:40]
+    reviewed = reviewed_study(campaigns_root, study)
+    if reviewed is not study:
+        run_date = reviewed["arms"][0]["run_date"]
+        study = reviewed
     cdir = campaigns_root / slug
     cdir.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -572,9 +607,11 @@ def collect_from_campaigns_dir(campaigns_root: Path) -> list[dict]:
         seen_slugs.add(slug)
         best = arms[0]
         base = arms[-1]
+        ym = _read_campaign_yaml_zh(sm.parent)
+        zh_title = ym.get("direction_title") or ym.get("title") or (title if _has_cjk(title) else slug)
         st = {
             "id": f"rsi-{slug}",
-            "dataset_task": title,
+            "dataset_task": zh_title[:140],
             "eval_protocol": proto,
             "sota_arm": best["arm_name"],
             "sota_score": best["primary_metric"],
@@ -1089,7 +1126,12 @@ def main() -> None:
         except Exception:
             pass
 
-    studies = list(by_id.values())
+    studies = []
+    for study in by_id.values():
+        try:
+            studies.append(reviewed_study(args.campaigns_dir, study))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"research_sync: skipped malformed reviewed summary for {study['id']}: {exc}", file=sys.stderr)
     total_arms = sum(len(s.get("arms") or []) for s in studies)
     if args.dry_run:
         print(f"research_sync dry-run: studies={len(studies)}, arms={total_arms}, live_jobs={len(live_jobs)}")
@@ -1116,6 +1158,13 @@ def main() -> None:
         known_tracks = None
 
     for st in studies:
+        if args.campaigns_dir:
+            slug_key = str(st.get("id") or "").removeprefix("rsi-")
+            if slug_key:
+                ym = _read_campaign_yaml_zh(args.campaigns_dir / slug_key)
+                zh_pref = ym.get("direction_title") or ym.get("title")
+                if zh_pref and _has_cjk(zh_pref):
+                    st["dataset_task"] = zh_pref[:140]
         if known_tracks is not None and st.get("track_id") and st["track_id"] not in known_tracks:
             st["track_id"] = None
         arms_in = st.get("arms") or []
