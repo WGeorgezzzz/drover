@@ -5,6 +5,7 @@ from pathlib import Path
 from common import message
 from ablation_sync import read
 from gpu_collect import allowed, aliases, decode_gpus, host_specs, tier_for
+import quota_collect
 from quota_collect import agy_snapshot, codex
 from feishu_collect import ps_literal
 import watchdog_collect
@@ -338,6 +339,83 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(zh_cand["fetched_title"], "世界模型原理拆解")
         self.assertEqual(zh_cand["fetched_desc"], "从潜在动力学到控制策略的完整推导")
         self.assertEqual(zh_cand["inferred_kind"], "blog")
+
+    def test_paseo_usage_retries_transient_timeout_and_error(self):
+        calls = []
+        sleeps = []
+        orig_base = quota_collect._paseo_base_argv
+        orig_run = quota_collect.run
+        try:
+            quota_collect._paseo_base_argv = lambda: ["paseo", "usage"]
+
+            # 1. First --refresh times out, second --refresh succeeds -> returns both cards without fallback to stale --json
+            def fake_run_timeout_then_ok(argv, timeout=30):
+                calls.append((argv, timeout))
+                if len(calls) == 1:
+                    raise TimeoutError("paseo busy")
+                return json.dumps([
+                    {
+                        "id": "antigravity:d5eea700",
+                        "sourceId": "antigravity",
+                        "fetchedAt": "2026-12-06T15:35:00Z",
+                        "report": {"status": "available", "windows": [{"id": "gemini-weekly", "label": "Gemini · Weekly", "usedPct": 20.0, "resetsAt": "2026-12-12T00:00:00Z"}]},
+                    },
+                    {
+                        "id": "codex:1",
+                        "sourceId": "codex",
+                        "fetchedAt": "2026-12-06T15:35:00Z",
+                        "report": {"status": "available", "windows": [{"id": "weekly", "label": "Weekly", "usedPct": 25.0}]},
+                    },
+                ])
+
+            quota_collect.run = fake_run_timeout_then_ok
+            items = quota_collect.paseo_usage(sleep_fn=sleeps.append)
+            self.assertEqual(len(items), 2)
+            self.assertEqual({x["provider"] for x in items}, {"agy", "codex"})
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][1], 40)
+            self.assertEqual(sleeps, [2])
+
+            # 2. Permanent 'unavailable' on an unused provider must NOT trigger extra retries
+            calls.clear()
+            sleeps.clear()
+
+            def fake_run_unavailable(argv, timeout=30):
+                calls.append((argv, timeout))
+                return json.dumps([
+                    {"id": "claude:none", "sourceId": "claude", "report": {"status": "unavailable"}},
+                    {
+                        "id": "codex:1",
+                        "sourceId": "codex",
+                        "fetchedAt": "2026-12-06T15:35:00Z",
+                        "report": {"status": "available", "windows": [{"id": "weekly", "label": "Weekly", "usedPct": 10.0}]},
+                    },
+                ])
+
+            quota_collect.run = fake_run_unavailable
+            items2 = quota_collect.paseo_usage(sleep_fn=sleeps.append)
+            self.assertEqual(len(items2), 1)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(sleeps, [])
+        finally:
+            quota_collect._paseo_base_argv = orig_base
+            quota_collect.run = orig_run
+
+    def test_watchdog_self_heal_quota_triggers_only_on_quota_stale(self):
+        calls = []
+        orig_req = watchdog_collect.request
+        try:
+            def fake_req(addr, path, data=None, timeout=15):
+                calls.append((addr, path, data, timeout))
+                return {"completed": ["quota"]}
+
+            watchdog_collect.request = fake_req
+            self.assertFalse(watchdog_collect._try_self_heal_quota("http://127.0.0.1:18097", [{"key": "hosts_stale", "detail": "x"}]))
+            self.assertEqual(calls, [])
+            self.assertTrue(watchdog_collect._try_self_heal_quota("http://127.0.0.1:18097", [{"key": "quota_stale:agy:Antigravity (云端 · d5eea7)", "detail": "x"}]))
+            self.assertEqual(calls, [("http://127.0.0.1:18097", "collectors/refresh", {"name": "quota"}, 130)])
+        finally:
+            watchdog_collect.request = orig_req
 
 
 

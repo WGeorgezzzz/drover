@@ -37,7 +37,7 @@ func (s *Server) domainRoutes() {
 	})
 	s.route("GET "+prefix+"/quota", func(r *http.Request, b Row) (any, error) {
 		return store.List(s.S.DB, `SELECT id,provider,account_label,window_label,used_pct,remaining_text,reset_at,captured_at,
-			CASE WHEN stale=1 OR julianday('now')-julianday(captured_at)>1.0/48 THEN 1 ELSE 0 END stale
+			CASE WHEN stale=1 OR julianday('now')-julianday(captured_at)>1.0/32 THEN 1 ELSE 0 END stale
 			FROM (SELECT *,row_number() OVER(PARTITION BY provider,account_label ORDER BY CASE WHEN id LIKE 'qt-%' THEN 1 ELSE 0 END, captured_at DESC, rowid DESC) rank FROM quota_snapshots) q
 			WHERE rank=1
 			  AND NOT (q.window_label LIKE '本地 CLI 活跃统计%' AND EXISTS (

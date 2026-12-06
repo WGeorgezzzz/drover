@@ -481,6 +481,18 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
     return auto_issues, ext_issues
 
 
+def _try_self_heal_quota(addr: str, auto_issues: list[dict]) -> bool:
+    """Attempt one bounded deterministic quota refresh before spawning an LLM repair agent."""
+    if not any(str(it.get("key") or "").startswith("quota_stale:") for it in auto_issues):
+        return False
+    try:
+        request(addr, "collectors/refresh", {"name": "quota"}, timeout=130)
+        return True
+    except Exception as exc:
+        print(f"watchdog: deterministic quota self-heal failed: {exc}")
+        return False
+
+
 def main() -> None:
     p = parser(__doc__)
     p.add_argument("--no-spawn", action="store_true", help="Do not trigger auto-repair agent or Feishu alerts")
@@ -501,6 +513,12 @@ def main() -> None:
         for x in ext_issues:
             print("  [EXT ]", x["key"], x["detail"])
         return
+
+    if auto_issues and _try_self_heal_quota(args.addr, auto_issues):
+        auto_issues, ext_issues = collect_checks(args.addr)
+        if not auto_issues and not ext_issues:
+            print("watchdog: self-healed quota_stale via collectors/refresh (0 issues)")
+            return
 
     # Dispatch bounded Auto-Repair agent for persistent auto-fixable issues (2h cooldown per signature)
     if auto_issues:

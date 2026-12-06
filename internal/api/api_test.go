@@ -367,6 +367,42 @@ func TestQuotaSuppressesSupersededCLIFallback(t *testing.T) {
 	if !foundReal {
 		t.Fatalf("expected real agy quota card to remain present, got %v", after)
 	}
+
+	// 35-minute-old snapshot must NOT be stale (within 45m grace for 20m quota cadence);
+	// 50-minute-old snapshot MUST be marked stale.
+	f.req("POST", "/quota/snapshot", Row{
+		"provider":       "codex",
+		"account_label":  "Codex Fresh35m",
+		"window_label":   "Weekly",
+		"used_pct":       20,
+		"remaining_text": "剩余 80%",
+		"captured_at":    time.Now().UTC().Add(-35 * time.Minute).Format(time.RFC3339),
+		"stale":          0,
+	}, 200)
+	f.req("POST", "/quota/snapshot", Row{
+		"provider":       "codex",
+		"account_label":  "Codex Stale50m",
+		"window_label":   "Weekly",
+		"used_pct":       20,
+		"remaining_text": "剩余 80%",
+		"captured_at":    time.Now().UTC().Add(-50 * time.Minute).Format(time.RFC3339),
+		"stale":          0,
+	}, 200)
+	var fresh35, stale50 any
+	for _, row := range getQuota() {
+		switch row.S("account_label") {
+		case "Codex Fresh35m":
+			fresh35 = row["stale"]
+		case "Codex Stale50m":
+			stale50 = row["stale"]
+		}
+	}
+	if fmt.Sprint(fresh35) != "0" {
+		t.Fatalf("expected 35m-old quota card to be fresh (stale=0), got %v", fresh35)
+	}
+	if fmt.Sprint(stale50) != "1" {
+		t.Fatalf("expected 50m-old quota card to be stale (stale=1), got %v", stale50)
+	}
 }
 
 func TestLearnEntriesPeopleAndSplit(t *testing.T) {

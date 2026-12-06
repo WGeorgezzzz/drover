@@ -4,10 +4,18 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 import urllib.request
 from pathlib import Path
 from common import parser, post, run
+
+PASEO_USAGE_ATTEMPTS = (
+    (["--refresh", "--json"], 40),
+    (["--refresh", "--json"], 40),
+    (["--json"], 15),
+)
+PASEO_TARGET_SOURCES = ("codex", "claude", "agy", "antigravity")
 
 LABELS = {
     "claude": "Claude Code (中转额度)",
@@ -101,31 +109,22 @@ def _paseo_base_argv():
     return None
 
 
-def paseo_usage():
-    """Read live usage windows from local Paseo daemon when available (refreshing manual sources)."""
-    base_argv = _paseo_base_argv()
-    if not base_argv:
-        return []
-    docs = None
-    for extra, tout in ((["--refresh", "--json"], 25), (["--json"], 10)):
-        try:
-            raw = run([*base_argv, *extra], timeout=tout).strip()
-            if "[" in raw:
-                docs = json.loads(raw[raw.index("["):])
-                break
-        except Exception:
-            continue
-    if not docs:
-        return []
+def _parse_paseo_entries(docs):
     host_tag = "本机" if os.name == "nt" else "云端"
     out = []
+    has_retryable_gap = False
     for entry in docs:
-        report = entry.get("report") or {}
-        if report.get("status") != "available":
-            continue
         src = (entry.get("sourceId") or "").lower()
+        if src not in PASEO_TARGET_SOURCES:
+            continue
+        report = entry.get("report") or {}
+        status = report.get("status")
+        if status != "available":
+            if status in ("error", "not_fetched"):
+                has_retryable_gap = True
+            continue
         windows = report.get("windows") or []
-        if not windows or src not in ("codex", "claude", "agy", "antigravity"):
+        if not windows:
             continue
         prov = "agy" if src == "antigravity" else src
         win = windows[0]
@@ -164,7 +163,38 @@ def paseo_usage():
             "stale": 0,
             "remaining_text": rem,
         })
-    return out
+    return out, has_retryable_gap
+
+
+def paseo_usage(sleep_fn=time.sleep):
+    """Read live usage windows from local Paseo daemon when available (refreshing manual sources)."""
+    base_argv = _paseo_base_argv()
+    if not base_argv:
+        return []
+    best = []
+    last_err = ""
+    for idx, (extra, tout) in enumerate(PASEO_USAGE_ATTEMPTS):
+        if idx > 0:
+            sleep_fn(2)
+        try:
+            raw = run([*base_argv, *extra], timeout=tout).strip()
+            if "[" not in raw:
+                last_err = f"no JSON array in output for {' '.join(extra)}"
+                continue
+            docs = json.loads(raw[raw.index("["):])
+        except Exception as exc:
+            last_err = f"{type(exc).__name__}: {str(exc)[:180]}"
+            continue
+        parsed, has_retryable_gap = _parse_paseo_entries(docs)
+        if len(parsed) > len(best):
+            best = parsed
+        if parsed and not has_retryable_gap:
+            return parsed
+        if not parsed:
+            last_err = f"no available usage reports for {' '.join(extra)}"
+    if not best and last_err:
+        print(f"quota_collect: paseo usage unavailable ({last_err})", file=sys.stderr)
+    return best
 
 
 def _read_dotenv_value(path: Path, key: str) -> str:

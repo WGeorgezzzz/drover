@@ -16,15 +16,15 @@ def parser(description):
     return p
 
 
-def _open(req, addr):
+def _open(req, addr, timeout=15):
     host = (urllib.parse.urlparse(addr).hostname or "").lower()
     if host in ("127.0.0.1", "localhost", "::1"):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        return opener.open(req, timeout=15)
-    return urllib.request.urlopen(req, timeout=15)
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
-def request(addr, path, data=None):
+def request(addr, path, data=None, timeout=15):
     headers = {"Content-Type": "application/json"}
     if token := os.getenv("DROVER_TOKEN"):
         headers["Authorization"] = "Bearer " + token
@@ -32,7 +32,7 @@ def request(addr, path, data=None):
         headers["Host"] = "127.0.0.1:18097"
     body = json.dumps(data, ensure_ascii=False).encode() if data is not None else None
     req = urllib.request.Request(addr.rstrip("/") + "/api/v1/" + path, body, headers)
-    with _open(req, addr) as response:
+    with _open(req, addr, timeout=timeout) as response:
         result = json.load(response)
     if not result["ok"]:
         raise ValueError("Drover rejected the batch")
