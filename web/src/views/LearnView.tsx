@@ -36,30 +36,33 @@ import {
   useListKeyboard,
 } from "../components/ui";
 
-const categoryMeta: Record<string, { label: string; cls: string }> = {
-  foundation: { label: "基础与数学", cls: "cat-foundation" },
-  rl: { label: "强化学习", cls: "cat-rl" },
-  control: { label: "运控与硬件", cls: "cat-control" },
-  emerging: { label: "新兴前沿", cls: "cat-emerging" },
-  tool: { label: "工具与避坑", cls: "cat-tool" },
+const FALLBACK_CATEGORIES: CategoryStat[] = [
+  { slug: "foundation", label: "基础与数学", description: "数学/优化/生成模型", tone: "blue", sort_order: 10, managed_by: "seed", active_blocks: 0, total_blocks: 0, learned_blocks: 0, entry_count: 0 },
+  { slug: "rl", label: "强化学习", description: "RL/MBRL/BPTT", tone: "amber", sort_order: 20, managed_by: "seed", active_blocks: 0, total_blocks: 0, learned_blocks: 0, entry_count: 0 },
+  { slug: "control", label: "运控与硬件", description: "WBC/灵巧手/Sim2Real/硬件", tone: "green", sort_order: 30, managed_by: "seed", active_blocks: 0, total_blocks: 0, learned_blocks: 0, entry_count: 0 },
+  { slug: "emerging", label: "新兴前沿", description: "JEPA/WAM/Agentic/评测", tone: "purple", sort_order: 40, managed_by: "seed", active_blocks: 0, total_blocks: 0, learned_blocks: 0, entry_count: 0 },
+  { slug: "tool", label: "工具与避坑", description: "Infra/效率/复现审计", tone: "slate", sort_order: 50, managed_by: "seed", active_blocks: 0, total_blocks: 0, learned_blocks: 0, entry_count: 0 },
+];
+
+const categoryToneOpts: Record<string, string> = {
+  blue: "蓝色",
+  amber: "琥珀",
+  green: "翠绿",
+  purple: "紫色",
+  teal: "青绿",
+  rose: "玫红",
+  indigo: "靛蓝",
+  slate: "石板灰",
 };
 
-const categoryTabs: Record<string, string> = {
-  "": "全部缺口",
-  foundation: "基础与数学",
-  rl: "强化学习",
-  control: "运控与硬件",
-  emerging: "新兴前沿",
-  tool: "工具与避坑",
-};
-
-const categoryFormOpts: Record<string, string> = {
-  foundation: "基础与数学（数学/优化/生成模型）",
-  rl: "强化学习（RL/MBRL/BPTT）",
-  control: "运控与硬件（WBC/控制论/Sim2Real/制造）",
-  emerging: "新兴前沿（JEPA/WAM/Agentic/RSI）",
-  tool: "工具与避坑（Infra/效率/安全）",
-};
+function toneToClass(tone?: string, slug?: string): string {
+  const t = String(tone || "").trim().toLowerCase();
+  if (t && t in categoryToneOpts) return `cat-tone-${t}`;
+  if (slug && ["foundation", "rl", "control", "emerging", "tool"].includes(slug)) {
+    return `cat-${slug}`;
+  }
+  return "cat-tone-blue";
+}
 
 const statusOpts: Record<string, string> = {
   active: "待学 + 学习中",
@@ -88,6 +91,7 @@ const sourceOpts: Record<string, string> = {
   "": "全部来源",
   wechat: "微信群 / 私聊",
   feishu: "飞书",
+  zhihu: "知乎阅读历史",
   shanqiao: "山樵Q",
   manual: "手动 / 课程",
 };
@@ -139,21 +143,31 @@ interface PersonStat {
   latest_at?: string;
 }
 
+interface CategoryStat {
+  slug: string;
+  label: string;
+  description?: string;
+  tone?: string;
+  sort_order?: number;
+  managed_by?: string;
+  active_blocks: number;
+  total_blocks: number;
+  learned_blocks?: number;
+  entry_count: number;
+  gap_focuses?: { name: string; count: number }[];
+}
+
 interface PeoplePayload {
   pinned: PersonStat[];
   recommended: PersonStat[];
   all: PersonStat[];
-  block_counts?: {
+  categories?: CategoryStat[];
+  block_counts?: Record<string, number> & {
     to_learn: number;
     learning: number;
     learned: number;
     archived: number;
     active: number;
-    foundation: number;
-    rl: number;
-    control: number;
-    emerging: number;
-    tool: number;
   };
   entry_counts: {
     accepted: number;
@@ -232,6 +246,7 @@ export default function LearnView() {
   const [viewMode, setViewMode] = useState<ViewMode>("blocks"),
     [reviewSubTab, setReviewSubTab] = useState("review_queue"),
     [category, setCategory] = useState(""),
+    [gapFocus, setGapFocus] = useState(""),
     [statusFilter, setStatusFilter] = useState("active"),
     [source, setSource] = useState(""),
     [priority, setPriority] = useState(""),
@@ -242,6 +257,13 @@ export default function LearnView() {
     [id, select] = useState(selected()),
     [addOpen, setAddOpen] = useState(false),
     [peopleOpen, setPeopleOpen] = useState(false),
+    [categoriesOpen, setCategoriesOpen] = useState(false),
+    [newCatSlug, setNewCatSlug] = useState(""),
+    [newCatLabel, setNewCatLabel] = useState(""),
+    [newCatDesc, setNewCatDesc] = useState(""),
+    [newCatTone, setNewCatTone] = useState("indigo"),
+    [mergeFromCat, setMergeFromCat] = useState(""),
+    [mergeToCat, setMergeToCat] = useState(""),
     [paseoTarget, setPaseoTarget] = useState<any>(null),
     [moveEntry, setMoveEntry] = useState<any>(null),
     [moveTargetBlock, setMoveTargetBlock] = useState(""),
@@ -269,20 +291,76 @@ export default function LearnView() {
     pinned: [],
     recommended: [],
     all: [],
+    categories: FALLBACK_CATEGORIES,
     entry_counts: { accepted: 0, needs_review: 0, pending: 0, rejected: 0 },
   });
+
+  const dynamicCategories = useMemo<CategoryStat[]>(() => {
+    const raw = peopleData.categories;
+    return Array.isArray(raw) && raw.length > 0 ? raw : FALLBACK_CATEGORIES;
+  }, [peopleData.categories]);
+
+  const categoryMeta = useMemo<Record<string, { label: string; cls: string; description: string; managed_by: string }>>(() => {
+    const m: Record<string, { label: string; cls: string; description: string; managed_by: string }> = {};
+    for (const c of dynamicCategories) {
+      m[c.slug] = {
+        label: c.label || c.slug,
+        cls: toneToClass(c.tone, c.slug),
+        description: c.description || "",
+        managed_by: c.managed_by || "ai",
+      };
+    }
+    return m;
+  }, [dynamicCategories]);
+
+  const getCategoryMeta = (slug?: string) => {
+    const key = String(slug || "").trim() || "emerging";
+    return categoryMeta[key] || { label: key, cls: toneToClass("", key), description: "", managed_by: "ai" };
+  };
+
+  const visibleCategories = useMemo(() => {
+    const nonEmpty = dynamicCategories.filter((c) => c.active_blocks > 0 || c.total_blocks > 0 || c.slug === category);
+    return nonEmpty.length > 0 ? nonEmpty : dynamicCategories;
+  }, [dynamicCategories, category]);
+
+  const categoryTabs = useMemo<Record<string, string>>(() => {
+    const tabs: Record<string, string> = { "": "全部缺口" };
+    for (const c of visibleCategories) {
+      tabs[c.slug] = c.label || c.slug;
+    }
+    return tabs;
+  }, [visibleCategories]);
+
+  const categoryFormOpts = useMemo<Record<string, string>>(() => {
+    const opts: Record<string, string> = {};
+    for (const c of dynamicCategories) {
+      opts[c.slug] = c.description ? `${c.label}（${c.description}）` : c.label;
+    }
+    return opts;
+  }, [dynamicCategories]);
+
+  const activeCategoryObj = useMemo(
+    () => dynamicCategories.find((c) => c.slug === category) || null,
+    [dynamicCategories, category],
+  );
+
+  const selectCategory = (nextCat: string) => {
+    setCategory(nextCat);
+    setGapFocus("");
+  };
 
   const blockQueryStr = useMemo(() => {
     const params = new URLSearchParams({ limit: String(blockLimit) });
     if (qDebounced) params.set("q", qDebounced);
     if (category) params.set("category", category);
+    if (gapFocus) params.set("gap_focus", gapFocus);
     if (source) params.set("source", source);
     if (priority) params.set("priority", priority);
     if (person) params.set("person", person);
     if (tagFilter) params.set("tag", tagFilter);
     if (statusFilter && statusFilter !== "active") params.set("status", statusFilter);
     return "learn?" + params.toString();
-  }, [qDebounced, category, source, priority, person, tagFilter, statusFilter, blockLimit]);
+  }, [qDebounced, category, gapFocus, source, priority, person, tagFilter, statusFilter, blockLimit]);
 
   const entryQueryStr = useMemo(() => {
     const params = new URLSearchParams({ limit: String(entryLimit) });
@@ -363,7 +441,7 @@ export default function LearnView() {
         ...r,
         _tags: Array.isArray(r.all_tags) && r.all_tags.length > 0 ? r.all_tags : parseTags(r.tags_json),
         _meta: parseMeta(r.meta_json),
-        _cat: categoryMeta[r.category] ? r.category : "emerging",
+        _cat: String(r.category || "emerging").trim() || "emerging",
         _prio: r.priority || "P1",
         _status: r.status || "to_learn",
         _contributors: Array.isArray(r.contributors) ? r.contributors : [],
@@ -398,7 +476,7 @@ export default function LearnView() {
           ...fullItem,
           _tags: Array.isArray(fullItem.all_tags) ? fullItem.all_tags : parseTags(fullItem.tags_json),
           _meta: parseMeta(fullItem.meta_json),
-          _cat: categoryMeta[fullItem.category] ? fullItem.category : "emerging",
+          _cat: String(fullItem.category || "emerging").trim() || "emerging",
           _prio: fullItem.priority || "P1",
           _status: fullItem.status || "to_learn",
           _contributors: Array.isArray(fullItem.contributors) ? fullItem.contributors : item?._contributors || [],
@@ -622,11 +700,11 @@ export default function LearnView() {
     const opts: Record<string, string> = {};
     for (const b of allBlocks as any[]) {
       if (b.status === "archived") continue;
-      const cm = categoryMeta[b.category]?.label || "前沿";
+      const cm = getCategoryMeta(b.category).label;
       opts[b.id] = `[${cm}] ${String(b.title || "").slice(0, 48)}`;
     }
     return opts;
-  }, [allBlocks]);
+  }, [allBlocks, categoryMeta]);
 
   return (
     <>
@@ -689,16 +767,25 @@ export default function LearnView() {
 
         {viewMode !== "review" && (
           <div className="learnStatGroup">
-            <span className="learnStatHint">待补缺口：</span>
-            {(["foundation", "rl", "control", "emerging", "tool"] as const).map((k) => (
+            <span className="learnStatHint">动态分类：</span>
+            {visibleCategories.map((c) => (
               <button
-                key={k}
-                className={`learnGapChip ${categoryMeta[k].cls} ${category === k ? "active" : ""}`}
-                onClick={() => setCategory(category === k ? "" : k)}
+                key={c.slug}
+                className={`learnGapChip ${toneToClass(c.tone, c.slug)} ${category === c.slug ? "active" : ""}`}
+                onClick={() => selectCategory(category === c.slug ? "" : c.slug)}
+                title={c.description || `${c.label}：${c.active_blocks} 个待学/学习中知识块 · ${c.entry_count} 篇文献`}
               >
-                {categoryMeta[k].label} <span className="numCol">{(stats as any)[k]}</span>
+                {c.label} <span className="numCol">{c.active_blocks}</span>
               </button>
             ))}
+            <button
+              className="learnPersonManageBtn"
+              onClick={() => setCategoriesOpen(true)}
+              title="查看、调整或合并动态分类（AI 也会随新主题进入自动整理）"
+            >
+              <Sparkles size={11} />
+              管理分类
+            </button>
           </div>
         )}
       </div>
@@ -758,7 +845,7 @@ export default function LearnView() {
         {viewMode === "review" ? (
           <Tabs values={reviewTabs} value={reviewSubTab} onChange={setReviewSubTab} />
         ) : (
-          <Tabs values={categoryTabs} value={category} onChange={setCategory} />
+          <Tabs values={categoryTabs} value={category} onChange={selectCategory} />
         )}
         {viewMode === "blocks" && (
           <>
@@ -783,11 +870,32 @@ export default function LearnView() {
         </Button>
       </FilterBar>
 
+      {viewMode === "blocks" && activeCategoryObj && (activeCategoryObj.gap_focuses?.length || 0) > 1 && (
+        <div className="learnSubTopicBar">
+          <span className="learnStatHint">细分子方向：</span>
+          <button
+            className={`learnPersonChip ${gapFocus === "" ? "active" : ""}`}
+            onClick={() => setGapFocus("")}
+          >
+            全部 ({activeCategoryObj.active_blocks})
+          </button>
+          {(activeCategoryObj.gap_focuses || []).map((gf) => (
+            <button
+              key={gf.name}
+              className={`learnPersonChip ${gapFocus === gf.name ? "active" : ""}`}
+              onClick={() => setGapFocus(gapFocus === gf.name ? "" : gf.name)}
+            >
+              {gf.name} <span className="numCol">{gf.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {viewMode === "blocks" ? (
         <div className="inboxDeckLayout">
           <div className="infoCardGrid">
             {items.map((r: any) => {
-              const cm = categoryMeta[r._cat] || categoryMeta.emerging;
+              const cm = getCategoryMeta(r._cat);
               const st = statusLabel[r._status] || statusLabel.to_learn;
               const active = item?.id === r.id;
               const showTime = r.latest_entry_at || r.occurred_at;
@@ -928,8 +1036,8 @@ export default function LearnView() {
           {activeItem && (
             <article className="inspector infoInspector">
               <div className="infoCardHead">
-                <span className={`kindPill ${(categoryMeta[activeItem._cat] || categoryMeta.emerging).cls}`}>
-                  {(categoryMeta[activeItem._cat] || categoryMeta.emerging).label}
+                <span className={`kindPill ${getCategoryMeta(activeItem._cat).cls}`}>
+                  {getCategoryMeta(activeItem._cat).label}
                 </span>
                 {activeItem.gap_focus && <span className="gapPill">{activeItem.gap_focus}</span>}
                 <span className={`prioPill prio-${activeItem._prio}`}>{activeItem._prio}</span>
@@ -1205,7 +1313,7 @@ export default function LearnView() {
             const mentions = parseMentions(ent.mentions_json);
             const tags = parseTags(ent.tags_json);
             const score = Number(ent.review_score || 0);
-            const cm = ent.block_category ? categoryMeta[ent.block_category] : null;
+            const cm = ent.block_category ? getCategoryMeta(ent.block_category) : null;
             return (
               <article key={ent.id} className="infoCard learnFeedCard">
                 <div className="infoCardHead">
@@ -1610,6 +1718,130 @@ export default function LearnView() {
                   }}
                 >
                   <Plus size={12} /> {busyIds["add-person"] ? "保存中…" : "添加并置顶到分栏"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {categoriesOpen && (
+        <Modal title="动态分类管理（AI 随新主题自动演进整理）" close={() => setCategoriesOpen(false)}>
+          <div className="learnModalBody">
+            <p className="learnModalDesc">
+              学习分栏不再写死固定 5 类：每次新资料进入或触发自动整理时，AI 会按实际沉淀出的主题动态扩充、细分、归并分类并清理碎片知识块；你也可以在此随时微调或合并分类。
+            </p>
+
+            <div className="learnPeopleGroup">
+              <h4>当前全部分类（{dynamicCategories.length}）</h4>
+              <div className="learnPeopleList">
+                {dynamicCategories.map((c) => (
+                  <div key={c.slug} className="learnPeopleItem">
+                    <div>
+                      <span className={`kindPill ${toneToClass(c.tone, c.slug)}`} style={{ marginRight: 6 }}>
+                        {c.label}
+                      </span>
+                      <small>
+                        <code>{c.slug}</code> · {c.active_blocks} 待学/学习中 · {c.total_blocks} 总块 · {c.entry_count} 篇文献
+                        {c.description ? ` · ${c.description}` : ""}
+                      </small>
+                    </div>
+                    {c.total_blocks === 0 && (
+                      <Button
+                        className="ghost"
+                        onClick={() =>
+                          void withBusy("del-cat-" + c.slug, async () => {
+                            await api("learn/categories/" + encodeURIComponent(c.slug), "DELETE");
+                            if (category === c.slug) selectCategory("");
+                            refresh();
+                          })
+                        }
+                      >
+                        删除空类
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {dynamicCategories.length >= 2 && (
+              <div className="learnPeopleGroup">
+                <h4>合并两个分类</h4>
+                <div className="learnAddPersonForm">
+                  <SelectMenu
+                    label="源分类（将被并入并移除）"
+                    value={mergeFromCat}
+                    onChange={setMergeFromCat}
+                    options={{ "": "选择源分类", ...categoryFormOpts }}
+                  />
+                  <SelectMenu
+                    label="目标分类（保留）"
+                    value={mergeToCat}
+                    onChange={setMergeToCat}
+                    options={{ "": "选择目标分类", ...categoryFormOpts }}
+                  />
+                  <Button
+                    className="ghost"
+                    disabled={!mergeFromCat || !mergeToCat || mergeFromCat === mergeToCat || !!busyIds["merge-cat"]}
+                    onClick={() =>
+                      void withBusy("merge-cat", async () => {
+                        await api("learn/categories/merge", "POST", {
+                          from_slug: mergeFromCat,
+                          to_slug: mergeToCat,
+                        });
+                        if (category === mergeFromCat) selectCategory(mergeToCat);
+                        setMergeFromCat("");
+                        setMergeToCat("");
+                        refresh();
+                      })
+                    }
+                  >
+                    <ArrowRightLeft size={12} /> {busyIds["merge-cat"] ? "合并中…" : "合并分类"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="learnPeopleGroup">
+              <h4>手动新增 / 更新分类</h4>
+              <div className="learnAddPersonForm">
+                <input
+                  placeholder="英文 slug（如：optics / sim_real2sim / hardware）"
+                  value={newCatSlug}
+                  onChange={(e) => setNewCatSlug(e.target.value)}
+                />
+                <input
+                  placeholder="中文分栏名（如：光学与光子学、仿真与Real2Sim）"
+                  value={newCatLabel}
+                  onChange={(e) => setNewCatLabel(e.target.value)}
+                />
+                <input
+                  placeholder="一句话涵盖范围（供 AI 归类参考，可选）"
+                  value={newCatDesc}
+                  onChange={(e) => setNewCatDesc(e.target.value)}
+                />
+                <SelectMenu label="色标" value={newCatTone} onChange={setNewCatTone} options={categoryToneOpts} />
+                <Button
+                  className="primary"
+                  disabled={!newCatSlug.trim() || !newCatLabel.trim() || !!busyIds["add-cat"]}
+                  onClick={() =>
+                    void withBusy("add-cat", async () => {
+                      await api("learn/categories", "PUT", {
+                        slug: newCatSlug.trim(),
+                        label: newCatLabel.trim(),
+                        description: newCatDesc.trim(),
+                        tone: newCatTone,
+                        managed_by: "user",
+                      });
+                      setNewCatSlug("");
+                      setNewCatLabel("");
+                      setNewCatDesc("");
+                      refresh();
+                    })
+                  }
+                >
+                  <Plus size={12} /> {busyIds["add-cat"] ? "保存中…" : "保存分类"}
                 </Button>
               </div>
             </div>

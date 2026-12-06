@@ -323,6 +323,17 @@ CREATE TABLE IF NOT EXISTS learning_people (
     updated_at   TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS learning_categories (
+    slug        TEXT PRIMARY KEY,                        -- dynamic slug (e.g. foundation, rl, control, optics, real2sim)
+    label       TEXT NOT NULL,                           -- Chinese display label (e.g. 基础与数学, 光学与光子学)
+    description TEXT NOT NULL DEFAULT '',                -- short scope hint for UI & LLM classifier
+    tone        TEXT NOT NULL DEFAULT 'blue',            -- purple | blue | green | amber | teal | rose | indigo | slate
+    sort_order  INTEGER NOT NULL DEFAULT 100,
+    managed_by  TEXT NOT NULL DEFAULT 'ai',              -- user | ai | seed
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS learning_fts USING fts5(
     title,
     summary,

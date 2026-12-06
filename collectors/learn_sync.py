@@ -48,6 +48,10 @@ DEFAULT_CURSOR_PATHS = (
     Path("/opt/drover/logs/learn_hub_cursor.json"),
     Path(__file__).resolve().parent.parent / "logs" / "learn_hub_cursor.json",
 )
+DEFAULT_TAXONOMY_STATE_PATHS = (
+    Path("/opt/drover/logs/learn_taxonomy_state.json"),
+    Path(__file__).resolve().parent.parent / "logs" / "learn_taxonomy_state.json",
+)
 DEFAULT_LLM_BASE_URL = "https://api.qiaozhiw.com/v1"
 DEFAULT_LLM_MODEL = "gpt-6.2-astra"
 DEFAULT_ENV_FILES = (
@@ -72,7 +76,7 @@ REVIEW_SYSTEM_PROMPT = """你是王樵之（具身智能/机器人研究者与�
      - 仔细对照输入的 `existing_blocks`（已有知识块目录）。如果新文献与某个已有知识块属于同一细分学习主题，**优先填写 `merge_block_id` 合并进该已有知识块**，不要碎片化新建重复块！
      - 只有当现有知识块里确实没有高度匹配的主题时，才把 `merge_block_id` 留空 `""`，并填写 `new_block: {category, gap_focus, priority, title, summary}` 新建主题块。
      - 如果**本批次内有多条候选属于同一个新主题**，请为它们填写相同的 `new_block_group`（例如 `"grp-1"`）以及一致的 `new_block`，服务端会在事务内只新建一次知识块并将它们自动归并到同一块！
-     - `category` 必须严格取自：`foundation`、`rl`、`control`、`emerging`、`tool`。
+     - `category` 优先从输入的 `existing_categories` 中选择最贴合的 `slug`；若出现明显不属于任何现有分类的新领域，可填新的英文 snake_case `slug`（如 `optics`、`sim_real2sim`、`hardware`、`vla_agent`）并在 `new_block` 内提供 `new_category: {slug, label, description, tone}`（`label` 为 4–7 字中文分栏名，`tone` 取 `blue|amber|green|purple|teal|rose|indigo|slate`）。
      - `priority` 严格取自 `P0` / `P1` / `P2`。
 
 只返回一个合法 JSON 对象，格式严格为：
@@ -94,10 +98,56 @@ REVIEW_SYSTEM_PROMPT = """你是王樵之（具身智能/机器人研究者与�
         "gap_focus": "仿真物理与Real2Sim",
         "priority": "P1",
         "title": "...",
-        "summary": "..."
+        "summary": "...",
+        "new_category": {
+          "slug": "",
+          "label": "",
+          "description": "",
+          "tone": "blue"
+        }
       }
     }
   ]
+}
+"""
+
+REORGANIZE_SYSTEM_PROMPT = """你是王樵之学习知识库的「动态分类与知识块结构整理专家」。
+
+随着不同渠道（微信群、飞书、知乎阅读历史、前沿论文）不断有新主题进入，静态固定分类会逐渐失衡或混杂（例如光学/光子学塞进数学基础、仿真/硬件/运控挤在同一个大类、或同一主题出现碎片重复块）。
+你的任务是基于当前全量 `categories` 与 `blocks`，给出一次**克制、高信噪比、结构清晰的动态分类整理方案**：
+
+1. **顶级分类分栏设计（目标 6–9 个，严禁超过 10 个）**：
+   - 每个分类必须有清晰边界、简练中文名（4–7 字，如「数理与生成」「强化学习」「运控与灵巧手」「仿真与Real2Sim」「世界模型」「Agent与评测」「硬件与制造」「工具与Infra」「光学与光子学」）。
+   - 保持每类均衡且符合直觉：只有当某新方向确实独立（例如 ≥2 个同领域知识块，或学科跨度极大如光学/光子学与机器人基础数学完全不同）才单列分类；不要为 1 篇普通具身论文碎片化建类。
+   - 优先沿用或微调现有 slug（如 `foundation`, `rl`, `control`, `emerging`, `tool`），需要拆分新分栏时使用简洁小写 snake_case 英文 slug（如 `sim_real2sim`, `world_model`, `agent_bench`, `hardware`, `optics`）。
+   - `tone` 从 `blue | amber | green | purple | teal | rose | indigo | slate` 中分配，尽量让相邻分栏颜色区分明显。
+   - `sort_order` 按学习核心优先级从小到大排（10, 20, 30...）。
+
+2. **清理碎片/重复知识块（`block_merges`）**：
+   - 仅当两个知识块明显重复（如标题带「大家周末好」「hello」「🎉」的聊天口水重复块、或同主题单篇零散块应并入对应主块）时才合并。
+   - **绝对禁止**合并任何 `is_html_guide=true`（`/learn-docs/` 互动图解）或 `user_edited=true` 的知识块作为 `source_block_id`！
+   - 禁止链式合并（同一个 block id 不能同时出现在 `source_block_id` 和 `target_block_id`）。
+
+3. **动态重分类与子方向规范化（`block_updates`）**：
+   - 为每个需要调整的知识块指定最合理的 `category`（必须在 `categories` 列表中）与规范精炼的 `gap_focus`（4–10 字中文子方向，同一分类内相同主题尽量共用同一 `gap_focus`，方便 UI 细分子方向筛选）。
+   - 若某块标题仍是裸 URL 或明显聊天口水话（且 `is_html_guide=false` 且 `user_edited=false`），顺手提供干净中文/中英 `clean_title`（≤55字）；原本已精炼的标题请留空 `""` 不要乱改。
+
+4. **清理废弃空类（`category_merges` / `drop_empty_categories`）**：
+   - 若原有分类已全部迁出不再需要，列出 `drop_empty_categories` 清理，确保最终分栏清爽无空壳。
+
+只返回合法 JSON：
+{
+  "rationale": "一句中文总结本次整理的核心调整",
+  "categories": [
+    {"slug": "rl", "label": "强化学习", "description": "RL/MBRL/BPTT 与训推对齐", "tone": "amber", "sort_order": 20}
+  ],
+  "block_merges": [
+    {"source_block_id": "...", "target_block_id": "...", "reason": "重复碎片块并入主块"}
+  ],
+  "block_updates": [
+    {"id": "...", "category": "sim_real2sim", "gap_focus": "仿真物理与Real2Sim", "clean_title": ""}
+  ],
+  "drop_empty_categories": ["old_unused_slug"]
 }
 """
 
@@ -596,6 +646,7 @@ def call_llm_review(
     base_url: str,
     api_key: str,
     model: str,
+    categories: list[dict[str, Any]] | None = None,
     timeout: float = 90.0,
 ) -> dict[str, dict[str, Any]]:
     """Call OpenAI-compatible chat/completions with fully scrubbed payloads and ephemeral item_ids."""
@@ -618,8 +669,19 @@ def call_llm_review(
             "mention_count": len(c.get("mentions") or []),
         })
 
+    cat_brief = [
+        {
+            "slug": str(cat.get("slug") or ""),
+            "label": str(cat.get("label") or ""),
+            "description": str(cat.get("description") or "")[:80],
+            "active_blocks": int(cat.get("active_blocks") or 0),
+        }
+        for cat in (categories or [])
+        if cat.get("slug")
+    ]
     user_content = json.dumps(
         {
+            "existing_categories": cat_brief,
             "existing_blocks": select_relevant_blocks(blocks, batch, max_blocks=200),
             "candidates": payload_items,
         },
@@ -785,27 +847,356 @@ def build_ingest_payload(
                 grp = str(verdict.get("new_block_group") or "").strip()[:60]
                 if grp:
                     payload["new_block_group"] = grp
-                payload["new_block"] = {
-                    "category": str(nb.get("category") or "emerging"),
+                new_blk_obj: dict[str, Any] = {
+                    "category": str(nb.get("category") or "emerging").strip().lower()[:32] or "emerging",
                     "gap_focus": str(nb.get("gap_focus") or "")[:40],
                     "priority": str(nb.get("priority") or "P1"),
                     "title": lc.scrub_text(str(nb.get("title") or clean_title))[:120],
                     "summary": lc.scrub_text(str(nb.get("summary") or summary))[:320],
                     "tags": tags,
                 }
+                nc = nb.get("new_category") if isinstance(nb.get("new_category"), dict) else None
+                if nc and str(nc.get("slug") or "").strip() and str(nc.get("label") or "").strip():
+                    nc_slug = re.sub(r"[^a-z0-9_-]+", "_", str(nc.get("slug") or "").strip().lower()).strip("_-")[:32]
+                    if nc_slug:
+                        new_blk_obj["category"] = nc_slug
+                        new_blk_obj["new_category"] = {
+                            "slug": nc_slug,
+                            "label": lc.scrub_text(str(nc.get("label") or "")).strip()[:20],
+                            "description": lc.scrub_text(str(nc.get("description") or "")).strip()[:80],
+                            "tone": str(nc.get("tone") or "blue").strip().lower(),
+                            "managed_by": "ai",
+                        }
+                payload["new_block"] = new_blk_obj
         return payload
     except Exception as exc:
         return _pending_payload(cand, reason=f"AI 输出解析异常({type(exc).__name__})，保留待审")
 
 
+def _api_request(addr: str, path: str, method: str = "GET", data: dict[str, Any] | None = None, timeout: float = 20.0) -> Any:
+    headers = {"Content-Type": "application/json"}
+    if token := os.getenv("DROVER_TOKEN"):
+        headers["Authorization"] = "Bearer " + token
+    elif "172.29.250.1" in addr:
+        headers["Host"] = "127.0.0.1:18097"
+    body = json.dumps(data, ensure_ascii=False).encode("utf-8") if data is not None else None
+    req = urllib.request.Request(addr.rstrip("/") + "/api/v1/" + path, body, headers, method=method)
+    with common._open(req, addr) as resp:
+        res = json.load(resp)
+    if not res.get("ok"):
+        raise ValueError(f"Drover rejected {method} {path}: {res}")
+    return res.get("data")
+
+
+def resolve_taxonomy_state_path() -> Path:
+    for p in DEFAULT_TAXONOMY_STATE_PATHS:
+        if p.parent.exists():
+            return p
+    return DEFAULT_TAXONOMY_STATE_PATHS[-1]
+
+
+def load_taxonomy_state(path: Path) -> dict[str, Any]:
+    if path.exists():
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return {"last_run_ts": 0, "last_block_count": 0, "last_entry_count": 0}
+
+
+def save_taxonomy_state(path: Path, block_count: int, entry_count: int, rationale: str = "") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{time.time_ns()}")
+    tmp.write_text(
+        json.dumps(
+            {
+                "last_run_ts": int(time.time()),
+                "last_block_count": int(block_count),
+                "last_entry_count": int(entry_count),
+                "rationale": rationale[:240],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    os.replace(tmp, path)
+
+
+def _norm_slug(raw: Any) -> str:
+    s = re.sub(r"[^a-z0-9_-]+", "_", str(raw or "").strip().lower()).strip("_-")
+    return s[:32]
+
+
+def _block_is_protected(blk: dict[str, Any]) -> bool:
+    url = str(blk.get("url") or "").strip()
+    if url.startswith("/learn-docs/"):
+        return True
+    raw_meta = blk.get("meta_json")
+    if isinstance(raw_meta, str) and raw_meta.strip().startswith("{"):
+        try:
+            meta = json.loads(raw_meta)
+        except Exception:
+            meta = {}
+    elif isinstance(raw_meta, dict):
+        meta = raw_meta
+    else:
+        meta = {}
+    return bool(meta.get("user_edited"))
+
+
+def call_llm_reorganize(
+    blocks: list[dict[str, Any]],
+    categories: list[dict[str, Any]],
+    base_url: str,
+    api_key: str,
+    model: str,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    cat_payload = [
+        {
+            "slug": str(c.get("slug") or ""),
+            "label": str(c.get("label") or ""),
+            "description": str(c.get("description") or "")[:100],
+            "tone": str(c.get("tone") or "blue"),
+            "sort_order": int(c.get("sort_order") or 100),
+            "active_blocks": int(c.get("active_blocks") or 0),
+        }
+        for c in categories
+        if c.get("slug")
+    ]
+    blk_payload = []
+    for b in blocks:
+        url = str(b.get("url") or "").strip()
+        blk_payload.append({
+            "id": str(b.get("id") or ""),
+            "category": str(b.get("category") or "emerging"),
+            "gap_focus": str(b.get("gap_focus") or ""),
+            "priority": str(b.get("priority") or "P1"),
+            "status": str(b.get("status") or "to_learn"),
+            "entry_count": int(b.get("entry_count") or 0),
+            "is_html_guide": url.startswith("/learn-docs/"),
+            "user_edited": _block_is_protected(b) and not url.startswith("/learn-docs/"),
+            "title": str(b.get("title") or "")[:110],
+            "summary": str(b.get("summary") or "")[:140],
+        })
+    user_content = json.dumps(
+        {"categories": cat_payload, "blocks": blk_payload},
+        ensure_ascii=False,
+    )
+    body = {
+        "model": model,
+        "temperature": 0.1,
+        "max_tokens": 6144,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": REORGANIZE_SYSTEM_PROMPT},
+            {"role": "user", "content": user_content},
+        ],
+    }
+    req = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    choice = (data.get("choices") or [{}])[0]
+    content = _strip_json_fences(str((choice.get("message") or {}).get("content") or ""))
+    parsed = json.loads(content)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("categories"), list):
+        raise ValueError("LLM reorganize output missing 'categories' list")
+    return parsed
+
+
+def validate_taxonomy_plan(
+    plan: dict[str, Any],
+    blocks: list[dict[str, Any]],
+    existing_categories: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Sanitize & enforce safety guardrails on an LLM taxonomy reorganization plan."""
+    valid_tones = {"purple", "blue", "green", "amber", "teal", "rose", "indigo", "slate"}
+    blocks_by_id = {str(b.get("id") or ""): b for b in blocks if b.get("id")}
+    protected_ids = {bid for bid, b in blocks_by_id.items() if _block_is_protected(b)}
+    existing_cat_slugs = {_norm_slug(c.get("slug")) for c in existing_categories if _norm_slug(c.get("slug"))}
+
+    # 1. Categories (cap 10, require >= 1)
+    clean_cats: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for idx_c, raw_c in enumerate(plan.get("categories") or []):
+        if not isinstance(raw_c, dict):
+            continue
+        slug = _norm_slug(raw_c.get("slug"))
+        label = lc.scrub_text(str(raw_c.get("label") or "")).strip()[:20]
+        if not slug or not label or slug in seen_slugs:
+            continue
+        seen_slugs.add(slug)
+        tone = str(raw_c.get("tone") or "blue").strip().lower()
+        if tone not in valid_tones:
+            tone = "blue"
+        try:
+            sort_order = int(raw_c.get("sort_order") or ((idx_c + 1) * 10))
+        except Exception:
+            sort_order = (idx_c + 1) * 10
+        clean_cats.append({
+            "slug": slug,
+            "label": label,
+            "description": lc.scrub_text(str(raw_c.get("description") or "")).strip()[:100],
+            "tone": tone,
+            "sort_order": sort_order,
+            "managed_by": "ai",
+        })
+        if len(clean_cats) >= 10:
+            break
+    if not clean_cats:
+        raise ValueError("reorganize plan produced 0 valid categories")
+    target_slugs = {c["slug"] for c in clean_cats}
+
+    # 2. Block merges (no protected sources, no chains, both IDs must exist)
+    clean_merges: list[dict[str, str]] = []
+    merged_sources: set[str] = set()
+    merge_targets: set[str] = set()
+    for raw_m in (plan.get("block_merges") or []):
+        if not isinstance(raw_m, dict):
+            continue
+        src = str(raw_m.get("source_block_id") or "").strip()
+        dst = str(raw_m.get("target_block_id") or "").strip()
+        if not src or not dst or src == dst:
+            continue
+        if src not in blocks_by_id or dst not in blocks_by_id:
+            continue
+        if src in protected_ids:
+            continue
+        if src in merged_sources or src in merge_targets or dst in merged_sources:
+            continue
+        merged_sources.add(src)
+        merge_targets.add(dst)
+        clean_merges.append({
+            "source_block_id": src,
+            "target_block_id": dst,
+            "reason": lc.scrub_text(str(raw_m.get("reason") or "")).strip()[:140],
+        })
+
+    # 3. Block updates (category + gap_focus + optional clean_title for non-protected)
+    clean_updates: list[dict[str, Any]] = []
+    seen_upd: set[str] = set()
+    for raw_u in (plan.get("block_updates") or []):
+        if not isinstance(raw_u, dict):
+            continue
+        bid = str(raw_u.get("id") or "").strip()
+        if not bid or bid not in blocks_by_id or bid in merged_sources or bid in seen_upd:
+            continue
+        blk = blocks_by_id[bid]
+        new_cat = _norm_slug(raw_u.get("category"))
+        if new_cat and new_cat not in target_slugs:
+            continue
+        new_gf = lc.scrub_text(str(raw_u.get("gap_focus") or "")).strip()[:40]
+        new_title = lc.scrub_text(str(raw_u.get("clean_title") or "")).strip()[:120]
+        patch: dict[str, Any] = {}
+        if new_cat and new_cat != _norm_slug(blk.get("category")):
+            patch["category"] = new_cat
+        if new_gf and new_gf != str(blk.get("gap_focus") or "").strip():
+            patch["gap_focus"] = new_gf
+        if new_title and bid not in protected_ids and new_title != str(blk.get("title") or "").strip():
+            patch["title"] = new_title
+        if patch:
+            seen_upd.add(bid)
+            clean_updates.append({"id": bid, "patch": patch})
+
+    # 4. Drop empty obsolete categories (only existing ones not in target_slugs)
+    drop_cats = []
+    for raw_d in (plan.get("drop_empty_categories") or []):
+        sl = _norm_slug(raw_d)
+        if sl and sl in existing_cat_slugs and sl not in target_slugs and sl not in drop_cats:
+            drop_cats.append(sl)
+
+    return {
+        "rationale": lc.scrub_text(str(plan.get("rationale") or "")).strip()[:240],
+        "categories": clean_cats,
+        "block_merges": clean_merges,
+        "block_updates": clean_updates,
+        "drop_empty_categories": drop_cats,
+    }
+
+
+def run_dynamic_reorganize(
+    addr: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    cat_data = common.request(addr, "learn/catalog?pending_limit=1")
+    blocks = list(cat_data.get("blocks") or [])
+    categories = list(cat_data.get("categories") or [])
+    if len(blocks) < 3:
+        return {"skipped": True, "reason": "too_few_blocks"}
+
+    raw_plan = call_llm_reorganize(blocks, categories, base_url, api_key, model)
+    plan = validate_taxonomy_plan(raw_plan, blocks, categories)
+    summary = {
+        "rationale": plan["rationale"],
+        "categories": len(plan["categories"]),
+        "block_merges": len(plan["block_merges"]),
+        "block_updates": len(plan["block_updates"]),
+        "dropped_categories": 0,
+    }
+    if dry_run:
+        print(f"learn_sync reorganize dry-run: {json.dumps(plan, ensure_ascii=False, indent=2)}")
+        return summary
+
+    # 1. Upsert target categories first
+    for c in plan["categories"]:
+        _api_request(addr, "learn/categories", method="PUT", data=c)
+
+    # 2. Merge duplicate/fragmented blocks
+    for m in plan["block_merges"]:
+        try:
+            _api_request(addr, "learn/blocks/merge", method="POST", data={
+                "source_block_id": m["source_block_id"],
+                "target_block_id": m["target_block_id"],
+            })
+        except Exception as exc:
+            print(f"learn_sync reorganize WARN: block merge {m['source_block_id']}->{m['target_block_id']} failed: {exc}", file=sys.stderr)
+
+    # 3. Reclassify / normalize gap_focus / clean titles
+    for u in plan["block_updates"]:
+        try:
+            _api_request(addr, f"learn/{u['id']}", method="PATCH", data=u["patch"])
+        except Exception as exc:
+            print(f"learn_sync reorganize WARN: block patch {u['id']} failed: {exc}", file=sys.stderr)
+
+    # 4. Prune truly empty obsolete categories
+    for sl in plan["drop_empty_categories"]:
+        try:
+            _api_request(addr, f"learn/categories/{urllib.parse.quote(sl)}", method="DELETE")
+            summary["dropped_categories"] += 1
+        except Exception:
+            pass  # non-empty or already absent; safe to keep
+
+    fresh = common.request(addr, "learn/catalog?pending_limit=1")
+    accepted_cnt = sum(1 for v in (fresh.get("known_keys") or {}).values() if v.get("review_status") == "accepted")
+    save_taxonomy_state(resolve_taxonomy_state_path(), len(fresh.get("blocks") or []), accepted_cnt, plan["rationale"])
+    return summary
+
+
 def main() -> None:
-    p = common.parser("Unified learning funnel: lossless persist -> budgeted LLM review & block merge")
+    p = common.parser("Unified learning funnel: lossless persist -> budgeted LLM review & dynamic taxonomy")
     p.add_argument("--hub-db", default="", help="Path to InfoHub hub.db")
     p.add_argument("--cursor", default="", help="Persistent hub scan cursor JSON")
     p.add_argument("--days", type=int, default=0, help="Explicit lookback days (overrides cursor for backfill)")
     p.add_argument("--batch-size", type=int, default=10, help="Candidates per LLM review batch")
     p.add_argument("--max-review", type=int, default=40, help="Max pending items to LLM-review per run")
     p.add_argument("--no-llm", action="store_true", help="Skip LLM review (persist candidates & mentions only)")
+    p.add_argument("--reorganize", action="store_true", help="Force dynamic category & block taxonomy reorganization")
+    p.add_argument("--no-reorganize", action="store_true", help="Disable automatic periodic taxonomy reorganization")
     args = p.parse_args()
     if args.max_review < 0:
         p.error("--max-review must be >= 0")
@@ -814,6 +1205,7 @@ def main() -> None:
 
     catalog = common.request(args.addr, f"learn/catalog?pending_limit={max(args.max_review, 50)}")
     blocks: list[dict[str, Any]] = list(catalog.get("blocks") or [])
+    categories: list[dict[str, Any]] = list(catalog.get("categories") or [])
     known_keys: dict[str, dict[str, Any]] = dict(catalog.get("known_keys") or {})
     alias_map = lc.build_alias_map(catalog.get("people") or [])
 
@@ -1011,9 +1403,31 @@ def main() -> None:
     stats["pending_left"] = max(0, total_pending - len(claimed_pool))
 
     if not to_review:
+        reorg_note = ""
+        base_url, api_key, model = resolve_llm_config()
+        use_llm = (not args.no_llm) and bool(api_key)
+        if use_llm and not args.no_reorganize:
+            tax_state = load_taxonomy_state(resolve_taxonomy_state_path())
+            now_ts = int(time.time())
+            accepted_cnt = sum(1 for v in known_keys.values() if v.get("review_status") == "accepted")
+            due_reorg = args.reorganize or (
+                abs(len(blocks) - int(tax_state.get("last_block_count") or 0)) >= 4
+            ) or (
+                (now_ts - int(tax_state.get("last_run_ts") or 0) >= 86400)
+                and (
+                    len(blocks) != int(tax_state.get("last_block_count") or 0)
+                    or accepted_cnt != int(tax_state.get("last_entry_count") or 0)
+                )
+            )
+            if due_reorg:
+                try:
+                    rs = run_dynamic_reorganize(args.addr, base_url, api_key, model, dry_run=args.dry_run)
+                    reorg_note = f", reorg={rs}"
+                except Exception as exc:
+                    print(f"learn_sync WARN: dynamic reorganize failed ({exc})", file=sys.stderr)
         print(
             f"learn_sync: 0 pending to review (discovered={stats['discovered']}, "
-            f"mentions_merged={stats['mentions']}, local_review={stats['local_review']})"
+            f"mentions_merged={stats['mentions']}, local_review={stats['local_review']}{reorg_note})"
         )
         return
 
@@ -1027,7 +1441,7 @@ def main() -> None:
         verdicts: dict[str, dict[str, Any]] = {}
         if use_llm:
             try:
-                verdicts = call_llm_review(batch, blocks, base_url, api_key, model)
+                verdicts = call_llm_review(batch, blocks, base_url, api_key, model, categories=categories)
             except Exception as exc:
                 print(f"learn_sync WARN: LLM batch {i // args.batch_size + 1} failed ({exc}); keeping pending", file=sys.stderr)
                 verdicts = {}
@@ -1051,14 +1465,31 @@ def main() -> None:
         if created_n > 0:
             fresh_cat = common.request(args.addr, "learn/catalog?pending_limit=1")
             blocks = list(fresh_cat.get("blocks") or [])
+            categories = list(fresh_cat.get("categories") or [])
             valid_block_ids = {str(b.get("id") or "") for b in blocks if b.get("id")}
+
+    reorg_note = ""
+    if use_llm and not args.no_reorganize:
+        tax_state = load_taxonomy_state(resolve_taxonomy_state_path())
+        now_ts = int(time.time())
+        due_reorg = args.reorganize or stats["blocks_created"] >= 3 or (
+            abs(len(blocks) - int(tax_state.get("last_block_count") or 0)) >= 4
+        ) or (
+            (now_ts - int(tax_state.get("last_run_ts") or 0) >= 86400) and (stats["accepted"] > 0 or stats["blocks_created"] > 0)
+        )
+        if due_reorg:
+            try:
+                rs = run_dynamic_reorganize(args.addr, base_url, api_key, model, dry_run=args.dry_run)
+                reorg_note = f" reorg={rs}"
+            except Exception as exc:
+                print(f"learn_sync WARN: dynamic reorganize failed ({exc})", file=sys.stderr)
 
     mode = "dry-run" if args.dry_run else "done"
     print(
         f"learn_sync ({mode}): discovered={stats['discovered']} reviewed={stats['reviewed']} "
         f"accepted={stats['accepted']} needs_review={stats['needs_review']} rejected={stats['rejected']} "
         f"pending_left={stats['pending_left']} blocks_created={stats['blocks_created']} "
-        f"mentions_merged={stats['mentions']}"
+        f"mentions_merged={stats['mentions']}{reorg_note}"
     )
 
 

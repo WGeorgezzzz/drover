@@ -426,6 +426,71 @@ class CollectorTests(unittest.TestCase):
         finally:
             watchdog_collect.request = orig_req
 
+    def test_dynamic_category_and_taxonomy_guardrails(self):
+        cand = {
+            "source_key": "arxiv:2612.99999",
+            "url": "https://arxiv.org/abs/2612.99999",
+            "source": "wechat",
+            "channel": "群",
+            "sender": "王樵之",
+            "raw_text": "超表面光学计算",
+            "mentions": [],
+            "occurred_at": "2026-12-07T00:00:00Z",
+        }
+        p = learn_sync.build_ingest_payload(cand, {
+            "decision": "accept",
+            "score": 88,
+            "reason": "新光学方向",
+            "clean_title": "超表面光学计算",
+            "new_block": {
+                "category": "Optics / Photonics",
+                "gap_focus": "光学计算",
+                "priority": "P1",
+                "title": "光学计算主题",
+                "new_category": {
+                    "slug": "optics",
+                    "label": "光学与光子学",
+                    "description": "超表面与光学器件",
+                    "tone": "rose",
+                },
+            },
+        }, set())
+        self.assertEqual(p["new_block"]["category"], "optics")
+        self.assertEqual(p["new_block"]["new_category"]["label"], "光学与光子学")
+
+        blocks = [
+            {"id": "b-guide", "category": "rl", "gap_focus": "MBRL", "title": "HTML图解", "url": "/learn-docs/x.html", "meta_json": "{}"},
+            {"id": "b-user", "category": "rl", "gap_focus": "RL", "title": "手改块", "url": "https://a.com", "meta_json": '{"user_edited": true}'},
+            {"id": "b-dup", "category": "rl", "gap_focus": "RL", "title": "大家周末好！！ACP", "url": "https://b.com", "meta_json": "{}"},
+            {"id": "b-main", "category": "rl", "gap_focus": "RL", "title": "ACP主块", "url": "https://c.com", "meta_json": "{}"},
+            {"id": "b-opt", "category": "foundation", "gap_focus": "光子", "title": "光子共振", "url": "https://d.com", "meta_json": "{}"},
+        ]
+        existing_cats = [{"slug": "foundation"}, {"slug": "rl"}, {"slug": "old_empty"}]
+        plan = learn_sync.validate_taxonomy_plan({
+            "rationale": "拆分光学并合并重复块",
+            "categories": [
+                {"slug": "rl", "label": "强化学习", "tone": "amber", "sort_order": 10},
+                {"slug": "optics", "label": "光学与光子学", "tone": "rose", "sort_order": 20},
+            ],
+            "block_merges": [
+                {"source_block_id": "b-guide", "target_block_id": "b-main", "reason": "不应允许"},
+                {"source_block_id": "b-user", "target_block_id": "b-main", "reason": "不应允许"},
+                {"source_block_id": "b-dup", "target_block_id": "b-main", "reason": "合法合并"},
+                {"source_block_id": "b-main", "target_block_id": "b-opt", "reason": "链式禁止"},
+            ],
+            "block_updates": [
+                {"id": "b-opt", "category": "optics", "gap_focus": "光子共振", "clean_title": "光子共振器件"},
+                {"id": "b-user", "category": "rl", "gap_focus": "RL主线", "clean_title": "不应改用户标题"},
+            ],
+            "drop_empty_categories": ["old_empty", "rl", "nonexistent"],
+        }, blocks, existing_cats)
+        self.assertEqual([m["source_block_id"] for m in plan["block_merges"]], ["b-dup"])
+        upd_map = {u["id"]: u["patch"] for u in plan["block_updates"]}
+        self.assertEqual(upd_map["b-opt"]["category"], "optics")
+        self.assertEqual(upd_map["b-opt"]["title"], "光子共振器件")
+        self.assertNotIn("title", upd_map["b-user"])
+        self.assertEqual(plan["drop_empty_categories"], ["old_empty"])
+
 
 
 

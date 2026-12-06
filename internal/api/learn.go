@@ -252,13 +252,126 @@ func validReviewStatus(s string) string {
 	}
 }
 
+var defaultLearnCategories = []struct {
+	slug        string
+	label       string
+	description string
+	tone        string
+	sortOrder   int
+}{
+	{"foundation", "基础与数学", "数学、优化理论、生成模型与基础方法", "purple", 10},
+	{"rl", "强化学习", "RL、MBRL、BPTT 与训推对齐", "blue", 20},
+	{"control", "运控与硬件", "WBC 全身控制、灵巧手、仿真与硬件工程", "green", 30},
+	{"emerging", "新兴前沿", "世界模型 JEPA/WAM、Agentic、评测与新方向", "amber", 40},
+	{"tool", "工具与避坑", "多机 Infra、效率工具、复现审计与工程规范", "teal", 50},
+}
+
+var validCategoryTones = map[string]bool{
+	"purple": true,
+	"blue":   true,
+	"green":  true,
+	"amber":  true,
+	"teal":   true,
+	"rose":   true,
+	"indigo": true,
+	"slate":  true,
+}
+
+var toneCycle = []string{"blue", "green", "amber", "purple", "teal", "rose", "indigo", "slate"}
+
+func validCategoryTone(s, seedSlug string) string {
+	t := strings.ToLower(strings.TrimSpace(s))
+	if validCategoryTones[t] {
+		return t
+	}
+	if seedSlug != "" {
+		sum := sha1.Sum([]byte(seedSlug))
+		return toneCycle[int(sum[0])%len(toneCycle)]
+	}
+	return "blue"
+}
+
 func validLearnCategory(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "foundation", "rl", "control", "emerging", "tool":
-		return strings.ToLower(strings.TrimSpace(s))
-	default:
+	raw := strings.ToLower(strings.TrimSpace(s))
+	if raw == "" {
 		return "emerging"
 	}
+	var b strings.Builder
+	prevSep := false
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevSep = false
+		} else if (r == '_' || r == '-' || r == ' ' || r == '/') && b.Len() > 0 && !prevSep {
+			b.WriteByte('_')
+			prevSep = true
+		}
+		if b.Len() >= 32 {
+			break
+		}
+	}
+	slug := strings.Trim(b.String(), "_-")
+	if slug == "" {
+		return "emerging"
+	}
+	return slug
+}
+
+func ensureDefaultLearnCategories(db *sql.DB) {
+	var cnt int
+	if err := db.QueryRow("SELECT count(*) FROM learning_categories").Scan(&cnt); err != nil || cnt > 0 {
+		return
+	}
+	now := store.Now()
+	for _, c := range defaultLearnCategories {
+		_, _ = db.Exec(
+			`INSERT OR IGNORE INTO learning_categories (slug, label, description, tone, sort_order, managed_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'seed', ?, ?)`,
+			c.slug, c.label, c.description, c.tone, c.sortOrder, now, now,
+		)
+	}
+}
+
+func ensureLearnCategoryTx(tx *sql.Tx, slug string, spec Row) {
+	slug = validLearnCategory(slug)
+	var exists string
+	if tx.QueryRow("SELECT slug FROM learning_categories WHERE slug=?", slug).Scan(&exists) == nil && exists != "" {
+		return
+	}
+	label := strings.TrimSpace(spec.S("label"))
+	desc := strings.TrimSpace(spec.S("description"))
+	tone := validCategoryTone(spec.S("tone"), slug)
+	managedBy := strings.TrimSpace(spec.S("managed_by"))
+	if managedBy == "" {
+		managedBy = "ai"
+	}
+	sortOrder := 80
+	if so, err := strconv.Atoi(strings.TrimSpace(spec.S("sort_order"))); err == nil && so > 0 {
+		sortOrder = so
+	}
+	if label == "" {
+		for _, d := range defaultLearnCategories {
+			if d.slug == slug {
+				label = d.label
+				if desc == "" {
+					desc = d.description
+				}
+				tone = d.tone
+				sortOrder = d.sortOrder
+				managedBy = "seed"
+				break
+			}
+		}
+	}
+	if label == "" {
+		label = slug
+	}
+	now := store.Now()
+	_, _ = tx.Exec(
+		`INSERT OR IGNORE INTO learning_categories (slug, label, description, tone, sort_order, managed_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		slug, label, desc, tone, sortOrder, managedBy, now, now,
+	)
 }
 
 func validLearnPriority(s string) string {
@@ -271,8 +384,14 @@ func validLearnPriority(s string) string {
 }
 
 func (s *Server) learnRoutes() {
+	ensureDefaultLearnCategories(s.S.DB)
 	s.route("GET "+prefix+"/learn", s.learnBlocksList)
 	s.route("GET "+prefix+"/learn/catalog", s.learnCatalog)
+	s.route("GET "+prefix+"/learn/categories", s.learnCategoriesList)
+	s.route("PUT "+prefix+"/learn/categories", s.learnCategoriesUpsert)
+	s.route("POST "+prefix+"/learn/categories/merge", s.learnCategoriesMerge)
+	s.route("DELETE "+prefix+"/learn/categories/{slug}", s.learnCategoriesDelete)
+	s.route("POST "+prefix+"/learn/blocks/merge", s.learnBlocksMerge)
 	s.route("GET "+prefix+"/learn/entries", s.learnEntriesList)
 	s.route("POST "+prefix+"/learn/entries/ingest", s.learnEntriesIngest)
 	s.route("PATCH "+prefix+"/learn/entries/{id}", s.learnEntryPatch)
@@ -285,7 +404,22 @@ func (s *Server) learnRoutes() {
 	s.route("GET "+prefix+"/learn/{id}", s.learnBlockDetail)
 	s.route("POST "+prefix+"/learn", func(r *http.Request, b Row) (any, error) {
 		v := b.Pick("source", "source_key", "category", "gap_focus", "status", "priority", "title", "summary", "notes", "url", "channel", "sender", "tags_json", "meta_json", "occurred_at")
-		row, e := s.S.Write(s.S.DB, "learning_items", "", v)
+		if c := v.S("category"); c != "" {
+			v["category"] = validLearnCategory(c)
+		}
+		var row Row
+		e := s.S.Tx(func(tx *sql.Tx) error {
+			if c := v.S("category"); c != "" {
+				var catSpec Row
+				if m, ok := b["new_category"].(map[string]any); ok {
+					catSpec = Row(m)
+				}
+				ensureLearnCategoryTx(tx, c, catSpec)
+			}
+			var err error
+			row, err = s.S.Write(tx, "learning_items", "", v)
+			return err
+		})
 		if e == nil {
 			s.H.Event("learn.updated", row)
 		}
@@ -312,7 +446,7 @@ func (s *Server) learnBlocksList(r *http.Request, b Row) (any, error) {
 
 	query := "SELECT * FROM learning_items WHERE 1=1"
 	args := []any{}
-	for _, k := range []string{"source", "category", "status", "priority", "sender", "channel"} {
+	for _, k := range []string{"source", "category", "gap_focus", "status", "priority", "sender", "channel"} {
 		if v := strings.TrimSpace(q.Get(k)); v != "" {
 			query += " AND " + k + "=?"
 			args = append(args, v)
@@ -656,6 +790,14 @@ func (s *Server) createBlockForEntry(tx *sql.Tx, entry Row, nb Row, idx personAl
 		summary = strings.TrimSpace(entry.S("summary"))
 	}
 	cat := validLearnCategory(value(nb.S("category"), "emerging"))
+	var catSpec Row
+	if m, ok := nb["new_category"].(map[string]any); ok {
+		catSpec = Row(m)
+		if cs := strings.TrimSpace(catSpec.S("slug")); cs != "" {
+			cat = validLearnCategory(cs)
+		}
+	}
+	ensureLearnCategoryTx(tx, cat, catSpec)
 	gap := strings.TrimSpace(nb.S("gap_focus"))
 	prio := validLearnPriority(nb.S("priority"))
 	tags := parseStringSlice(nb["tags"])
@@ -1384,38 +1526,35 @@ func (s *Server) learnPeopleList(r *http.Request, b Row) (any, error) {
 
 	// Server-side global block counts so UI stats never truncate at page limits
 	blockCounts := Row{
-		"to_learn":   0,
-		"learning":   0,
-		"learned":    0,
-		"archived":   0,
-		"active":     0,
-		"foundation": 0,
-		"rl":         0,
-		"control":    0,
-		"emerging":   0,
-		"tool":       0,
+		"to_learn": 0,
+		"learning": 0,
+		"learned":  0,
+		"archived": 0,
+		"active":   0,
 	}
 	if bRows, err := store.List(s.S.DB, "SELECT status, category, count(*) AS cnt FROM learning_items GROUP BY status, category"); err == nil {
 		for _, br := range bRows {
 			st := br.S("status")
-			cat := br.S("category")
+			cat := validLearnCategory(br.S("category"))
 			cnt, _ := strconv.Atoi(br.S("cnt"))
 			if v, ok := blockCounts[st].(int); ok {
 				blockCounts[st] = v + cnt
 			}
 			if st == "to_learn" || st == "learning" {
 				blockCounts["active"] = blockCounts["active"].(int) + cnt
-				if v, ok := blockCounts[cat].(int); ok {
-					blockCounts[cat] = v + cnt
-				}
+				cur, _ := blockCounts[cat].(int)
+				blockCounts[cat] = cur + cnt
 			}
 		}
 	}
 
+	categories, _ := s.loadLearnCategories()
+
 	return Row{
-		"pinned":      pinned,
-		"recommended": recommended,
-		"all":         all,
+		"pinned":       pinned,
+		"recommended":  recommended,
+		"all":          all,
+		"categories":   categories,
 		"block_counts": blockCounts,
 		"entry_counts": Row{
 			"accepted":     acceptedCnt,
@@ -1562,8 +1701,14 @@ func (s *Server) learnPeopleDelete(r *http.Request, b Row) (any, error) {
 }
 
 func (s *Server) learnCatalog(r *http.Request, b Row) (any, error) {
-	// Return all active blocks so LLM clustering never misses older relevant blocks
-	blocks, err := store.List(s.S.DB, "SELECT id, category, gap_focus, status, priority, title, summary, sender, tags_json, occurred_at FROM learning_items WHERE status != 'archived' ORDER BY occurred_at DESC")
+	// Return all active blocks with entry counts so LLM clustering & dynamic taxonomy organizer have full context
+	blocks, err := store.List(s.S.DB, `
+		SELECT li.id, li.category, li.gap_focus, li.status, li.priority, li.title, li.summary, li.sender, li.tags_json, li.meta_json, li.url, li.occurred_at,
+		       (SELECT count(*) FROM learning_entries e WHERE e.block_id = li.id AND e.review_status = 'accepted') AS entry_count
+		FROM learning_items li
+		WHERE li.status != 'archived'
+		ORDER BY li.occurred_at DESC
+	`)
 	if err != nil {
 		return nil, err
 	}
@@ -1600,8 +1745,13 @@ func (s *Server) learnCatalog(r *http.Request, b Row) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	categories, err := s.loadLearnCategories()
+	if err != nil {
+		return nil, err
+	}
 	return Row{
 		"blocks":          blocks,
+		"categories":      categories,
 		"known_keys":      known,
 		"pending_entries": pending,
 		"pending_total":   totalPending,
@@ -1624,6 +1774,15 @@ func (s *Server) learnBlockPatch(r *http.Request, b Row) (any, error) {
 			return fmt.Errorf("conflict: block was updated elsewhere (server_updated_at=%s)", cur.S("updated_at"))
 		}
 		v := b.Pick("source", "source_key", "category", "gap_focus", "status", "priority", "title", "summary", "notes", "url", "channel", "sender", "tags_json", "tags", "occurred_at")
+		if c := v.S("category"); c != "" {
+			c = validLearnCategory(c)
+			v["category"] = c
+			var catSpec Row
+			if m, ok := b["new_category"].(map[string]any); ok {
+				catSpec = Row(m)
+			}
+			ensureLearnCategoryTx(tx, c, catSpec)
+		}
 		markEdited := b["mark_user_edited"] == true
 		mergeMig, hasMergeMig := b["merge_migrated_extra_urls"].(map[string]any)
 		if markEdited || hasMergeMig {
