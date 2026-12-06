@@ -11,6 +11,7 @@ from feishu_collect import ps_literal
 import watchdog_collect
 import learn_classifier as lc
 import learn_sync
+import infohub_sync
 
 
 class CollectorTests(unittest.TestCase):
@@ -490,6 +491,13 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(upd_map["b-opt"]["title"], "光子共振器件")
         self.assertNotIn("title", upd_map["b-user"])
         self.assertEqual(plan["drop_empty_categories"], ["old_empty"])
+
+    def test_infohub_sync_noise_filter(self):
+        self.assertTrue(infohub_sync.is_noise("Drover 看门狗检测到异常", "研发群", ()))
+        self.assertTrue(infohub_sync.is_noise("正常讨论", "Claude技术交流群", ()))
+        self.assertTrue(infohub_sync.is_noise("正常讨论", "系统运维日志", ()))
+        self.assertTrue(infohub_sync.is_noise("正常讨论", "MyCustomSkipChat", ("customskip",)))
+        self.assertFalse(infohub_sync.is_noise("讨论 S100 方案与评测", "核心研发群", ("customskip",)))
 
 
 

@@ -28,6 +28,25 @@ ADMIN_NOISE = (
     "年化利率已调降",
     "限时优惠",
     "已读回执",
+    "Reply ONLY with OK",
+    "执行「每日总控台多源巡检」",
+    "执行「每日飞书与微信待办",
+    "执行「INTACT 消融",
+    "Drover 看门狗",
+)
+
+DEFAULT_CHANNEL_NOISE = (
+    "海底捞", "海大富", "极氪", "吃喝玩乐", "异常人类", "老五这一家",
+    "强化学习与运动控制", "claude技术交流", "JEPA&WM", "RBA 社区",
+    "Humanoid Party OS", "天南具身公园", "蛐蛐具身", "RoboPartyLab-BFM",
+    "羽毛球", "广告", "红包", "快递", "物业",
+    "线下活动", "小烟", "Maggie Tong", "仝晓晨", "张童杰",
+    "王小猫", "SOUL HOUSE", "鸡尾酒吧", "租房", "红联阿姨",
+    "火锅", "福利群", "会员群", "聚餐", "摸鱼", "闲聊",
+    "代购", "拼单", "外卖", "奶茶", "桌游", "剧本杀", "狼人杀", "麻将",
+    "宠物", "相亲", "旅游", "滑雪", "健身", "团购",
+    "系统运维日志", "王樵之的飞书 CLI", "飞书智能顾问", "Feishu Assistant",
+    "执行「每日总控台多源巡检」",
 )
 
 KIND_TOPIC_FALLBACK = {
@@ -77,8 +96,14 @@ def compact(text: str | None, limit: int = 180) -> str:
 def is_noise(text: str, channel: str, skip_sub: tuple[str, ...]) -> bool:
     if any(p in text for p in ADMIN_NOISE):
         return True
-    if channel and any(s in channel for s in skip_sub):
-        return True
+    ch_low = (channel or "").casefold()
+    if ch_low:
+        for s in DEFAULT_CHANNEL_NOISE:
+            if s.casefold() in ch_low:
+                return True
+        for s in skip_sub:
+            if s and s.casefold() in ch_low:
+                return True
     return False
 
 
@@ -272,6 +297,7 @@ def collect_infohub(hub_db: Path, skip_sub: tuple[str, ...], ai_limit: int, raw_
             LEFT JOIN channels c ON c.source=m.source AND c.account=m.account AND c.channel=m.channel
             WHERE m.source = ?
               AND COALESCE(c.muted, 0) = 0
+              AND COALESCE(c.policy, 'watch') != 'ignore'
               AND COALESCE(m.kind, '') NOT IN ('sticker', 'system', 'image', 'audio', 'video')
               AND LENGTH(TRIM(COALESCE(m.text, ''))) >= 12
             ORDER BY m.sent_at DESC
