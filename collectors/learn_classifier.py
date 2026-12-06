@@ -34,6 +34,11 @@ ARXIV_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", 
 HF_PAPER_RE = re.compile(r"huggingface\.co/papers/(\d{4}\.\d{4,5})", re.I)
 BILI_BV_RE = re.compile(r"bilibili\.com/video/(BV[A-Za-z0-9]+)", re.I)
 X_STATUS_RE = re.compile(r"(?:x\.com|twitter\.com)/([A-Za-z0-9_]+)/status/(\d+)", re.I)
+ZHIHU_ANSWER_RE = re.compile(r"zhihu\.com/question/(\d+)/answer/(\d+)", re.I)
+ZHIHU_ARTICLE_RE = re.compile(r"(?:zhuanlan\.)?zhihu\.com/p/(\d+)", re.I)
+ZHIHU_PIN_RE = re.compile(r"zhihu\.com/pin/(\d+)", re.I)
+ZHIHU_ZVIDEO_RE = re.compile(r"zhihu\.com/zvideo/(\d+)", re.I)
+ZHIHU_QUESTION_RE = re.compile(r"zhihu\.com/question/(\d+)", re.I)
 
 SHORT_LINK_HOSTS = {
     "t.co",
@@ -93,7 +98,7 @@ HARD_NOISE_DOMAINS = (
 
 # Strictly confidential client / admin / HR / spam channels
 HARD_NOISE_CHANNEL_RE = re.compile(
-    r"(物业|业主|考勤|报销|行政|人事|HR|发票|食堂|外卖|拼车|快递|审批通知|告警群|监控报警|"
+    r"(物业|业主|考勤|报销|行政|人事|(?<![A-Za-z])HR(?![A-Za-z])|发票|食堂|外卖|拼车|快递|审批通知|告警群|监控报警|"
     r"日程助手|飞书文档助手|纪要助手|总控台|海底捞|福利群|拼单|团购|相亲|租房|闲置|"
     r"宁德|力高|柏拉蒂|聚天合|美签|交付群|客户|Siemens|ScanArk)",
     re.I,
@@ -123,6 +128,8 @@ SITE_TRACKING_PARAMS: dict[str, set[str]] = {
     "youtu.be": {"feature"},
     "bilibili.com": {"from", "mid", "p_from", "share_copy"},
     "mp.weixin.qq.com": {"scene", "subscene", "clicktime", "enterid", "from", "ascene", "devicetype", "version", "lang", "nettype"},
+    "zhihu.com": {"share_code", "hybrid_search_source", "hybrid_search_extra", "search_source", "write", "native.theme", "s_r", "hb_pro"},
+    "zhuanlan.zhihu.com": {"share_code", "hybrid_search_source", "hybrid_search_extra", "search_source", "write", "native.theme", "s_r", "hb_pro"},
 }
 
 # Sensitive URL query param keys stripped before sending to external LLM / storing as display URL
@@ -251,6 +258,23 @@ def canonical_url(url: str) -> str:
     if m_arxiv and host.endswith("arxiv.org"):
         return f"https://arxiv.org/abs/{m_arxiv.group(1)}"
 
+    if host == "zhihu.com" or host.endswith(".zhihu.com"):
+        m_za = ZHIHU_ANSWER_RE.search(url)
+        if m_za:
+            return f"https://www.zhihu.com/question/{m_za.group(1)}/answer/{m_za.group(2)}"
+        m_zp = ZHIHU_ARTICLE_RE.search(url)
+        if m_zp:
+            return f"https://zhuanlan.zhihu.com/p/{m_zp.group(1)}"
+        m_zpin = ZHIHU_PIN_RE.search(url)
+        if m_zpin:
+            return f"https://www.zhihu.com/pin/{m_zpin.group(1)}"
+        m_zv = ZHIHU_ZVIDEO_RE.search(url)
+        if m_zv:
+            return f"https://www.zhihu.com/zvideo/{m_zv.group(1)}"
+        m_zq = ZHIHU_QUESTION_RE.search(url)
+        if m_zq:
+            return f"https://www.zhihu.com/question/{m_zq.group(1)}"
+
     site_drop = SITE_TRACKING_PARAMS.get(host, set())
     keep_q = []
     for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=False):
@@ -306,6 +330,22 @@ def make_source_key(url: str, fallback_key: str) -> tuple[str, str]:
             if host == "mp.weixin.qq.com":
                 h = hashlib.sha1(u.encode("utf-8")).hexdigest()[:16]
                 return f"wxart:{h}", ""
+            if host == "zhihu.com" or host.endswith(".zhihu.com"):
+                m_za = ZHIHU_ANSWER_RE.search(u)
+                if m_za:
+                    return f"zhihu:a:{m_za.group(2)}", ""
+                m_zp = ZHIHU_ARTICLE_RE.search(u)
+                if m_zp:
+                    return f"zhihu:p:{m_zp.group(1)}", ""
+                m_zpin = ZHIHU_PIN_RE.search(u)
+                if m_zpin:
+                    return f"zhihu:pin:{m_zpin.group(1)}", ""
+                m_zv = ZHIHU_ZVIDEO_RE.search(u)
+                if m_zv:
+                    return f"zhihu:zvideo:{m_zv.group(1)}", ""
+                m_zq = ZHIHU_QUESTION_RE.search(u)
+                if m_zq:
+                    return f"zhihu:q:{m_zq.group(1)}", ""
         clean = u.removeprefix("https://").removeprefix("http://")
         if len(clean) <= 140:
             return f"url:{clean}", ""
@@ -320,6 +360,10 @@ def is_profile_only_url(url: str) -> bool:
     host = host.removeprefix("www.")
     parts = [seg for seg in p.path.split("/") if seg]
     if host in ("github.com", "huggingface.co", "x.com", "twitter.com") and len(parts) <= 1:
+        return True
+    if host == "zhihu.com" and (len(parts) == 0 or parts[0] in ("people", "org", "follow", "hot", "explore", "search", "notifications", "signin", "signup", "topic", "creator")):
+        return True
+    if host == "link.zhihu.com":
         return True
     return False
 
@@ -723,8 +767,10 @@ def fetch_url_metadata(url: str, timeout: float = 6.0) -> dict[str, str]:
                 pass
 
     # 5. Generic HTML metadata
-    if any(d in bare for d in ("youtube.com", "youtu.be", "bilibili.com")):
+    if any(d in bare for d in ("youtube.com", "youtu.be", "bilibili.com")) or (bare.endswith("zhihu.com") and "/zvideo/" in url.lower()):
         out["kind"] = "video"
+    elif bare.endswith("zhihu.com") and "/pin/" in url.lower():
+        out["kind"] = "post"
     elif any(d in bare for d in ("readthedocs.io", "gitbook.io", "notion.site", "notion.so")) or bare.startswith("docs."):
         out["kind"] = "doc"
     elif any(d in bare for d in ("substack.com", "medium.com", "zhuanlan.zhihu.com", "mp.weixin.qq.com", "spaces.ac.cn")) or "blog" in url.lower():

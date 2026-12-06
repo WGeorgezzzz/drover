@@ -59,11 +59,11 @@ ATTACHMENT_RE = re.compile(r"([^\s/\\<>:\"|?*]{3,100}\.(?:pdf|pptx?|docx?|md))\b
 
 REVIEW_SYSTEM_PROMPT = """你是王樵之（具身智能/机器人研究者与工程负责人，方向涵盖 RL/MBRL/WBC/人形运控、世界模型 JEPA/WAM、3DGS/Real2Sim/仿真物理、灵巧手/触觉/力控、扩散/流匹配策略、AI Agent/RSI/评测基准、数学优化与机器人硬件工程）的「学习资料审核与知识块整理助手」。
 
-你的任务是对一批群聊/私聊转发的外部链接或文档做两件事：
+你的任务是对一批群聊/私聊转发的外部链接、文档，以及用户个人的知乎阅读历史（`source: "zhihu"`）做两件事：
 1. **严格审核学习价值**：
-   - `accept`（score 70–100）：有明确学习/科研/工程参考价值的论文、开源仓库、技术博客、教程课程、高信息密度技术推文/视频/文档、重要评测基准或行业深度技术分析。即使群友只发了裸链接没写评论，只要抓取到的网页/论文/仓库本身干货满满，也应 `accept`！
+   - `accept`（score 70–100）：有明确学习/科研/工程参考价值的论文、开源仓库、技术博客、教程课程、高信息密度技术推文/视频/文档、重要评测基准或行业深度技术分析（含高信息密度知乎技术回答与专栏）。即使群友只发了裸链接没写评论，只要抓取到的网页/论文/仓库本身干货满满，也应 `accept`！
    - `needs_review`（score 50–69）：边界内容（简短行业动态、信息不足无法确认干货程度、无法抓取正文且上下文模糊的私密文档/公众号/视频/附件），留给用户人工扫一眼。
-   - `reject`（score 0–49）：广告营销、购物/餐饮、会议通知、闲聊八卦、招聘求职、工具登录/余额查询页、自家 RoboParty/RoboHome/ECM 宣传或内部业务汇报/需求讨论、纯新闻通稿或空壳链接。
+   - `reject`（score 0–49）：广告营销、购物/餐饮、会议通知、闲聊八卦、搞笑/情感/社会热点/情绪吐槽类知乎回答或短想法、招聘求职、工具登录/余额查询页、自家 RoboParty/RoboHome/ECM 宣传或内部业务汇报/需求讨论、纯新闻通稿或空壳链接。
 2. **清洗标题摘要 + 智能归并到知识块**：
    - `clean_title`：干净精炼的中文或中英双语标题（≤55字），绝不允许保留“hello大家好”“转发”“看这个”等聊天口水话或裸 URL。
    - `summary`：一句话中文核心看点（≤120字），说清它解决什么问题、有什么核心机制或启发。
@@ -513,15 +513,27 @@ def expand_and_canonicalize(candidates: list[dict[str, Any]]) -> list[dict[str, 
 def enrich_metadata(candidates: list[dict[str, Any]], max_workers: int = 6) -> None:
     def _one(c: dict[str, Any]) -> None:
         u = c.get("url") or ""
+        pre_title = lc.scrub_text(str(c.get("prefetched_title") or ""))
+        pre_desc = lc.scrub_text(str(c.get("prefetched_desc") or ""))
+        pre_kind = str(c.get("prefetched_kind") or "").strip().lower()
+        if pre_kind not in ("paper", "repo", "blog", "video", "post", "doc", "article"):
+            pre_kind = ""
         if not u or c.get("sensitive_url") or c.get("is_feishu_doc"):
-            c["fetched_title"] = c.get("attachment_name", "")
-            c["fetched_desc"] = ""
-            c["inferred_kind"] = "doc" if (c.get("is_attachment") or c.get("is_feishu_doc")) else "article"
+            c["fetched_title"] = pre_title or c.get("attachment_name", "")
+            c["fetched_desc"] = pre_desc
+            c["inferred_kind"] = pre_kind or ("doc" if (c.get("is_attachment") or c.get("is_feishu_doc")) else "article")
+            return
+        # Reuse rich local edge metadata (e.g. Zhihu read history) without hitting remote 403/login walls
+        is_zhihu = (c.get("source") == "zhihu") or ("zhihu.com" in u.lower())
+        if is_zhihu and pre_title and pre_desc:
+            c["fetched_title"] = pre_title
+            c["fetched_desc"] = pre_desc
+            c["inferred_kind"] = pre_kind or ("blog" if "zhuanlan.zhihu.com" in u.lower() or "/p/" in u.lower() else "article")
             return
         meta = lc.fetch_url_metadata(u, timeout=6.0)
-        c["fetched_title"] = lc.scrub_text(meta.get("title", ""))
-        c["fetched_desc"] = lc.scrub_text(meta.get("description", ""))
-        c["inferred_kind"] = meta.get("kind", "article")
+        c["fetched_title"] = lc.scrub_text(meta.get("title", "")) or pre_title
+        c["fetched_desc"] = lc.scrub_text(meta.get("description", "")) or pre_desc
+        c["inferred_kind"] = pre_kind or meta.get("kind", "article")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         list(pool.map(_one, candidates))
@@ -911,6 +923,9 @@ def main() -> None:
                 "channel": pe.get("channel") or "",
                 "sender": lc.normalize_person(str(pe.get("sender") or ""), alias_map),
                 "raw_text": str(pe.get("raw_text") or ""),
+                "prefetched_title": str(pe.get("title") or ""),
+                "prefetched_desc": str(pe.get("summary") or ""),
+                "prefetched_kind": str(pe.get("kind") or ""),
                 "occurred_at": str(pe.get("occurred_at") or ""),
                 "mentions": _parse_json_list(pe.get("mentions_json")),
                 "is_feishu_doc": lc.is_feishu_doc_url(u) if u else False,

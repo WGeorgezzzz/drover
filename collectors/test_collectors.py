@@ -310,6 +310,36 @@ class CollectorTests(unittest.TestCase):
         })
         self.assertIn("https://arxiv.org/abs/2612.01678", urls_f)
 
+        # Zhihu canonicalization, dedupe keys, profile filter, HR word boundary, and prefetched metadata reuse
+        zh_ans = "https://www.zhihu.com/question/12345/answer/67890?share_code=abc&utm_source=wechat"
+        self.assertEqual(lc.canonical_url(zh_ans), "https://www.zhihu.com/question/12345/answer/67890")
+        self.assertEqual(lc.make_source_key(zh_ans, "")[0], "zhihu:a:67890")
+        self.assertEqual(lc.make_source_key("https://zhuanlan.zhihu.com/p/998877?hb_pro=1", "")[0], "zhihu:p:998877")
+        self.assertTrue(lc.is_profile_only_url("https://www.zhihu.com/people/some-user"))
+        self.assertTrue(lc.is_profile_only_url("https://link.zhihu.com/?target=https%3A%2F%2Fexample.com"))
+        self.assertFalse(lc.is_profile_only_url("https://zhuanlan.zhihu.com/p/998877"))
+        self.assertFalse(lc.is_hard_noise("看这篇", "https://arxiv.org/abs/2612.01678", "Chrome 插件交流"))
+        self.assertTrue(lc.is_hard_noise("看这篇", "https://arxiv.org/abs/2612.01678", "公司HR通知群"))
+
+        zh_cand = {
+            "source_key": "zhihu:p:998877",
+            "url": "https://zhuanlan.zhihu.com/p/998877",
+            "source": "zhihu",
+            "prefetched_title": "世界模型原理拆解",
+            "prefetched_desc": "从潜在动力学到控制策略的完整推导",
+            "prefetched_kind": "",
+        }
+        orig_fetch = lc.fetch_url_metadata
+        lc.fetch_url_metadata = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not fetch remote zhihu"))
+        try:
+            learn_sync.enrich_metadata([zh_cand], max_workers=1)
+        finally:
+            lc.fetch_url_metadata = orig_fetch
+        self.assertEqual(zh_cand["fetched_title"], "世界模型原理拆解")
+        self.assertEqual(zh_cand["fetched_desc"], "从潜在动力学到控制策略的完整推导")
+        self.assertEqual(zh_cand["inferred_kind"], "blog")
+
+
 
 
 
