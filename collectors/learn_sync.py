@@ -6,7 +6,7 @@ Phase 1 (Lossless Discovery & Persistence):
     (or explicit --days backfill) with full pagination (no 8000-row cap, no 3-URL cap).
   - Extracts all non-hard-noise external URLs and document attachments from everyone.
   - Preserves true sender & stable event IDs (platform, chat_id, message_id).
-  - Strips URL credentials; credential-dependent private links stay local as `needs_review`.
+  - Strips URL credentials; credential-dependent private links are autonomously filtered locally as `rejected` (never sent to LLM and never piled into manual review).
   - Appends mentions_only updates for ALL already-reviewed keys (accepted/needs_review/rejected).
   - Persists ALL genuinely new candidates as `pending` in batches before advancing cursor.
 
@@ -60,10 +60,9 @@ ATTACHMENT_RE = re.compile(r"([^\s/\\<>:\"|?*]{3,100}\.(?:pdf|pptx?|docx?|md))\b
 REVIEW_SYSTEM_PROMPT = """你是王樵之（具身智能/机器人研究者与工程负责人，方向涵盖 RL/MBRL/WBC/人形运控、世界模型 JEPA/WAM、3DGS/Real2Sim/仿真物理、灵巧手/触觉/力控、扩散/流匹配策略、AI Agent/RSI/评测基准、数学优化与机器人硬件工程）的「学习资料审核与知识块整理助手」。
 
 你的任务是对一批群聊/私聊转发的外部链接、文档，以及用户个人的知乎阅读历史（`source: "zhihu"`）做两件事：
-1. **严格审核学习价值**：
-   - `accept`（score 70–100）：有明确学习/科研/工程参考价值的论文、开源仓库、技术博客、教程课程、高信息密度技术推文/视频/文档、重要评测基准或行业深度技术分析（含高信息密度知乎技术回答与专栏）。即使群友只发了裸链接没写评论，只要抓取到的网页/论文/仓库本身干货满满，也应 `accept`！
-   - `needs_review`（score 50–69）：边界内容（简短行业动态、信息不足无法确认干货程度、无法抓取正文且上下文模糊的私密文档/公众号/视频/附件），留给用户人工扫一眼。
-   - `reject`（score 0–49）：广告营销、购物/餐饮、会议通知、闲聊八卦、搞笑/情感/社会热点/情绪吐槽类知乎回答或短想法、招聘求职、工具登录/余额查询页、自家 RoboParty/RoboHome/ECM 宣传或内部业务汇报/需求讨论、纯新闻通稿或空壳链接。
+1. **全自主二元审核学习价值（禁止甩给用户人工确认）**：
+   - `accept`（score 70–100）：有明确学习/科研/工程参考价值的论文、开源仓库、技术博客、教程课程、高信息密度技术推文/视频/文档、重要评测基准、具体竞品工程/机构拆解或行业深度技术分析（含高信息密度知乎技术回答与专栏、重要行业合规/出口管制公告）。即使群友只发了裸链接没写评论，只要抓取到的网页/论文/仓库本身干货满满，也应 `accept`！
+   - `reject`（score 0–69）：凡不达 `accept` 标准的边界内容或噪声，一律自主直接 `reject`，绝不输出 `needs_review`！包括：广告营销、购物/餐饮、会议通知/日程、闲聊八卦、搞笑/情感/社会热点/情绪吐槽类知乎回答或短想法、招聘求职、工具登录/余额查询页、自家 RoboParty/RoboHome/ECM 宣传或内部业务汇报/进度同步/需求讨论、无法抓取正文且缺少技术上下文的内部飞书裸链接（wiki/docx/base/sheets/file/minutes/folder）与无 URL 裸附件名、被登录墙拦截且无实质技术细节的短链、纯行业简讯/每日新闻汇总、个人主页入口、或与已有正式项目页/论文重复的转发短帖。
 2. **清洗标题摘要 + 智能归并到知识块**：
    - `clean_title`：干净精炼的中文或中英双语标题（≤55字），绝不允许保留“hello大家好”“转发”“看这个”等聊天口水话或裸 URL。
    - `summary`：一句话中文核心看点（≤120字），说清它解决什么问题、有什么核心机制或启发。
@@ -81,7 +80,7 @@ REVIEW_SYSTEM_PROMPT = """你是王樵之（具身智能/机器人研究者与�
   "results": [
     {
       "item_id": "c1",
-      "decision": "accept" | "needs_review" | "reject",
+      "decision": "accept" | "reject",
       "score": 85,
       "reason": "简短中文审核理由",
       "kind": "paper",
@@ -731,18 +730,19 @@ def build_ingest_payload(
             "accepted": "accepted",
             "reject": "rejected",
             "rejected": "rejected",
-            "needs_review": "needs_review",
+            "needs_review": "rejected",
         }[decision]
         reason = lc.scrub_text(str(verdict.get("reason") or "")).strip()[:240]
 
-        # Enforce strict 3-band decision/score consistency:
-        # accept: 70..100, needs_review: 50..69, reject: 0..49
-        if review_status == "accepted" and score < 70:
-            review_status = "needs_review"
-            reason = f"[评分{score}<70转待确认] {reason}"[:240]
-        elif review_status == "rejected" and score >= 50:
-            review_status = "needs_review"
-            reason = f"[决策与评分{score}冲突转待确认] {reason}"[:240]
+        # Enforce autonomous binary decision (no human needs_review queue):
+        # accept requires score >= 70; any borderline / needs_review / contradictory verdict resolves to rejected.
+        if decision == "needs_review":
+            reason = f"[自主决断:边界条目自动过滤(score={score})] {reason}"[:240]
+        elif review_status == "accepted" and score < 70:
+            review_status = "rejected"
+            reason = f"[自主决断:评分{score}<70自动过滤] {reason}"[:240]
+        elif review_status == "rejected" and score >= 70:
+            reason = f"[自主决断:模型拒绝优先(score={score})] {reason}"[:240]
 
         kind = str(verdict.get("kind") or cand.get("inferred_kind") or "article").strip().lower()
         if kind not in ("paper", "repo", "blog", "video", "post", "doc", "article"):
@@ -868,9 +868,9 @@ def main() -> None:
                 continue
 
             if c.get("sensitive_url"):
-                item = _pending_payload(c, reason="链接含敏感授权参数，已脱敏并保留为本地人工确认（未外发 LLM）")
-                item["review_status"] = "needs_review"
-                item["review_score"] = 55
+                item = _pending_payload(c, reason="链接含敏感授权参数，已脱敏并自主过滤（未外发 LLM）")
+                item["review_status"] = "rejected"
+                item["review_score"] = 15
                 phase1_batch.append(item)
                 stats["local_review"] += 1
                 continue
@@ -977,9 +977,9 @@ def main() -> None:
             continue
 
         if c.get("sensitive_url"):
-            item = _pending_payload(c, reason="展开后链接含敏感授权参数，已脱敏并转本地人工确认")
-            item["review_status"] = "needs_review"
-            item["review_score"] = 55
+            item = _pending_payload(c, reason="展开后链接含敏感授权参数，已脱敏并自主过滤（未外发 LLM）")
+            item["review_status"] = "rejected"
+            item["review_score"] = 15
             key_migrations.append(item)
             continue
 

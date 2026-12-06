@@ -248,14 +248,23 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(p_merge["review_score"], 86)
         self.assertNotIn("new_block", p_merge)
 
-        # Contradictory accept with score=5 must downgrade to needs_review
+        # Contradictory accept with score=5 must autonomously resolve to rejected (never needs_review)
         p_low = learn_sync.build_ingest_payload(cand, {
             "decision": "accept",
             "score": 5,
             "reason": "低分却写accept",
             "clean_title": "矛盾样本",
         }, {"blk-1"})
-        self.assertEqual(p_low["review_status"], "needs_review")
+        self.assertEqual(p_low["review_status"], "rejected")
+
+        # Legacy needs_review decision must also autonomously resolve to rejected
+        p_border = learn_sync.build_ingest_payload(cand, {
+            "decision": "needs_review",
+            "score": 60,
+            "reason": "边界信息不足",
+            "clean_title": "边界样本",
+        }, {"blk-1"})
+        self.assertEqual(p_border["review_status"], "rejected")
 
         # Malformed NaN score must safely keep pending without raising
         p_nan = learn_sync.build_ingest_payload(cand, {
@@ -292,11 +301,11 @@ class CollectorTests(unittest.TestCase):
         sk_f2, _ = lc.make_source_key("https://example.org/docs?feature=b", "")
         self.assertNotEqual(sk_f1, sk_f2)
 
-        # Out-of-range score (101) rejected -> pending; reject with score=55 -> needs_review
+        # Out-of-range score (101) rejected -> pending; reject with score=55 -> autonomously stays rejected
         p_oob = learn_sync.build_ingest_payload(cand, {"decision": "accept", "score": 101, "clean_title": "OOB"}, set())
         self.assertEqual(p_oob["review_status"], "pending")
         p_mid_rej = learn_sync.build_ingest_payload(cand, {"decision": "reject", "score": 55, "clean_title": "Mid"}, set())
-        self.assertEqual(p_mid_rej["review_status"], "needs_review")
+        self.assertEqual(p_mid_rej["review_status"], "rejected")
 
         # WeChat string "0" server_id & nested forwarded URL extraction
         import learn_wechat_sync as lws

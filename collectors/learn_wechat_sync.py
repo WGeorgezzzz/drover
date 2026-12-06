@@ -346,9 +346,9 @@ def collect_chat_entries(
                 else:
                     by_sk[sk] = {
                         "source_key": sk,
-                        "review_status": "needs_review" if sensitive else "pending",
-                        "review_score": 55 if sensitive else 0,
-                        "review_reason": "链接含敏感授权参数，已脱敏并保留为人工确认" if sensitive else "",
+                        "review_status": "rejected" if sensitive else "pending",
+                        "review_score": 15 if sensitive else 0,
+                        "review_reason": "链接含敏感授权参数，已脱敏并自主过滤（未外发 LLM）" if sensitive else "",
                         "title": title_val,
                         "url": url_val,
                         "source": source,
@@ -362,9 +362,9 @@ def collect_chat_entries(
             else:
                 existing["mentions"].append(mention)
                 if sensitive and not existing.get("mentions_only"):
-                    existing["review_status"] = "needs_review"
-                    existing["review_score"] = 55
-                    existing["review_reason"] = "合并事件含敏感授权参数，已脱敏并转人工确认"
+                    existing["review_status"] = "rejected"
+                    existing["review_score"] = 15
+                    existing["review_reason"] = "合并事件含敏感授权参数，已脱敏并自主过滤（未外发 LLM）"
                 if occ > existing.get("occurred_at", ""):
                     existing["occurred_at"] = occ
                 if len(full_text) > len(existing.get("raw_text", "")):
