@@ -188,8 +188,22 @@ def _save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _ops_chat_id() -> str:
+    default_cid = "oc_604949eceb438efd7cc9c0a20554ae7b"
+    cfg_path = Path(os.environ.get("DROVER_FEISHU_CHANNELS_PATH", "/opt/drover/feishu_channels.json"))
+    try:
+        if cfg_path.is_file():
+            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cid = str(((data.get("channels") or {}).get("ops") or {}).get("chat_id") or "").strip()
+            if cid:
+                return cid
+    except Exception:
+        pass
+    return default_cid
+
+
 def _feishu_send_argv(lark: str, text: str) -> list[str]:
-    return [lark, "--as", "bot", "im", "+messages-send", "--user-id", OWNER_OPEN_ID, "--text", text]
+    return [lark, "--as", "bot", "im", "+messages-send", "--chat-id", _ops_chat_id(), "--text", text]
 
 
 def _send_feishu(text: str) -> bool:
@@ -259,8 +273,8 @@ def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict]) -> tupl
         "2. 严禁触碰任何在跑科研 Agent、GPU 训练任务、鉴权/安全策略、外部服务器 SSH 密钥；禁止 `git push --force`。",
         "3. 修改代码后必须全部通过 `python3 -m unittest discover -s /srv/drover/workspace/projects/drover/collectors -p 'test_*.py'`（若改动 Go 代码还须通过 `go test ./internal/api ./internal/runner`），再通过 `/srv/drover/workspace/projects/drover/scripts/deploy_contabo.sh`（自动备份二进制与 SQLite DB）安全发布。",
         "4. 验证 `/api/v1/health/collectors`、`/api/v1/hosts`、`/api/v1/quota` 与 `drover.db` 恢复正常后，commit 并 push 到 `origin/main`。",
-        "5. 若排查发现根因在外部环境（远端网络/SSH/上游接口宕机/本机关机）而非采集 bug，不要强改代码，直接输出清晰诊断即可。",
-        f"6. 完成后务必用中文简报通过 `lark-cli --as bot im +messages-send --user-id {OWNER_OPEN_ID} --text ...` 汇报根因、修改、测试与验收结果（时间统一用北京时间 UTC+8）。",
+        "5. 若排查发现是误报（线上服务实际健康）或无需改动代码，直接静默结束并记录到日志，**不要发飞书消息打扰用户**。",
+        "6. 仅当完成了实际代码/服务修复，或确认存在需人工处理的真实故障时，用简洁人话（5 行以内，严禁贴长代码/数据库字段/commit hash）通过 `python3 /opt/drover/feishu_notify.py --channel ops --reporter \"Gemini 4 Neon\" --topic \"Drover 自动巡检修复\" --summary \"<一句话说明修好了什么或卡在哪>\" --bullet \"<关键动作>\" --action \"<仅知会或需人工处理>\"` 发到「系统运维日志」群（时间统一用北京时间 UTC+8）。",
     ])
     prompt = "\n".join(lines)
     try:

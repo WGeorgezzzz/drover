@@ -95,8 +95,9 @@ class CollectorTests(unittest.TestCase):
             "name": "普通科研任务",
         }))
         argv = watchdog_collect._feishu_send_argv("/usr/bin/lark-cli", "hello")
-        self.assertIn("--user-id", argv)
+        self.assertIn("--chat-id", argv)
         self.assertNotIn("--open-id", argv)
+        self.assertNotIn("--user-id", argv)
         self.assertIn("watchdog_collect.py", watchdog_collect.SYNCED_COLLECTORS)
 
     def test_watchdog_inbox_health_avoids_quiet_period_false_positive(self):
