@@ -72,6 +72,8 @@ interface LiveAISession {
   cwd: string;
   updated_at: string;
   gpu_jobs?: LiveGPUJob[];
+  campaigns?: string[];
+  research_mode?: string;
   detail?: string;
 }
 
@@ -79,6 +81,8 @@ interface LiveAutoSchedule {
   id: string;
   name: string;
   status: string;
+  campaigns?: string[];
+  is_fanout?: boolean;
   updated_at: string;
   next_run_at?: string;
   last_run_at?: string;

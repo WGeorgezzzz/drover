@@ -945,9 +945,10 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     slugToLine.set(slug, lid);
   }
 
-  const resolveCampaignTargets = (item) => {
+  const resolveCampaignTargets = (item, { strictCampaigns = false } = {}) => {
     const out = new Set();
-    if (Array.isArray(item?.campaigns)) {
+    const hasExplicitCampaigns = Array.isArray(item?.campaigns) && item.campaigns.length > 0;
+    if (hasExplicitCampaigns) {
       for (const rawSlug of item.campaigns) {
         const s = String(rawSlug || "").toLowerCase();
         if (isInternalMetaSlug(s)) continue;
@@ -963,6 +964,9 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
         }
       }
     }
+    if (strictCampaigns) {
+      return [...out];
+    }
     for (const lid of matchSessionToLines(item, [...defs.values()])) {
       if (defs.has(lid)) out.add(lid);
     }
@@ -976,12 +980,16 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   // Map active Paseo auto-research schedules generically via campaigns[] + keyword fallback
   for (const sched of autoSchedules) {
     if (String(sched?.status || "").toLowerCase() !== "active") continue;
-    const lids = resolveCampaignTargets({
-      title: sched.name,
-      name: sched.name,
-      prompt_hint: sched.prompt_hint || "",
-      campaigns: sched.campaigns,
-    });
+    const hasResolvedCampaigns = Array.isArray(sched.campaigns) && sched.campaigns.length > 0;
+    const lids = resolveCampaignTargets(
+      {
+        title: sched.name,
+        name: sched.name,
+        prompt_hint: sched.prompt_hint || "",
+        campaigns: sched.campaigns,
+      },
+      { strictCampaigns: Boolean(sched.is_fanout) || hasResolvedCampaigns },
+    );
     for (const lid of lids) {
       if (defs.has(lid)) {
         defs.get(lid).autoSchedules.push(sched);
@@ -1006,7 +1014,11 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   };
 
   for (const sess of sessions) {
-    const lids = resolveCampaignTargets(sess);
+    const strictSess =
+      sess?.research_mode === "parallel-fanout" &&
+      Array.isArray(sess?.campaigns) &&
+      sess.campaigns.length > 0;
+    const lids = resolveCampaignTargets(sess, { strictCampaigns: strictSess });
     if (lids.length > 0) {
       for (const lid of lids) {
         if (!defs.has(lid)) continue;
@@ -1076,9 +1088,10 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       const hasAutoSession = l.sessions.some(
         (s) =>
           s.status === "running" &&
-          /自动科研|自动研究|永动闭环|auto[-_\s]?research|rsi/i.test(
-            `${s.title || ""} ${s.cwd || ""}`,
-          ),
+          (s.research_mode === "parallel-fanout" ||
+            /自动科研|自动研究|并行科研|永动闭环|auto[-_\s]?research|rsi/i.test(
+              `${s.title || ""} ${s.cwd || ""}`,
+            )),
       );
       const hasRsiLeaseJob = l.gpuJobs.some(
         (j) => !String(j.id || "").startsWith("live-"),

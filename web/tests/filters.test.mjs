@@ -101,4 +101,55 @@ test("research studies and live AI sessions dynamically map to project lines", (
   assert.ok(any2simLine);
   assert.match(any2simLine.title, /Any2Sim/);
   assert.equal(any2simLine.gpuJobs.length, 1);
+
+  // Parallel fanout schedules & truncated "并行科研" workers accurately light up runnable lines without leaking paused/terminated ones
+  const fanoutBuilt = buildDynamicResearchLines(
+    [
+      { id: "rsi-acl2027-vlm-shortcut-20261205", dataset_task: "ACL 2027｜VLM 跨模态捷径", arms_count: "10" },
+      { id: "rsi-photonics-topo-singularity-20261205", dataset_task: "计算光子学｜非厄米拓扑散射奇点", arms_count: "12" },
+      { id: "rsi-photonics-qbic-rcwa-20261205", dataset_task: "计算光子学｜Q-BIC 超表面", arms_count: "12" },
+      { id: "rsi-wm-jacobian-align-20261205", dataset_task: "wm-jacobian-align-20261205", arms_count: "5" },
+    ],
+    {
+      campaign_meta: {
+        "acl2027-vlm-shortcut-20261205": { slug: "acl2027-vlm-shortcut-20261205", direction_id: "acl2027-vlm-shortcut" },
+        "photonics-topo-singularity-20261205": { slug: "photonics-topo-singularity-20261205", direction_id: "photonics-topo-singularity" },
+        "photonics-qbic-rcwa-20261205": { slug: "photonics-qbic-rcwa-20261205", direction_id: "photonics-qbic-rcwa", lifecycle_state: "PAUSED" },
+        "wm-jacobian-align-20261205": { slug: "wm-jacobian-align-20261205", lifecycle_state: "TERMINATED_FALSIFIED" },
+      },
+      auto_schedules: [
+        {
+          id: "9aafc260",
+          name: "自动科研并行扇出｜计算光子学三线",
+          prompt_hint: "fanout --group photonics (skip photonics-qbic-rcwa-20261205)",
+          campaigns: ["photonics-topo-singularity-20261205"],
+          is_fanout: true,
+          status: "active",
+        },
+        {
+          id: "75f48b3f",
+          name: "自动科研并行扇出｜三线与PILOT试水",
+          prompt_hint: "跳过已终止的 wm-jacobian-align-20261205，运行 fanout --group tri --include-pilots",
+          campaigns: ["phys-graph-jepa-20261205"],
+          is_fanout: true,
+          status: "active",
+        },
+      ],
+      sessions: [
+        {
+          id: "paseo:46c0dec9",
+          source: "paseo",
+          title: "并行科研｜ACL 2027｜视觉语言大模型跨模态捷径与视觉证据｜acl2027-vlm-shortcut-2",
+          status: "running",
+          campaigns: ["acl2027-vlm-shortcut-20261205"],
+          research_mode: "parallel-fanout",
+        },
+      ],
+    },
+  );
+  const byId = new Map(fanoutBuilt.lines.map((l) => [l.id, l]));
+  assert.equal(byId.get("dyn-dir-acl2027-vlm-shortcut")?.isAutoResearching, true);
+  assert.equal(byId.get("dyn-dir-photonics-topo-singularity")?.isAutoResearching, true);
+  assert.equal(byId.get("dyn-dir-photonics-qbic-rcwa")?.isAutoResearching, false);
+  assert.equal(byId.get("wm-jacobian")?.isAutoResearching, false);
 });

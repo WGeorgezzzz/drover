@@ -32,17 +32,18 @@ type liveGPUJob struct {
 }
 
 type liveAISession struct {
-	ID        string       `json:"id"`
-	Source    string       `json:"source"` // ark | paseo | codex | claude | agy
-	Title     string       `json:"title"`
-	Provider  string       `json:"provider"`
-	Model     string       `json:"model"`
-	Status    string       `json:"status"` // running | active | idle
-	Cwd       string       `json:"cwd"`
-	UpdatedAt string       `json:"updated_at"`
-	GPUJobs   []liveGPUJob `json:"gpu_jobs,omitempty"`
-	Campaigns []string     `json:"campaigns,omitempty"`
-	Detail    string       `json:"detail,omitempty"`
+	ID           string       `json:"id"`
+	Source       string       `json:"source"` // ark | paseo | codex | claude | agy
+	Title        string       `json:"title"`
+	Provider     string       `json:"provider"`
+	Model        string       `json:"model"`
+	Status       string       `json:"status"` // running | active | idle
+	Cwd          string       `json:"cwd"`
+	UpdatedAt    string       `json:"updated_at"`
+	GPUJobs      []liveGPUJob `json:"gpu_jobs,omitempty"`
+	Campaigns    []string     `json:"campaigns,omitempty"`
+	ResearchMode string       `json:"research_mode,omitempty"`
+	Detail       string       `json:"detail,omitempty"`
 }
 
 type dynamicAnchor struct {
@@ -60,6 +61,7 @@ type liveAutoSchedule struct {
 	Name       string   `json:"name"`
 	PromptHint string   `json:"prompt_hint,omitempty"`
 	Campaigns  []string `json:"campaigns,omitempty"`
+	IsFanout   bool     `json:"is_fanout,omitempty"`
 	Status     string   `json:"status"`
 	UpdatedAt  string   `json:"updated_at"`
 	NextRunAt  string   `json:"next_run_at,omitempty"`
@@ -73,6 +75,8 @@ type campaignMeta struct {
 	DirectionID    string `json:"direction_id,omitempty"`
 	DirectionTitle string `json:"direction_title,omitempty"`
 	Domain         string `json:"domain,omitempty"`
+	LifecycleState string `json:"lifecycle_state,omitempty"`
+	hasCampaignCfg bool
 }
 
 func (s *Server) researchLiveRoutes() {
@@ -86,7 +90,9 @@ func (s *Server) researchLiveRoutes() {
 		}
 		researchLiveMu.Unlock()
 
-		campaignMetaMap := readCampaignMetadataMap()
+		campaignsDir := researchCampaignsDir()
+		lcStates := readCampaignLifecycleStates(campaignsDir)
+		campaignMetaMap := readCampaignMetadataMap(campaignsDir, lcStates)
 		knownSlugs := make([]string, 0, len(campaignMetaMap))
 		for k := range campaignMetaMap {
 			knownSlugs = append(knownSlugs, k)
@@ -120,7 +126,8 @@ func (s *Server) researchLiveRoutes() {
 		sessions = append(sessions, readLocalAgySessions(24*time.Hour)...)
 		sessions = append(sessions, s.readEdgeLocalAISessions(24*time.Hour)...)
 		for i := range sessions {
-			sessions[i].Campaigns = extractCampaignSlugs(sessions[i].Title+" "+sessions[i].Detail+" "+sessions[i].Cwd, knownSlugs)
+			extracted := extractCampaignSlugs(sessions[i].Title+" "+sessions[i].Detail+" "+sessions[i].Cwd, knownSlugs)
+			sessions[i].Campaigns = mergeUniqueSlugs(sessions[i].Campaigns, extracted)
 		}
 
 		// Sort: running first, then active, then newest updated_at
@@ -143,7 +150,7 @@ func (s *Server) researchLiveRoutes() {
 		})
 
 		anchors := readRSICampaignAnchors()
-		autoSchedules := readPaseoAutoResearchSchedules(knownSlugs)
+		autoSchedules := readPaseoAutoResearchSchedules(knownSlugs, campaignMetaMap, lcStates)
 
 		result := Row{
 			"captured_at":    time.Now().UTC().Format(time.RFC3339),
@@ -360,16 +367,30 @@ func readPaseoLiveSessions() []liveAISession {
 		if st == "" {
 			st = "idle"
 		}
+		var campaigns []string
+		var researchMode string
+		if labels, ok := m["labels"].(map[string]any); ok {
+			if c := strings.ToLower(strings.TrimSpace(strVal(labels["research.campaign"]))); c != "" {
+				campaigns = append(campaigns, c)
+			}
+			researchMode = strings.ToLower(strings.TrimSpace(strVal(labels["research.mode"])))
+		}
+		updatedAt := strVal(m["updatedAt"])
+		if updatedAt == "" {
+			updatedAt = time.Now().UTC().Format(time.RFC3339)
+		}
 		out = append(out, liveAISession{
-			ID:        "paseo:" + strVal(m["id"]),
-			Source:    "paseo",
-			Title:     strVal(m["name"]),
-			Provider:  prov,
-			Model:     model,
-			Status:    st,
-			Cwd:       strVal(m["cwd"]),
-			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
-			Detail:    strVal(m["created"]),
+			ID:           "paseo:" + strVal(m["id"]),
+			Source:       "paseo",
+			Title:        strVal(m["name"]),
+			Provider:     prov,
+			Model:        model,
+			Status:       st,
+			Cwd:          strVal(m["cwd"]),
+			UpdatedAt:    updatedAt,
+			Campaigns:    campaigns,
+			ResearchMode: researchMode,
+			Detail:       strVal(m["created"]),
 		})
 	}
 	return out
@@ -648,10 +669,169 @@ func parseSimpleYAMLField(text string, keys ...string) string {
 	return ""
 }
 
-func readCampaignMetadataMap() map[string]campaignMeta {
-	dir := os.Getenv("DROVER_CAMPAIGNS_DIR")
+func researchCampaignsDir() string {
+	if dir := os.Getenv("DROVER_CAMPAIGNS_DIR"); dir != "" {
+		return dir
+	}
+	return "/home/drover/embodied/docs/research_campaigns"
+}
+
+func readCampaignLifecycleStates(campaignsDir string) map[string]string {
+	out := map[string]string{}
+	p := filepath.Join(campaignsDir, "_idea_portfolio", "lifecycle_state.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return out
+	}
+	var payload struct {
+		Campaigns map[string]struct {
+			State          string `json:"state"`
+			LifecycleState string `json:"lifecycle_state"`
+		} `json:"campaigns"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return out
+	}
+	for k, v := range payload.Campaigns {
+		slug := strings.ToLower(strings.TrimSpace(k))
+		if slug == "" {
+			continue
+		}
+		st := strings.ToUpper(strings.TrimSpace(v.State))
+		if st == "" {
+			st = strings.ToUpper(strings.TrimSpace(v.LifecycleState))
+		}
+		if st != "" {
+			out[slug] = st
+		}
+	}
+	return out
+}
+
+func isCampaignRunnable(slug string, lcStates map[string]string) bool {
+	k := strings.ToLower(strings.TrimSpace(slug))
+	if k == "" {
+		return false
+	}
+	st, ok := lcStates[k]
+	if !ok || st == "" {
+		return true
+	}
+	return st == "ACTIVE" || st == "PILOT"
+}
+
+func mergeUniqueSlugs(lists ...[]string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, list := range lists {
+		for _, raw := range list {
+			k := strings.ToLower(strings.TrimSpace(raw))
+			if k == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func filterRunnableSlugs(slugs []string, lcStates map[string]string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, raw := range slugs {
+		k := strings.ToLower(strings.TrimSpace(raw))
+		if k == "" || seen[k] || !isCampaignRunnable(k, lcStates) {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	return out
+}
+
+var (
+	fanoutGroupRe     = regexp.MustCompile(`(?i)\bfanout\b[^\n]*--group(?:=|\s+)([a-z0-9_-]+)`)
+	fanoutCampaignsRe = regexp.MustCompile(`(?i)\bfanout\b[^\n]*--campaigns(?:=|\s+)([a-z0-9_,.-]+)`)
+	fanoutPilotsRe    = regexp.MustCompile(`(?i)\bfanout\b[^\n]*--include-pilots\b`)
+)
+
+var presetFanoutGroups = map[string][]string{
+	"acl": {
+		"acl2027-research-memory-graph-20261205",
+		"acl2027-vlm-shortcut-20261205",
+		"acl2027-tts-homogenization-20261205",
+		"acl2027-agent-homogenization-20261205",
+		"acl2027-skill-contract-agent-20261205",
+	},
+	"photonics": {
+		"photonics-nonlocal-diff-20261205",
+		"photonics-topo-singularity-20261205",
+		"photonics-qbic-rcwa-20261205",
+	},
+	"tri": {
+		"phys-graph-jepa-20261205",
+		"modality-shortcut-theory-20261205",
+		"wm-jacobian-align-20261205",
+	},
+}
+
+func expandFanoutScheduleCampaigns(prompt string, knownSlugs []string, metaMap map[string]campaignMeta, lcStates map[string]string) ([]string, bool) {
+	gm := fanoutGroupRe.FindStringSubmatch(prompt)
+	cm := fanoutCampaignsRe.FindStringSubmatch(prompt)
+	hasPilots := fanoutPilotsRe.MatchString(prompt)
+	if len(gm) == 0 && len(cm) == 0 && !hasPilots {
+		return nil, false
+	}
+
+	cands := []string{}
+	if len(cm) > 1 {
+		for _, part := range strings.Split(cm[1], ",") {
+			if s := strings.ToLower(strings.TrimSpace(part)); s != "" {
+				cands = append(cands, s)
+			}
+		}
+	}
+	if len(gm) > 1 {
+		g := strings.ToLower(strings.TrimSpace(gm[1]))
+		if preset, ok := presetFanoutGroups[g]; ok {
+			cands = append(cands, preset...)
+		}
+		for _, slug := range knownSlugs {
+			meta, hasMeta := metaMap[slug]
+			if !hasMeta || !meta.hasCampaignCfg {
+				continue
+			}
+			switch g {
+			case "acl":
+				if strings.HasPrefix(slug, "acl2027-") || strings.HasPrefix(slug, "acl-") {
+					cands = append(cands, slug)
+				}
+			case "photonics":
+				if strings.HasPrefix(slug, "photonics-") {
+					cands = append(cands, slug)
+				}
+			case "all-active":
+				cands = append(cands, slug)
+			}
+		}
+	}
+	if hasPilots {
+		pilotSlugs := make([]string, 0)
+		for slug, st := range lcStates {
+			if st == "PILOT" {
+				pilotSlugs = append(pilotSlugs, slug)
+			}
+		}
+		sort.Strings(pilotSlugs)
+		cands = append(cands, pilotSlugs...)
+	}
+	return filterRunnableSlugs(cands, lcStates), true
+}
+
+func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]campaignMeta {
 	if dir == "" {
-		dir = "/home/drover/embodied/docs/research_campaigns"
+		dir = researchCampaignsDir()
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -665,9 +845,13 @@ func readCampaignMetadataMap() map[string]campaignMeta {
 		slug := strings.ToLower(ent.Name())
 		cdir := filepath.Join(dir, ent.Name())
 		meta := campaignMeta{Slug: slug}
+		if st, ok := lcStates[slug]; ok && st != "" {
+			meta.LifecycleState = st
+		}
 
 		if raw, err := os.ReadFile(filepath.Join(cdir, "campaign.yaml")); err == nil {
 			s := string(raw)
+			meta.hasCampaignCfg = true
 			meta.Title = compactRunes(parseSimpleYAMLField(s, "title"), 60)
 			meta.Summary = compactRunes(parseSimpleYAMLField(s, "summary", "dataset_task"), 140)
 			meta.DirectionID = parseSimpleYAMLField(s, "direction_id", "direction")
@@ -719,7 +903,7 @@ func readCampaignMetadataMap() map[string]campaignMeta {
 	return out
 }
 
-func readPaseoAutoResearchSchedules(knownSlugs []string) []liveAutoSchedule {
+func readPaseoAutoResearchSchedules(knownSlugs []string, metaMap map[string]campaignMeta, lcStates map[string]string) []liveAutoSchedule {
 	home, _ := os.UserHomeDir()
 	root := filepath.Join(home, ".paseo", "schedules")
 	entries, err := os.ReadDir(root)
@@ -758,11 +942,16 @@ func readPaseoAutoResearchSchedules(knownSlugs []string) []liveAutoSchedule {
 			!strings.Contains(low, "autoresearch") {
 			continue
 		}
+		campaigns, isFanout := expandFanoutScheduleCampaigns(item.Prompt, knownSlugs, metaMap, lcStates)
+		if !isFanout {
+			campaigns = filterRunnableSlugs(extractCampaignSlugs(item.Name+" "+item.Prompt, knownSlugs), lcStates)
+		}
 		out = append(out, liveAutoSchedule{
 			ID:         item.ID,
 			Name:       strings.TrimSpace(item.Name),
 			PromptHint: compactRunes(item.Prompt, 600),
-			Campaigns:  extractCampaignSlugs(item.Name+" "+item.Prompt, knownSlugs),
+			Campaigns:  campaigns,
+			IsFanout:   isFanout,
 			Status:     "active",
 			UpdatedAt:  item.UpdatedAt,
 			NextRunAt:  item.NextRunAt,
