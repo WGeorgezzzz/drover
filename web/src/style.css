@@ -4791,3 +4791,330 @@ dialog header {
     height: 10px;
   }
 }
+
+/* === Engineering & Competition First-Class Board Styles === */
+.researchCard.kindEng.isAuto {
+  border-color: color-mix(in srgb, #2563eb 52%, var(--line-strong));
+  background: color-mix(in srgb, #2563eb 4%, var(--surface));
+}
+.researchCard.kindComp.isAuto {
+  border-color: color-mix(in srgb, #d97706 55%, var(--line-strong));
+  background: color-mix(in srgb, #d97706 4.5%, var(--surface));
+}
+.autoResearchPill.isEng {
+  color: #1d4ed8;
+  background: color-mix(in srgb, #2563eb 13%, var(--surface));
+  border-color: color-mix(in srgb, #2563eb 38%, transparent);
+}
+.autoResearchPill.isEng .livePulse {
+  background: #2563eb;
+}
+.autoResearchPill.isComp {
+  color: #b45309;
+  background: color-mix(in srgb, #d97706 14%, var(--surface));
+  border-color: color-mix(in srgb, #d97706 40%, transparent);
+}
+.autoResearchPill.isComp .livePulse {
+  background: #d97706;
+}
+.projMiniStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.projMiniChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--line) 45%, var(--surface));
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.projMiniChip.live {
+  background: color-mix(in srgb, #2563eb 10%, var(--surface));
+  border-color: color-mix(in srgb, #2563eb 32%, var(--line));
+}
+.projMiniChip.done {
+  background: color-mix(in srgb, #10b981 10%, var(--surface));
+  border-color: color-mix(in srgb, #10b981 32%, var(--line));
+}
+.projMiniChip small {
+  color: var(--secondary);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+.competeCardBar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, #d97706 6%, var(--surface));
+  border: 1px solid color-mix(in srgb, #d97706 24%, var(--line));
+}
+.competeCardNums {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.competeCardNums strong {
+  font-family: var(--mono);
+  color: #b45309;
+}
+.competeCardNums small {
+  display: inline;
+  color: var(--secondary);
+}
+.competeProgressTrack {
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line-strong) 75%, transparent);
+  overflow: hidden;
+}
+.competeProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+}
+.projBoardWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.projKpiRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.projKpiCard {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.projKpiCard small {
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.projKpiCard strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+.projKpiCard span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--secondary);
+  flex-wrap: wrap;
+}
+.projNoteBox {
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--line) 25%, var(--surface));
+}
+.projNoteBox strong {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.projNoteBox p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.projSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+}
+.projSectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.projSectionHead h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.projSectionHead small {
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.milestoneRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+.milestoneItem {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--line) 18%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.milestoneItem.green {
+  border-color: color-mix(in srgb, #10b981 36%, var(--line));
+}
+.milestoneItem.blue {
+  border-color: color-mix(in srgb, #2563eb 42%, var(--line));
+}
+.milestoneItem p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.engTracksGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+}
+.engTrackCard {
+  padding: 12px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.engTrackCard.isLive {
+  border-color: color-mix(in srgb, #2563eb 48%, var(--line-strong));
+  background: color-mix(in srgb, #2563eb 3%, var(--surface));
+}
+.engTrackHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.engLiveBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1d4ed8;
+}
+.engLiveBadge .livePulse {
+  background: #2563eb;
+}
+.engTrackName {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text);
+}
+.engTrackMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.engTrackMeta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.engTrackCommit {
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.engTrackReview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+.competeTwoCol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+.bottleneckList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bottleneckRow {
+  display: grid;
+  grid-template-columns: 92px 1fr 78px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.bottleneckKey {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bottleneckTrack {
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line-strong) 75%, transparent);
+  overflow: hidden;
+}
+.bottleneckFill {
+  height: 100%;
+  border-radius: 999px;
+}
+.bottleneckFill.bad {
+  background: #ef4444;
+}
+.bottleneckFill.warn {
+  background: #f59e0b;
+}
+.bottleneckFill.good {
+  background: #10b981;
+}
+.bottleneckVal {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.bottleneckVal small {
+  color: var(--secondary);
+}
+.watchJobList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.watchJobRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--line) 18%, var(--surface));
+  font-size: 12px;
+}

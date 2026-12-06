@@ -16,7 +16,17 @@ import {
   GitBranch,
   Search,
   Sparkles,
+  Trophy,
+  Wrench,
 } from "lucide-react";
+import {
+  CompeteCardStrip,
+  CompetitionDetailPanel,
+  EngCardStrip,
+  EngineeringDetailPanel,
+  type LiveCompetitionProject,
+  type LiveEngineeringProject,
+} from "../components/EngCompetePanels";
 import {
   api,
   artifact,
@@ -95,6 +105,8 @@ interface LiveResearchPayload {
   anchors?: Array<{ uid: string; kind: string; title: string }>;
   auto_schedules?: LiveAutoSchedule[];
   campaign_meta?: Record<string, any>;
+  competitions?: LiveCompetitionProject[];
+  engineering_projects?: LiveEngineeringProject[];
 }
 
 interface ResearchMapsPayload {
@@ -237,8 +249,9 @@ export default function ResearchView() {
     initialId = selected();
   const researchFreshness = health?.collected_at?.["/research"];
 
-  // null = Overview (研究大方向总览); string = Drill-down into that Research Direction (方向演进与详情)
+  // null = Overview (研究/工程/比赛总览); string = Drill-down into that Direction/Project
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
+  const [kindFilter, setKindFilter] = useState<"" | "research" | "engineering" | "competition">("");
   const [srcFilter, setSrcFilter] = useState("");
   const [q, setQ] = useState("");
   const [s, select] = useState(initialId);
@@ -248,7 +261,7 @@ export default function ResearchView() {
   const [lineDispatch, setLineDispatch] = useState(false);
   const [showAiRail, setShowAiRail] = useState(false);
   const [showGpuRail, setShowGpuRail] = useState(false);
-  const [detailTab, setDetailTab] = useState<"map" | "table">("map");
+  const [detailTab, setDetailTab] = useState<"board" | "map" | "table">("map");
   const [showArmsUnderMap, setShowArmsUnderMap] = useState(false);
   const [collapsedGpuGroups, setCollapsedGpuGroups] = useState<Record<string, boolean>>({});
   const [newRsiOpen, setNewRsiOpen] = useState(false);
@@ -390,6 +403,9 @@ export default function ResearchView() {
   };
 
   const autoResearchingCount = lines.filter((l) => l.isAutoResearching).length;
+  const engLinesCount = lines.filter((l) => l.kind === "engineering").length;
+  const compLinesCount = lines.filter((l) => l.kind === "competition").length;
+  const researchLinesCount = lines.length - engLinesCount - compLinesCount;
   const runningAiCount = allLiveSessions.filter(
     (x) => x.status === "running",
   ).length;
@@ -460,17 +476,25 @@ export default function ResearchView() {
     }
   };
 
+  const kindScopedLines = kindFilter
+    ? lines.filter((l) => (l.kind || "research") === kindFilter)
+    : lines;
+
   const filteredOverviewLines = q.trim()
-    ? lines.filter((l) => {
+    ? kindScopedLines.filter((l) => {
         const needle = q.trim().toLowerCase();
         const hay =
-          `${l.title} ${l.subtitle} ${l.domain} ` +
+          `${l.title} ${l.subtitle} ${l.domain} ${l.kind || ""} ` +
+          (l.engineering?.tracks || []).map((t: any) => `${t.id} ${t.name} ${t.branch || ""}`).join(" ") +
+          " " +
+          (l.competition?.routes || []).map((r: any) => `${r.route_id} ${r.paradigm || ""}`).join(" ") +
+          " " +
           l.studies
             .map((st: Row) => `${st.title_zh || ""} ${st.dataset_task} ${st.sota_arm} ${st.owner}`)
             .join(" ");
         return hay.toLowerCase().includes(needle);
       })
-    : lines;
+    : kindScopedLines;
 
   const renderArmsTable = (targetStudy: Row) => (
     <>
@@ -561,11 +585,20 @@ export default function ResearchView() {
           {!currentLine ? (
             <>
               <strong style={{ fontSize: "13.5px" }}>
-                研究方向（{lines.length}）
+                项目与研究（{lines.length}）
               </strong>
+              <Tabs
+                values={{
+                  "": `全部 (${lines.length})`,
+                  research: `科研 (${researchLinesCount})`,
+                  engineering: `工程 (${engLinesCount})`,
+                  competition: `比赛 (${compLinesCount})`,
+                }}
+                value={kindFilter}
+                onChange={(v) => setKindFilter(v as "" | "research" | "engineering" | "competition")}
+              />
               <span className="researchMetaText">
-                {autoResearchingCount > 0 ? `${autoResearchingCount} 个自动研究中 · ` : ""}
-                共 {allStudies.length} 个子课题
+                {autoResearchingCount > 0 ? `${autoResearchingCount} 条自动推进中` : `共 ${allStudies.length} 个子课题`}
               </span>
             </>
           ) : (
@@ -636,7 +669,7 @@ export default function ResearchView() {
           </Button>
           <Button className="primary" onClick={() => setNewRsiOpen(true)}>
             <Sparkles size={13} />
-            开启自动科研
+            发起自动任务
           </Button>
           <CollectButton name="research" label="刷新研究进展" />
         </div>
@@ -651,14 +684,23 @@ export default function ResearchView() {
               {filteredOverviewLines.map((line) => {
                 const lineEvoMaps = findMapsForLine(line);
                 const primaryMap = lineEvoMaps[0] || null;
+                const isEng = line.kind === "engineering";
+                const isComp = line.kind === "competition";
+                const liveLabel = isEng ? "自动交付中" : isComp ? "自动冲榜中" : "自动研究中";
+                const pillCls = isEng
+                  ? "autoResearchPill isEng"
+                  : isComp
+                    ? "autoResearchPill isComp"
+                    : "autoResearchPill";
+                const cardKindCls = isEng ? "kindEng" : isComp ? "kindComp" : "";
                 return (
                   <button
                     key={line.id}
                     type="button"
-                    className={`researchCard ${line.isAutoResearching ? "isAuto" : ""}`}
+                    className={`researchCard ${cardKindCls} ${line.isAutoResearching ? "isAuto" : ""}`}
                     onClick={() => {
                       setActiveLineId(line.id);
-                      setDetailTab("map");
+                      setDetailTab(isEng || isComp ? "board" : "map");
                       setShowArmsUnderMap(false);
                       setSrcFilter("");
                       setQ("");
@@ -670,12 +712,14 @@ export default function ResearchView() {
                     }}
                   >
                     <div className="researchCardHead">
-                      <Badge>{line.domain}</Badge>
+                      <Badge tone={isEng ? "blue" : isComp ? "yellow" : ""}>
+                        {line.domain}
+                      </Badge>
                       <div className="inline">
                         {line.isAutoResearching ? (
-                          <span className="autoResearchPill">
+                          <span className={pillCls}>
                             <span className="livePulse" />
-                            自动研究中
+                            {liveLabel}
                           </span>
                         ) : line.gpuJobs.length > 0 ? (
                           <Badge tone="blue">实验中</Badge>
@@ -695,12 +739,31 @@ export default function ResearchView() {
                         : primaryMap?.best_progress_plain || line.subtitle}
                     </p>
 
+                    {isEng && line.engineering && <EngCardStrip eng={line.engineering} />}
+                    {isComp && line.competition && <CompeteCardStrip comp={line.competition} />}
+
                     <div className="researchCardFoot">
                       <span className="monoStat">
-                        {line.studies.length} 个子课题 · {line.armsTotal} 组实验
+                        {isEng && line.engineering
+                          ? `${line.engineering.tracks?.length || 0} 轨并行 · ${line.engineering.running_agents || 0} 会话 · ${line.engineering.active_gpu_jobs || line.gpuJobs.length} GPU`
+                          : isComp && line.competition
+                            ? `${(line.competition.routes || []).filter((rt: any) => ["ACTIVE", "CHAMPION", "PROBE"].includes(String(rt.status || "").toUpperCase())).length} 活跃路线 · ${line.competition.watchdog_jobs?.length || 0} 看门狗 · ${line.competition.attempts_count || 0} 尝试`
+                            : `${line.studies.length} 个子课题 · ${line.armsTotal} 组实验`}
                       </span>
                       <span className="evoEnterLink">
-                        <GitBranch size={12} /> 演进图 →
+                        {isEng ? (
+                          <>
+                            <Wrench size={12} /> 工程看板 →
+                          </>
+                        ) : isComp ? (
+                          <>
+                            <Trophy size={12} /> 冲榜看板 →
+                          </>
+                        ) : (
+                          <>
+                            <GitBranch size={12} /> 演进图 →
+                          </>
+                        )}
                       </span>
                     </div>
                   </button>
@@ -708,31 +771,62 @@ export default function ResearchView() {
               })}
             </div>
           ) : (
-            /* LEVEL 2: RESEARCH DIRECTION DRILL-DOWN (方向演进图 + 子课题思路图 / 明细) */
+            /* LEVEL 2: RESEARCH / ENGINEERING / COMPETITION DRILL-DOWN */
             <div className="researchDetail">
               <div className="researchLineBanner">
                 <div>
                   <div className="inline">
-                    <Badge>{currentLine.domain}</Badge>
+                    <Badge tone={currentLine.kind === "engineering" ? "blue" : currentLine.kind === "competition" ? "yellow" : ""}>
+                      {currentLine.domain}
+                    </Badge>
                     <h2>{currentLine.title}</h2>
                     {currentLine.isAutoResearching && (
-                      <span className="autoResearchPill">
+                      <span
+                        className={`autoResearchPill ${
+                          currentLine.kind === "engineering"
+                            ? "isEng"
+                            : currentLine.kind === "competition"
+                              ? "isComp"
+                              : ""
+                        }`}
+                      >
                         <span className="livePulse" />
-                        自动研究中
+                        {currentLine.kind === "engineering"
+                          ? "自动交付中"
+                          : currentLine.kind === "competition"
+                            ? "自动冲榜中"
+                            : "自动研究中"}
                       </span>
                     )}
                   </div>
                   <small>
-                    {currentLine.subtitle} · {currentLine.studies.length} 个子课题 ·{" "}
-                    {currentLine.armsTotal} 条实验记录
+                    {currentLine.subtitle}
+                    {currentLine.kind === "engineering" && currentLine.engineering
+                      ? ` · ${currentLine.engineering.tracks?.length || 0} 条并行轨道 · ${currentLine.engineering.running_agents || 0} 个运行中会话`
+                      : currentLine.kind === "competition" && currentLine.competition
+                        ? ` · ${currentLine.competition.attempts_count || 0} 次提分记录 · ${currentLine.competition.watchdog_jobs?.length || 0} 路看门狗`
+                        : ` · ${currentLine.studies.length} 个子课题 · ${currentLine.armsTotal} 条实验记录`}
                   </small>
                 </div>
                 <div className="actions" style={{ margin: 0 }}>
                   <Tabs
-                    values={{ map: "研究演进图", table: "子课题明细表" }}
+                    values={
+                      currentLine.kind === "engineering"
+                        ? {
+                            board: "工程交付看板",
+                            ...(scopedStudies.length > 0 ? { table: "关联记录" } : {}),
+                          }
+                        : currentLine.kind === "competition"
+                          ? {
+                              board: "冲榜看板",
+                              map: "演进图",
+                              table: "子课题明细表",
+                            }
+                          : { map: "研究演进图", table: "子课题明细表" }
+                    }
                     value={detailTab}
                     onChange={(v) => {
-                      setDetailTab(v as "map" | "table");
+                      setDetailTab(v as "board" | "map" | "table");
                       setShowArmsUnderMap(false);
                     }}
                   />
@@ -740,12 +834,20 @@ export default function ResearchView() {
                     className="primary"
                     onClick={() => setLineDispatch(true)}
                   >
-                    继续推进本方向
+                    {currentLine.kind === "engineering"
+                      ? "推进工程轨道"
+                      : currentLine.kind === "competition"
+                        ? "派发冲榜任务"
+                        : "继续推进本方向"}
                   </Button>
                 </div>
               </div>
 
-              {detailTab === "map" ? (
+              {detailTab === "board" && currentLine.kind === "engineering" && currentLine.engineering ? (
+                <EngineeringDetailPanel eng={currentLine.engineering} />
+              ) : detailTab === "board" && currentLine.kind === "competition" && currentLine.competition ? (
+                <CompetitionDetailPanel comp={currentLine.competition} />
+              ) : detailTab === "map" ? (
                 <div className="researchEvoStage">
                   {/* Direction-level chronological evolution graph for multi-study directions */}
                   {scopedStudies.length > 1 && (
@@ -1247,8 +1349,18 @@ export default function ResearchView() {
       {lineDispatch && currentLine && (
         <PaseoDispatchModal
           initial={{
-            title: `推进研究方向 · ${currentLine.title}`,
-            prompt: `【自动科研 · 主模型 Gemini 4 Neon】\n研究方向：${currentLine.title}\n\n规则：\n1. 主模型默认用 Gemini 4 Neon，只有四模型审查阶段才同时启用 Neon + GPT-6.2 Astra + Claude Opus 5.5 + MiniMax M4；\n2. 仅使用 4090 系列算力或 CPU（严禁碰 H200 / H20 / 5090D），每轮自动更新纯中文大白话演进图（evolution_map.html）；\n3. 汇报只用纯中文大白话讲研究进展与直观结论，不报 GPU 调度细节，不用编号；若探索方向与本大标题差别很大，单独新开大标题课题。\n\n本轮想探索的想法：\n`,
+            title:
+              currentLine.kind === "engineering"
+                ? `推进工程交付 · ${currentLine.title}`
+                : currentLine.kind === "competition"
+                  ? `推进比赛冲榜 · ${currentLine.title}`
+                  : `推进研究方向 · ${currentLine.title}`,
+            prompt:
+              currentLine.kind === "engineering"
+                ? `【自动工程交付 · eng-ship v2】\n工程项目：${currentLine.title}\n仓库路径：${currentLine.engineering?.local_path || ""}\n\n规则：\n1. 严格遵守 eng-ship v2（并行 worktree 轨道、照片级视觉与物理真实性双门禁、最多 2 轮三模型严审 Neon + Astra + Opus 5.5）；\n2. 仅使用 WAM 组可用非 H 算力（4090 / 4090-48 / 5090-12..15 / 5090D-1..6，仿真渲染带 --max-self-procs-per-gpu 2）；\n3. 验收通过后 rebase 合入 origin/main 并同步飞书工程群战报。\n\n本轮目标：\n`
+                : currentLine.kind === "competition"
+                  ? `【自动比赛冲榜 · compete-loop v2】\n比赛项目：${currentLine.title}\n\n规则：\n1. 严格锁死官方评测脚本 SHA-256，严禁写论文、严禁读特权状态；\n2. 开局先跑 compete watchdog --apply 与 compete status，租卡带 --max-self-procs-per-gpu 2；\n3. 走 probe → full → official_e2e 三段式漏斗，记录 --eval-split，撞瓶颈触发三模型 compete rethink。\n\n本轮冲榜指令：\n`
+                  : `【自动科研 · research-loop v2】\n研究方向：${currentLine.title}\n\n规则：\n1. 严格遵守三模型白名单（Gemini 4 Neon + GPT-6.2 Astra + Claude Opus 5.5，禁止其他模型）；\n2. 仅使用 WAM 组可用非 H 算力（4090 / 4090-48 / 5090-12..15 / 5090D-1..6）或 Colab，严禁碰 H200 / H20 / 5090-16..19；\n3. 优先多路线并行 Fast-Probe → Full-Scale，每轮更新纯中文演进图与 status_card.json。\n\n本轮想探索的想法：\n`,
           }}
           close={() => setLineDispatch(false)}
         />
@@ -1256,8 +1368,8 @@ export default function ResearchView() {
       {newRsiOpen && (
         <PaseoDispatchModal
           initial={{
-            title: "开启新自动科研课题（独立大标题）",
-            prompt: `【端到端自动科研 · 先看领域再选会 · 主模型 Gemini 4 Neon】\n请按以下链路推进：\n1. 先调用 research_engine radar 做纯中文大白话领域调研，再匹配主/备会议；\n2. 与现有大方向差别较大时，自动使用独立 track_id 与新大标题，不混入旧大方向；\n3. 内环统一用 Gemini 4 Neon（MAP-Elites + 新颖度预筛 + 仅用 4090 或 CPU），每轮自动生成纯中文大白话演进图并嵌入 Drover /research；\n4. 验证与审稿阶段出动四模型审查（Gemini 4 Neon + GPT-6.2 Astra + Claude Opus 5.5 + MiniMax M4）；写作严格融合个人正式已发表作品风格 + 同方向高质量范文风格。\n\n我想调研的领域或核心想法：\n`,
+            title: "开启新自动科研 / 工程 / 比赛任务",
+            prompt: `【自动闭环任务启动 · 三模型白名单 Neon + Astra + Opus 5.5】\n请按任务性质自动匹配闭环：\n- 科研探索 → research-loop v2（deep-survey → pre-kickoff-review → Fast-Probe 并行赛马 → Full-Scale）；\n- 核心工程 → eng-ship v2（并行 worktree → 物理+视觉双门禁 → <=2 轮 eng-review → 推 main）；\n- 比赛冲榜 → compete-loop v2（compete init + audit-spec → watchdog + 多路线 race → official_e2e + pack）。\n仅使用 WAM 组可用非 H GPU（严禁碰 H200 / H20 / 5090-16..19）。\n\n本次需求或想法：\n`,
           }}
           close={() => setNewRsiOpen(false)}
         />

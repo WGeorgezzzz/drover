@@ -795,16 +795,19 @@ export function matchSessionToLines(session, lines) {
   ) {
     matched.add("humanoid-real");
   }
+  const isEngTrackScheduleOrSession =
+    (hay.includes("any2sim") && (hay.includes("track-") || hay.includes("wt-track") || hay.includes("并行续跑") || hay.includes("eng-ship")));
   if (
-    hay.includes("robohome") ||
-    hay.includes("homeparty") ||
-    hay.includes("homeworld") ||
-    hay.includes("scene2sim") ||
-    hay.includes("any2sim") ||
-    hay.includes("simbench") ||
-    hay.includes("inspatio") ||
-    hay.includes("real2sim") ||
-    hay.includes("pengyun")
+    !isEngTrackScheduleOrSession &&
+    (hay.includes("robohome") ||
+      hay.includes("homeparty") ||
+      hay.includes("homeworld") ||
+      hay.includes("scene2sim") ||
+      hay.includes("any2sim") ||
+      hay.includes("simbench") ||
+      hay.includes("inspatio") ||
+      hay.includes("real2sim") ||
+      hay.includes("pengyun"))
   ) {
     matched.add("r2s2r-bench");
   }
@@ -836,6 +839,21 @@ export function matchSessionToLines(session, lines) {
   }
 
   for (const l of lines || []) {
+    if (l.kind === "engineering" && l.engineering?.slug) {
+      const eslug = String(l.engineering.slug).toLowerCase();
+      if (hay.includes(eslug) && (hay.includes("track-") || hay.includes("eng-ship") || hay.includes("工程") || hay.includes("并行续跑") || hay.includes("wt-track"))) {
+        matched.add(l.id);
+      }
+      continue;
+    }
+    if (l.kind === "competition" && l.competition?.id) {
+      const cid = String(l.competition.id).toLowerCase();
+      const shortKey = cid.split("-")[0];
+      if (hay.includes(cid) || (shortKey.length >= 4 && hay.includes(shortKey))) {
+        matched.add(l.id);
+      }
+      continue;
+    }
     if (l.id.startsWith("dyn-")) {
       const uid = l.id.slice(4);
       if (hay.includes(uid)) matched.add(l.id);
@@ -871,13 +889,26 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   const anchors = Array.isArray(liveData?.anchors) ? liveData.anchors : [];
   const sessions = Array.isArray(liveData?.sessions) ? liveData.sessions : [];
   const autoSchedules = Array.isArray(liveData?.auto_schedules) ? liveData.auto_schedules : [];
+  const competitions = Array.isArray(liveData?.competitions) ? liveData.competitions : [];
+  const engineeringProjects = Array.isArray(liveData?.engineering_projects)
+    ? liveData.engineering_projects
+    : [];
   const campaignMeta = liveData?.campaign_meta && typeof liveData.campaign_meta === "object"
     ? liveData.campaign_meta
     : {};
 
   const defs = new Map();
   for (const d of CORE_LINE_DEFS) {
-    defs.set(d.id, { ...d, studies: [], sessions: [], gpuJobs: [], autoSchedules: [] });
+    defs.set(d.id, {
+      ...d,
+      kind: "research",
+      engineering: null,
+      competition: null,
+      studies: [],
+      sessions: [],
+      gpuJobs: [],
+      autoSchedules: [],
+    });
   }
 
   const ensureDynamicLine = (lid, fallbackTitle, meta = null, fallbackSub = "") => {
@@ -889,13 +920,19 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       fallbackTitle ||
       lid;
     const cleanSub = meta?.summary || fallbackSub || "动态演进中的研究方向";
-    const domain = meta?.domain || "动态研究方向";
+    const kind = meta?.project_kind || "research";
+    const domain =
+      meta?.domain ||
+      (kind === "competition" ? "比赛冲榜" : kind === "engineering" ? "工程交付" : "动态研究方向");
     const line = {
       id: lid,
       title: cleanTitle.slice(0, 48),
       subtitle: String(cleanSub).slice(0, 140),
       domain,
-      order: 12,
+      kind,
+      engineering: null,
+      competition: null,
+      order: kind === "engineering" ? 2 : kind === "competition" ? 3 : 12,
       studies: [],
       sessions: [],
       gpuJobs: [],
@@ -904,6 +941,66 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     defs.set(lid, line);
     return line;
   };
+
+  // Register first-class Engineering Projects (eng-ship / core_roadmap.yaml)
+  for (const eng of engineeringProjects) {
+    const lid = String(eng?.id || "").trim();
+    if (!lid) continue;
+    const activeCnt = Number(eng.active_tracks) || 0;
+    const doneCnt = Number(eng.done_tracks) || 0;
+    const msDone = Array.isArray(eng.milestones)
+      ? eng.milestones.filter((m) => m.status === "DONE" || m.status === "COMPLETED").length
+      : 0;
+    const msTotal = Array.isArray(eng.milestones) ? eng.milestones.length : 0;
+    const subParts = [];
+    if (msTotal > 0) subParts.push(`里程碑 ${msDone}/${msTotal} 已完成`);
+    if (Array.isArray(eng.tracks) && eng.tracks.length > 0) {
+      subParts.push(`${activeCnt} 轨推进中 / ${doneCnt} 轨已合入`);
+    }
+    if (eng.head_subject) subParts.push(`最新主线：${eng.head_subject}`);
+    defs.set(lid, {
+      id: lid,
+      title: eng.title || `${eng.slug} 工程交付`,
+      subtitle: subParts.join(" · ") || eng.north_star || "自动工程并行交付闭环",
+      domain: "工程交付",
+      kind: "engineering",
+      engineering: eng,
+      competition: null,
+      order: 2,
+      studies: [],
+      sessions: [],
+      gpuJobs: [],
+      autoSchedules: [],
+    });
+  }
+
+  // Register first-class Competition Projects (compete-loop / compete_state.json)
+  const compSlugToLine = new Map();
+  for (const comp of competitions) {
+    const cid = String(comp?.id || "").toLowerCase().trim();
+    if (!cid) continue;
+    const lid = classifyResearchLine({ id: `rsi-${cid}`, dataset_task: comp.title || cid }, anchors, campaignMeta);
+    const activeRts = Array.isArray(comp.routes)
+      ? comp.routes.filter((r) => ["ACTIVE", "CHAMPION", "PROBE"].includes(String(r.status || "").toUpperCase())).length
+      : 0;
+    const sotaTxt =
+      comp.best_score !== null && comp.best_score !== undefined
+        ? `正式 SOTA ${Number(comp.best_score).toFixed(2)}`
+        : "待出分";
+    const targetTxt =
+      comp.target_score !== null && comp.target_score !== undefined
+        ? ` / 目标 ${Number(comp.target_score).toFixed(2)}`
+        : "";
+    const sub = `${sotaTxt}${targetTxt} · ${activeRts} 条活跃路线${comp.deadline ? ` · 截止 ${comp.deadline}` : ""}`;
+    const line = ensureDynamicLine(lid, comp.title || cid, { project_kind: "competition", domain: "比赛冲榜" }, sub);
+    line.kind = "competition";
+    line.domain = "比赛冲榜";
+    line.title = comp.title || line.title;
+    line.subtitle = sub;
+    line.competition = comp;
+    line.order = 3;
+    compSlugToLine.set(cid, lid);
+  }
 
   // Register any brand-new dynamic anchors
   for (const a of anchors) {
@@ -923,7 +1020,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   }
 
   // Assign studies; attach localized Chinese titles and build dynamic slug -> direction index
-  const slugToLine = new Map();
+  const slugToLine = new Map(compSlugToLine);
   for (const st of studies) {
     const slug = String(st.id || "").toLowerCase().replace(/^rsi-/, "");
     const meta = campaignMeta[slug] || campaignMeta[String(st.dataset_task || "").toLowerCase()] || null;
@@ -1057,6 +1154,8 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
   const activeLines = allLines
     .filter(
       (l) =>
+        l.kind === "engineering" ||
+        l.kind === "competition" ||
         studies.length === 0 ||
         l.studies.length > 0 ||
         l.sessions.length > 0 ||
@@ -1067,7 +1166,9 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       l.studies.sort((a, b) => studyRecencyKey(b).localeCompare(studyRecencyKey(a)));
       const armsTotal = l.studies.reduce((acc, s) => acc + (Number(s.arms_count) || 0), 0);
       const runningArms = l.studies.reduce((acc, s) => acc + (Number(s.running_arms_count) || 0), 0);
-      const runningSessions = l.sessions.filter((s) => s.status === "running").length;
+      const runningSessions =
+        l.sessions.filter((s) => s.status === "running").length ||
+        (l.engineering ? Number(l.engineering.running_agents) || 0 : 0);
       const hostCounts = {};
       for (const j of l.gpuJobs) {
         const srv = j.server || "GPU";
@@ -1081,7 +1182,15 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       const latestSessionDate = l.sessions.length
         ? String(l.sessions[0].updated_at || "").slice(0, 16).replace("T", " ")
         : "";
-      const latestActivity = latestStudyDate >= latestSessionDate ? latestStudyDate : latestSessionDate;
+      const latestProjDate = String(
+        l.engineering?.updated_at || l.competition?.updated_at || "",
+      )
+        .slice(0, 16)
+        .replace("T", " ");
+      const latestActivity = [latestStudyDate, latestSessionDate, latestProjDate]
+        .filter(Boolean)
+        .sort()
+        .pop() || "";
       const sotaStudy =
         l.studies.find((s) => s.sota_score && s.sota_score !== "运行中") ||
         l.studies[0];
@@ -1089,15 +1198,27 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
         (s) =>
           s.status === "running" &&
           (s.research_mode === "parallel-fanout" ||
-            /自动科研|自动研究|并行科研|永动闭环|auto[-_\s]?research|rsi/i.test(
+            s.research_mode === "compete" ||
+            /自动科研|自动研究|自动工程|自动比赛|并行科研|并行续跑|永动闭环|竞速:|auto[-_\s]?research|eng-ship|compete-loop|track-[a-z]|rsi/i.test(
               `${s.title || ""} ${s.cwd || ""}`,
             )),
       );
       const hasRsiLeaseJob = l.gpuJobs.some(
         (j) => !String(j.id || "").startsWith("live-"),
       );
+      const hasEngLive = Boolean(
+        l.engineering &&
+          ((Number(l.engineering.running_agents) || 0) > 0 ||
+            (Number(l.engineering.active_gpu_jobs) || 0) > 0 ||
+            (Number(l.engineering.active_tracks) || 0) > 0),
+      );
+      const hasCompLive = Boolean(
+        l.competition &&
+          ((Array.isArray(l.competition.watchdog_jobs) && l.competition.watchdog_jobs.length > 0) ||
+            l.autoSchedules.length > 0),
+      );
       const isAutoResearching =
-        l.autoSchedules.length > 0 || hasAutoSession || hasRsiLeaseJob;
+        l.autoSchedules.length > 0 || hasAutoSession || hasRsiLeaseJob || hasEngLive || hasCompLive;
       return {
         ...l,
         armsTotal,
@@ -1114,6 +1235,11 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     .sort((a, b) => {
       if (a.isAutoResearching !== b.isAutoResearching) {
         return a.isAutoResearching ? -1 : 1;
+      }
+      // Keep active engineering & competition projects pinned cleanly in the top row
+      const kindRank = (l) => (l.kind === "engineering" ? 0 : l.kind === "competition" ? 1 : 2);
+      if (a.isAutoResearching && kindRank(a) !== kindRank(b)) {
+        return kindRank(a) - kindRank(b);
       }
       if (a.latestActivity !== b.latestActivity) {
         return b.latestActivity.localeCompare(a.latestActivity);

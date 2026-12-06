@@ -59,6 +59,7 @@ type dynamicAnchor struct {
 type liveAutoSchedule struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
+	Kind       string   `json:"kind,omitempty"` // research | engineering | competition
 	PromptHint string   `json:"prompt_hint,omitempty"`
 	Campaigns  []string `json:"campaigns,omitempty"`
 	IsFanout   bool     `json:"is_fanout,omitempty"`
@@ -75,6 +76,7 @@ type campaignMeta struct {
 	DirectionID    string `json:"direction_id,omitempty"`
 	DirectionTitle string `json:"direction_title,omitempty"`
 	Domain         string `json:"domain,omitempty"`
+	ProjectKind    string `json:"project_kind,omitempty"` // research | engineering | competition
 	LifecycleState string `json:"lifecycle_state,omitempty"`
 	hasCampaignCfg bool
 }
@@ -151,14 +153,18 @@ func (s *Server) researchLiveRoutes() {
 
 		anchors := readRSICampaignAnchors()
 		autoSchedules := readPaseoAutoResearchSchedules(knownSlugs, campaignMetaMap, lcStates)
+		competitions := readLiveCompetitions(campaignsDir)
+		engineeringProjects := readLiveEngineeringProjects(workspaceProjectsRoot(), sessions, runningJobs, autoSchedules)
 
 		result := Row{
-			"captured_at":    time.Now().UTC().Format(time.RFC3339),
-			"sessions":       sessions,
-			"running_jobs":   runningJobs,
-			"anchors":        anchors,
-			"auto_schedules": autoSchedules,
-			"campaign_meta":  campaignMetaMap,
+			"captured_at":          time.Now().UTC().Format(time.RFC3339),
+			"sessions":             sessions,
+			"running_jobs":         runningJobs,
+			"anchors":              anchors,
+			"auto_schedules":       autoSchedules,
+			"campaign_meta":        campaignMetaMap,
+			"competitions":         competitions,
+			"engineering_projects": engineeringProjects,
 		}
 		researchLiveMu.Lock()
 		researchLiveCache = result
@@ -844,11 +850,15 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 		}
 		slug := strings.ToLower(ent.Name())
 		cdir := filepath.Join(dir, ent.Name())
-		meta := campaignMeta{Slug: slug}
+		meta := campaignMeta{Slug: slug, ProjectKind: "research"}
 		if st, ok := lcStates[slug]; ok && st != "" {
 			meta.LifecycleState = st
 		}
 
+		if _, err := os.Stat(filepath.Join(cdir, "compete_state.json")); err == nil {
+			meta.ProjectKind = "competition"
+			meta.Domain = "比赛冲榜"
+		}
 		if raw, err := os.ReadFile(filepath.Join(cdir, "campaign.yaml")); err == nil {
 			s := string(raw)
 			meta.hasCampaignCfg = true
@@ -856,12 +866,15 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 			meta.Summary = compactRunes(parseSimpleYAMLField(s, "summary", "dataset_task"), 140)
 			meta.DirectionID = parseSimpleYAMLField(s, "direction_id", "direction")
 			meta.DirectionTitle = compactRunes(parseSimpleYAMLField(s, "direction_title"), 48)
-			meta.Domain = compactRunes(parseSimpleYAMLField(s, "domain"), 24)
+			if dom := compactRunes(parseSimpleYAMLField(s, "domain"), 24); dom != "" {
+				meta.Domain = dom
+			}
 			if meta.Domain == "" {
 				meta.Domain = "前沿研究"
 			}
 		} else if raw, err := os.ReadFile(filepath.Join(cdir, "infra_contract.yaml")); err == nil {
 			s := string(raw)
+			meta.ProjectKind = "engineering"
 			meta.Title = compactRunes(parseSimpleYAMLField(s, "title"), 60)
 			meta.Summary = compactRunes(parseSimpleYAMLField(s, "summary", "goal"), 140)
 			meta.DirectionID = parseSimpleYAMLField(s, "direction_id", "direction")
@@ -934,13 +947,28 @@ func readPaseoAutoResearchSchedules(knownSlugs []string, metaMap map[string]camp
 		if strings.ToLower(strings.TrimSpace(item.Status)) != "active" {
 			continue
 		}
-		low := strings.ToLower(item.Name)
-		if !strings.Contains(item.Name, "自动科研") &&
-			!strings.Contains(item.Name, "自动研究") &&
-			!strings.Contains(item.Name, "永动闭环") &&
-			!strings.Contains(low, "auto-research") &&
-			!strings.Contains(low, "autoresearch") {
+		low := strings.ToLower(item.Name + " " + compactRunes(item.Prompt, 240))
+		isCompetition := strings.Contains(item.Name, "比赛") ||
+			strings.Contains(item.Name, "冲榜") ||
+			strings.Contains(low, "compete-loop") ||
+			strings.Contains(low, "ecm2027")
+		isEngineering := strings.Contains(item.Name, "自动工程") ||
+			strings.Contains(item.Name, "并行续跑") ||
+			strings.Contains(low, "eng-ship") ||
+			(strings.Contains(low, "any2sim") && strings.Contains(low, "track-"))
+		isResearch := strings.Contains(item.Name, "自动科研") ||
+			strings.Contains(item.Name, "自动研究") ||
+			strings.Contains(item.Name, "永动闭环") ||
+			strings.Contains(low, "auto-research") ||
+			strings.Contains(low, "autoresearch")
+		if !isCompetition && !isEngineering && !isResearch {
 			continue
+		}
+		schedKind := "research"
+		if isCompetition {
+			schedKind = "competition"
+		} else if isEngineering {
+			schedKind = "engineering"
 		}
 		campaigns, isFanout := expandFanoutScheduleCampaigns(item.Prompt, knownSlugs, metaMap, lcStates)
 		if !isFanout {
@@ -949,6 +977,7 @@ func readPaseoAutoResearchSchedules(knownSlugs []string, metaMap map[string]camp
 		out = append(out, liveAutoSchedule{
 			ID:         item.ID,
 			Name:       strings.TrimSpace(item.Name),
+			Kind:       schedKind,
 			PromptHint: compactRunes(item.Prompt, 600),
 			Campaigns:  campaigns,
 			IsFanout:   isFanout,

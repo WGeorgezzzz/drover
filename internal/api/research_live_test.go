@@ -121,3 +121,106 @@ func TestReadCampaignLifecycleStates(t *testing.T) {
 		t.Fatal("expected unregistered campaign default runnable")
 	}
 }
+
+func TestReadLiveCompetitionsAndEngineeringProjects(t *testing.T) {
+	cRoot := t.TempDir()
+	cmpDir := filepath.Join(cRoot, "ecm2027-competition-20261205")
+	if err := os.MkdirAll(cmpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stateJSON := `{
+		"title": "ECM2027 挑战赛",
+		"metric_name": "official_13_rate",
+		"secondary_metric": "true_physical_13_rate",
+		"primary_split": "official",
+		"higher_is_better": true,
+		"baseline_score": 0.1,
+		"best_score": 0.3,
+		"best_secondary_score": 0.0,
+		"best_attempt": "v33b",
+		"target_score": 0.85,
+		"deadline": "2026-12-30 12:00 UTC+8",
+		"official_e2e_verified": true,
+		"routes": {
+			"r1": {"route_id": "r1", "status": "ACTIVE", "paradigm": "vis", "gpu_quota": 2},
+			"r0": {"route_id": "r0", "status": "PLATEAU", "paradigm": "bc", "gpu_quota": 0}
+		},
+		"attempts": [
+			{"name": "v33b", "route": "r0", "stage": "full", "eval_split": "official", "score": 0.3, "secondary_score": 0.0, "is_sota": true, "breakdown": {"P06": 0.2}},
+			{"name": "wd1", "route": "r0", "stage": "full", "eval_split": "wide_dr", "score": 0.2, "is_sota": false},
+			{"name": "p1", "route": "r1", "stage": "probe", "eval_split": "official", "score": 0.0, "is_sota": false}
+		],
+		"updated_at": "2026-12-07 01:00:00 UTC+8"
+	}`
+	if err := os.WriteFile(filepath.Join(cmpDir, "compete_state.json"), []byte(stateJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cmpDir, "watchdog_jobs.json"), []byte(`{"jobs":[{"arm_id":"a1","host":"4090-12","pid":123,"gpu_index":1,"route":"r1"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	comps := readLiveCompetitions(cRoot)
+	if len(comps) != 1 {
+		t.Fatalf("expected 1 competition, got %d", len(comps))
+	}
+	if comps[0].FullAttemptsCount != 1 || comps[0].StaleStreak != 0 || len(comps[0].WatchdogJobs) != 1 {
+		t.Fatalf("unexpected competition stats: %+v", comps[0])
+	}
+	if len(comps[0].TopBottlenecks) != 1 || comps[0].TopBottlenecks[0].Item != "P06" {
+		t.Fatalf("unexpected bottlenecks: %+v", comps[0].TopBottlenecks)
+	}
+
+	// Engineering roadmap + worktree dedup test
+	wsRoot := t.TempDir()
+	mainRepo := filepath.Join(wsRoot, "Any2Sim")
+	wtRepo := filepath.Join(wsRoot, "Any2Sim-wt-track-a")
+	if err := os.MkdirAll(filepath.Join(mainRepo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(mainRepo, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(wtRepo, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtRepo, ".git"), []byte("gitdir: ../Any2Sim/.git/worktrees/a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	roadmap := `repo: https://github.com/Roboparty/Any2Sim
+updated_at_cst: "2026-12-06 20:56:00+08:00"
+north_star: >
+  Deliver photoreal Any2Sim factory.
+tracks:
+  - id: Track-A
+    name: "照片级 NuRec"
+    priority: P0
+    status: IN_PROGRESS
+    branch: feat/track-a
+    worktree: ` + wtRepo + `
+milestones:
+  - id: M0
+    title: "底座骨架"
+    status: DONE
+    completed_commit: 54be003
+`
+	if err := os.WriteFile(filepath.Join(mainRepo, "docs", "core_roadmap.yaml"), []byte(roadmap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtRepo, "docs", "core_roadmap.yaml"), []byte(roadmap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	engs := readLiveEngineeringProjects(
+		wsRoot,
+		[]liveAISession{{ID: "p1", Source: "paseo", Title: "Any2Sim Track-A 续跑", Status: "running", Cwd: wtRepo}},
+		[]liveGPUJob{{ID: "g1", Status: "running", Server: "4090-14", GPUIndices: "2", Session: "any2sim-track-a", Job: "nurec"}},
+		[]liveAutoSchedule{{ID: "f4fb8532", Name: "Any2Sim Track-A 并行续跑", Kind: "engineering", Status: "active"}},
+	)
+	if len(engs) != 1 {
+		t.Fatalf("expected 1 deduplicated engineering project, got %d", len(engs))
+	}
+	if len(engs[0].Tracks) != 1 || engs[0].Tracks[0].RunningSession != 1 || engs[0].Tracks[0].GPUJobCount != 1 {
+		t.Fatalf("unexpected engineering track bindings: %+v", engs[0].Tracks)
+	}
+	if len(engs[0].Milestones) != 1 || engs[0].Milestones[0].Status != "DONE" {
+		t.Fatalf("unexpected milestones: %+v", engs[0].Milestones)
+	}
+}
