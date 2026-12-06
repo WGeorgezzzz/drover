@@ -299,7 +299,7 @@ def organize_campaign(
             'frozen_eval_paths:',
             *([f'  - "{p}"' for p in frozen] or ['  - "eval.py"']),
             'gpu:',
-            '  candidate_hosts: [H200-1, H200-2, H20-96-1, H20-96-2, H20-96-3, H20-1, H20-2, H20-3]',
+            '  candidate_hosts: [4090-48-1, 4090-48-2, 4090-48-3, 4090-48-4, 4090-48-5, 4090-48-6, 4090-1, 4090-2, 4090-3, 4090-4, 4090-5, 4090-6, 4090-7, 4090-8, 4090-11, 4090-12, 4090-14, 4090-16]',
             '  min_free_vram_mb: 24000',
             '  gpus_per_arm: 1',
             'thinker:',
