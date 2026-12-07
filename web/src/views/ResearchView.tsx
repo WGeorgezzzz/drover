@@ -324,13 +324,13 @@ export default function ResearchView() {
     liveData,
   );
 
-  // Auto-refresh live research/engineering/competition status every 60s while tab is visible
+  // Auto-refresh live research/engineering/competition status every 5 minutes while tab is visible
   useEffect(() => {
     const idTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         refresh();
       }
-    }, 60_000);
+    }, 5 * 60_000);
     return () => window.clearInterval(idTimer);
   }, []);
 

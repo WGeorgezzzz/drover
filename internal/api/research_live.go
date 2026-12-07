@@ -94,7 +94,7 @@ func (s *Server) researchLiveRoutes() {
 		forceRefresh := r.URL.Query().Get("refresh") == "1"
 		ensurePaseoFleetFreshAsync(forceRefresh)
 		researchLiveMu.Lock()
-		if !forceRefresh && researchLiveCache != nil && time.Since(researchLiveAt) < 5*time.Second {
+		if !forceRefresh && researchLiveCache != nil && time.Since(researchLiveAt) < 5*time.Minute {
 			cached := researchLiveCache
 			researchLiveMu.Unlock()
 			return cached, nil

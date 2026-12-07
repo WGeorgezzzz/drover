@@ -392,9 +392,9 @@ func refreshPaseoFleetCacheAsync() {
 				}
 			}
 		}
-		// Prune stale or removed hosts (>5m without refresh)
+		// Prune stale or removed hosts (>15m without refresh, tolerating 2 missed 5m cycles)
 		for k, snap := range paseoFleetHostSnaps {
-			if !activeKeys[k] || now.Sub(snap.UpdatedAt) > 5*time.Minute {
+			if !activeKeys[k] || now.Sub(snap.UpdatedAt) > 15*time.Minute {
 				delete(paseoFleetHostSnaps, k)
 			}
 		}
@@ -432,6 +432,11 @@ func refreshPaseoFleetCacheAsync() {
 		paseoFleetAgents = merged
 		paseoFleetUpdatedAt = now
 		paseoFleetMu.Unlock()
+
+		// Invalidate research live response cache so the fresh 5m Fleet snapshot takes effect immediately
+		researchLiveMu.Lock()
+		researchLiveCache = nil
+		researchLiveMu.Unlock()
 	}()
 }
 
@@ -440,7 +445,7 @@ func ensurePaseoFleetFreshAsync(force bool) {
 		return
 	}
 	paseoFleetMu.Lock()
-	stale := force || paseoFleetUpdatedAt.IsZero() || time.Since(paseoFleetUpdatedAt) > 25*time.Second
+	stale := force || paseoFleetUpdatedAt.IsZero() || time.Since(paseoFleetUpdatedAt) > 5*time.Minute
 	paseoFleetMu.Unlock()
 	if stale {
 		refreshPaseoFleetCacheAsync()
@@ -657,7 +662,7 @@ func (s *Server) paseoRoutes() {
 			refreshPaseoFleetCacheAsync()
 		}
 		go func() {
-			ticker := time.NewTicker(45 * time.Second)
+			ticker := time.NewTicker(5 * time.Minute)
 			defer ticker.Stop()
 			for range ticker.C {
 				if isPaseoListening(addr) {
