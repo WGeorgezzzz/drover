@@ -249,11 +249,14 @@ def _has_running_repair_agent() -> bool:
         return False
 
 
-def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict]) -> tuple[bool, str]:
+SELF_HEAL_COLLECTORS = ("gpu", "quota", "cockpit", "intact", "research", "learn")
+
+
+def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict], check_running: bool = True) -> tuple[bool, str]:
     paseo = shutil.which("paseo")
     if not paseo:
         return False, "paseo CLI not found"
-    if _has_running_repair_agent():
+    if check_running and _has_running_repair_agent():
         return False, "repair agent already running"
     summary_keys = ", ".join(x["key"] for x in auto_issues[:3])
     title = f"Drover 自动巡检修复｜{summary_keys}"[:58]
@@ -297,7 +300,7 @@ def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict]) -> tupl
             ],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=45,
         )
         if proc.returncode == 0:
             return True, (proc.stdout or "spawned").strip()[:200]
@@ -481,6 +484,29 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
     return auto_issues, ext_issues
 
 
+def _self_heal_targets(auto_issues: list[dict]) -> list[str]:
+    """Map refreshable auto-fixable issues to deduplicated scheduled collector names."""
+    targets: list[str] = []
+    seen: set[str] = set()
+
+    def _add(name: str) -> None:
+        if name in SELF_HEAL_COLLECTORS and name not in seen:
+            seen.add(name)
+            targets.append(name)
+
+    for it in auto_issues:
+        key = str(it.get("key") or "")
+        if key.startswith("quota_stale:"):
+            _add("quota")
+        elif key == "hosts_stale":
+            _add("gpu")
+        elif key.startswith("collector_fail:"):
+            _add(key.split(":", 1)[1])
+        elif key.startswith("collector_overdue:"):
+            _add(key.split(":", 1)[1])
+    return targets
+
+
 def _try_self_heal_quota(addr: str, auto_issues: list[dict]) -> bool:
     """Attempt one bounded deterministic quota refresh before spawning an LLM repair agent."""
     if not any(str(it.get("key") or "").startswith("quota_stale:") for it in auto_issues):
@@ -491,6 +517,60 @@ def _try_self_heal_quota(addr: str, auto_issues: list[dict]) -> bool:
     except Exception as exc:
         print(f"watchdog: deterministic quota self-heal failed: {exc}")
         return False
+
+
+def _try_self_heal_collectors(
+    addr: str,
+    auto_issues: list[dict],
+    max_wait_s: float = 45.0,
+    poll_interval_s: float = 3.0,
+    sleep_fn=time.sleep,
+) -> bool:
+    """Wait for in-flight recovery or trigger one bounded deterministic refresh before spawning an LLM agent."""
+    targets = _self_heal_targets(auto_issues)
+    if not targets:
+        return False
+
+    running_seen: set[str] = set()
+    still_running: set[str] = set()
+    try:
+        health = request(addr, "health/collectors")
+        running_now = {
+            str(c.get("name") or "")
+            for c in (health.get("collectors") or [])
+            if c.get("running")
+        }
+        running_seen = running_now.intersection(targets)
+        still_running = set(running_seen)
+        waited = 0.0
+        while still_running and waited < max_wait_s:
+            step = min(poll_interval_s, max_wait_s - waited)
+            if step <= 0:
+                break
+            sleep_fn(step)
+            waited += step
+            health = request(addr, "health/collectors")
+            running_now = {
+                str(c.get("name") or "")
+                for c in (health.get("collectors") or [])
+                if c.get("running")
+            }
+            still_running = running_seen.intersection(running_now)
+    except Exception as exc:
+        print(f"watchdog: inflight check failed: {exc}")
+
+    finished_inflight = running_seen - still_running
+    acted = bool(finished_inflight)
+    for name in targets:
+        if name in running_seen:
+            continue
+        timeout = 130 if name == "quota" else 90
+        try:
+            request(addr, "collectors/refresh", {"name": name}, timeout=timeout)
+            acted = True
+        except Exception as exc:
+            print(f"watchdog: deterministic {name} self-heal failed: {exc}")
+    return acted
 
 
 def main() -> None:
@@ -514,10 +594,10 @@ def main() -> None:
             print("  [EXT ]", x["key"], x["detail"])
         return
 
-    if auto_issues and _try_self_heal_quota(args.addr, auto_issues):
+    if auto_issues and _try_self_heal_collectors(args.addr, auto_issues):
         auto_issues, ext_issues = collect_checks(args.addr)
         if not auto_issues and not ext_issues:
-            print("watchdog: self-healed quota_stale via collectors/refresh (0 issues)")
+            print("watchdog: self-healed via deterministic collector refresh (0 issues)")
             return
 
     # Dispatch bounded Auto-Repair agent for persistent auto-fixable issues (2h cooldown per signature)
@@ -530,7 +610,7 @@ def main() -> None:
         if last_rep.get("sig") == sig and (now_ts - float(last_rep.get("ts", 0))) < REPAIR_COOLDOWN_S:
             print(f"watchdog: auto_issues={len(auto_issues)} suppressed by 2h repair cooldown (sig={sig})")
         else:
-            ok, msg = _spawn_repair_agent(auto_issues, ext_issues)
+            ok, msg = _spawn_repair_agent(auto_issues, ext_issues, check_running=False)
             print(f"watchdog: spawn_repair ok={ok} sig={sig} msg={msg}")
             if ok:
                 state["last_repair"] = {"sig": sig, "ts": now_ts, "keys": [x["key"] for x in auto_issues]}

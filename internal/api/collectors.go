@@ -220,8 +220,7 @@ func (s *Server) startCollectorSchedules() {
 		job, delay := job, time.Duration(20+15*i)*time.Second
 		go func() {
 			time.Sleep(delay)
-			every := time.Duration(job.IntervalMinutes) * time.Minute
-			for {
+			runOnce := func() {
 				mu := collectorLock(job.Name)
 				if mu.TryLock() {
 					start := time.Now()
@@ -231,7 +230,12 @@ func (s *Server) startCollectorSchedules() {
 						log.Printf("collectors: scheduled %s failed after %s: %v", job.Name, time.Since(start).Round(time.Second), err)
 					}
 				}
-				time.Sleep(every)
+			}
+			runOnce()
+			ticker := time.NewTicker(time.Duration(job.IntervalMinutes) * time.Minute)
+			defer ticker.Stop()
+			for range ticker.C {
+				runOnce()
 			}
 		}()
 		log.Printf("collectors: %s every %dm", job.Name, job.IntervalMinutes)

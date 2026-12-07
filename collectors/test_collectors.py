@@ -566,6 +566,83 @@ class CollectorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 research_sync.reviewed_study(root, base_study)
 
+    def test_watchdog_self_heal_waits_for_inflight_gpu_and_refreshes_idle_collectors(self):
+        # 1. Target extraction covers hosts_stale, collector_fail, collector_overdue, quota_stale
+        self.assertEqual(
+            watchdog_collect._self_heal_targets([
+                {"key": "collector_fail:gpu", "detail": "timeout"},
+                {"key": "hosts_stale", "detail": "36 hosts"},
+                {"key": "quota_stale:agy:cloud", "detail": "stale"},
+                {"key": "collector_drift", "detail": "drift"},
+            ]),
+            ["gpu", "quota"],
+        )
+
+        # 2. When gpu is already running (lockstep race), wait for it to finish instead of calling refresh
+        calls = []
+        sleeps = []
+        health_seq = iter([
+            {"collectors": [{"name": "gpu", "running": True}, {"name": "quota", "running": False}]},
+            {"collectors": [{"name": "gpu", "running": False}, {"name": "quota", "running": False}]},
+        ])
+        orig_req = watchdog_collect.request
+        try:
+            def fake_req(addr, path, data=None, timeout=15):
+                calls.append((path, data, timeout))
+                if path == "health/collectors":
+                    return next(health_seq)
+                return {"completed": [data["name"]]}
+
+            watchdog_collect.request = fake_req
+            healed = watchdog_collect._try_self_heal_collectors(
+                "http://172.29.250.1:18097",
+                [
+                    {"key": "collector_fail:gpu", "detail": "context deadline exceeded"},
+                    {"key": "hosts_stale", "detail": "36 hosts"},
+                    {"key": "quota_stale:agy:cloud", "detail": "stale"},
+                ],
+                max_wait_s=10.0,
+                poll_interval_s=2.0,
+                sleep_fn=sleeps.append,
+            )
+            self.assertTrue(healed)
+            self.assertEqual(sleeps, [2.0])
+            # gpu was already in-flight and completed -> should NOT trigger redundant refresh; quota was idle -> refreshed
+            refresh_calls = [c for c in calls if c[0] == "collectors/refresh"]
+            self.assertEqual(refresh_calls, [("collectors/refresh", {"name": "quota"}, 130)])
+        finally:
+            watchdog_collect.request = orig_req
+
+        # 3. When gpu is idle and failed earlier, trigger one deterministic refresh
+        calls2 = []
+        try:
+            def fake_req2(addr, path, data=None, timeout=15):
+                calls2.append((path, data, timeout))
+                if path == "health/collectors":
+                    return {"collectors": [{"name": "gpu", "running": False}]}
+                return {"completed": [data["name"]]}
+
+            watchdog_collect.request = fake_req2
+            healed2 = watchdog_collect._try_self_heal_collectors(
+                "http://172.29.250.1:18097",
+                [{"key": "collector_fail:gpu", "detail": "timeout"}],
+                max_wait_s=10.0,
+                poll_interval_s=2.0,
+                sleep_fn=lambda _: None,
+            )
+            self.assertTrue(healed2)
+            refresh_calls2 = [c for c in calls2 if c[0] == "collectors/refresh"]
+            self.assertEqual(refresh_calls2, [("collectors/refresh", {"name": "gpu"}, 90)])
+        finally:
+            watchdog_collect.request = orig_req
+
+    def test_common_local_proxy_bypass_includes_contabo_bind_ip(self):
+        import common
+        self.assertTrue(common._is_local_addr("http://127.0.0.1:18097"))
+        self.assertTrue(common._is_local_addr("http://172.29.250.1:18097"))
+        self.assertFalse(common._is_local_addr("https://example.com/api"))
+
+
 
 
 

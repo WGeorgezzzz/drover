@@ -16,9 +16,16 @@ def parser(description):
     return p
 
 
-def _open(req, addr, timeout=15):
+def _is_local_addr(addr):
     host = (urllib.parse.urlparse(addr).hostname or "").lower()
-    if host in ("127.0.0.1", "localhost", "::1"):
+    local_hosts = {"127.0.0.1", "localhost", "::1", "172.29.250.1"}
+    if bind_ip := os.getenv("DROVER_LOCAL_BIND_IP", "").strip().lower():
+        local_hosts.add(bind_ip)
+    return host in local_hosts
+
+
+def _open(req, addr, timeout=15):
+    if _is_local_addr(addr):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         return opener.open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)
