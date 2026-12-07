@@ -995,7 +995,9 @@ def _collect_source_files_and_fingerprint(
         "campaign.yaml",
         "status_map.md",
         "campaign_report.md",
+        "status_card.json",
         "drover_auto_summary.json",
+        "reviewed_study.json",
         "research_master_plan.md",
         "handoff.md",
         "math_framework.md",
@@ -1052,6 +1054,18 @@ def _collect_source_files_and_fingerprint(
                         if bjt:
                             dt = datetime.fromisoformat(str(bjt))
                             semantic_ts = max(semantic_ts, dt.timestamp())
+                    except Exception:
+                        pass
+                elif f.name == "status_card.json":
+                    try:
+                        obj = json.loads(raw.decode("utf-8", errors="ignore"))
+                        cst_s = str(obj.get("updated_at_cst") or "").replace(" CST", "").strip()
+                        if cst_s:
+                            m_cst = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?", cst_s)
+                            if m_cst:
+                                sec = m_cst.group(3) or "00"
+                                dt = datetime.fromisoformat(f"{m_cst.group(1)}T{m_cst.group(2)}:{sec}+08:00")
+                                semantic_ts = max(semantic_ts, dt.timestamp())
                     except Exception:
                         pass
         except Exception:
@@ -1284,10 +1298,106 @@ def _build_stage0_bundle(campaign_dir: Path, latest_ts: float) -> dict[str, Any]
     }
 
 
+def _load_status_card_light(campaign_dir: Path) -> dict[str, Any]:
+    p = campaign_dir / "status_card.json"
+    if not p.exists():
+        return {}
+    try:
+        obj = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def _extract_round_progress_nodes(campaign_dir: Path, status_card: dict[str, Any]) -> list[dict[str, Any]]:
+    """Fallback timeline nodes from campaign_report.md / handoff.md sections + status_card.json.
+
+    Ensures modern PILOT/ACTIVE campaigns that write round reports instead of legacy status_map.md
+    still render fresh, up-to-date evolution maps on Drover /research.
+    """
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(name: str, summary: str, status: str = "done", delta: str = "") -> None:
+        clean_name = re.sub(r"[*`#]+", "", name).strip()[:72]
+        if not clean_name or clean_name.lower() in seen:
+            return
+        seen.add(clean_name.lower())
+        # Try extracting a clean headline percentage if present for visual positioning
+        m_pct = re.search(r"(\d{1,3}(?:\.\d+)?)\s*%", summary)
+        m_frac = re.search(r"\b(\d{1,3})\s*/\s*(\d{1,3})\b", summary)
+        metric = None
+        if m_pct:
+            v = float(m_pct.group(1))
+            if 0.0 <= v <= 100.0:
+                metric = round(v, 2)
+        elif m_frac:
+            num, den = int(m_frac.group(1)), int(m_frac.group(2))
+            if den >= 5 and 0 <= num <= den:
+                metric = round((num / den) * 100.0, 2)
+        nodes.append(
+            {
+                "arm_name": clean_name,
+                "primary_metric": metric,
+                "aux_metric": summary[:160],
+                "delta_vs_baseline": delta[:80],
+                "status": status,
+                "hypothesis": summary[:220],
+            }
+        )
+
+    for fn in ("campaign_report.md", "handoff.md"):
+        rp = campaign_dir / fn
+        if not rp.exists() or rp.stat().st_size < 40:
+            continue
+        lines = rp.read_text(encoding="utf-8", errors="ignore").splitlines()
+        cur_heading = ""
+        cur_bullets: list[str] = []
+
+        def _flush() -> None:
+            if not cur_heading:
+                return
+            low_h = cur_heading.lower()
+            if any(k in low_h for k in ("目录", "reference", "附录", "算力合规", "文件索引")):
+                return
+            body = "；".join(cur_bullets[:3]).strip()
+            if len(body) < 8:
+                return
+            is_run = any(w in (cur_heading + " " + body) for w in ("进行中", "在跑", "待验证", "继续运行", "下一步"))
+            _add(cur_heading, body, status="running" if is_run else "done", delta=fn)
+
+        for raw in lines:
+            s = raw.strip()
+            if s.startswith("## ") or s.startswith("### "):
+                _flush()
+                cur_heading = s.lstrip("#").strip()
+                cur_bullets = []
+            elif cur_heading and s and not s.startswith(("---", "```", "|", "!")):
+                cleaned = re.sub(r"[>*`]+", "", s).lstrip("-•0123456789.、 ").strip()
+                if len(cleaned) >= 10 and len(cur_bullets) < 3:
+                    cur_bullets.append(cleaned[:120])
+        _flush()
+        if len(nodes) >= 8:
+            break
+
+    # Always append/ensure the freshest status_card lifecycle summary as the frontier node
+    lc_state = str(status_card.get("lifecycle_state") or "").upper()
+    lc_reason = str(status_card.get("lifecycle_reason_zh") or status_card.get("summary_zh") or "").strip()
+    latest_h = str(status_card.get("latest_section_heading") or "").strip()
+    upd_cst = str(status_card.get("updated_at_cst") or "").strip()
+    if lc_reason or latest_h:
+        frontier_name = f"最新进展（{upd_cst.replace(' CST', '')}）" if upd_cst else (latest_h or "最新阶段进展")
+        frontier_status = "running" if lc_state in ("ACTIVE", "PILOT", "") else "done"
+        _add(frontier_name, lc_reason or latest_h, status=frontier_status, delta=lc_state or "LIVE")
+
+    return nodes[-12:]
+
+
 def _build_directory_bundle(campaign_dir: Path, latest_ts: float) -> dict[str, Any] | None:
-    """Build a pure-Chinese evolution bundle from campaign.yaml + status_map.md + drover_auto_summary.json + campaign_report.md."""
+    """Build a pure-Chinese evolution bundle from campaign.yaml + status_map.md + status_card.json + campaign_report.md."""
     slug = campaign_dir.name
     yaml_meta = _load_yaml_light(campaign_dir / "campaign.yaml")
+    status_card = _load_status_card_light(campaign_dir)
     sm = _parse_status_map_md(campaign_dir / "status_map.md")
     report_arms, report_notes = _parse_campaign_report_arms(campaign_dir / "campaign_report.md")
 
@@ -1380,6 +1490,27 @@ def _build_directory_bundle(campaign_dir: Path, latest_ts: float) -> dict[str, A
                             "hypothesis": f"跨数据集零样本评测回填：{ck}",
                         }
                     )
+
+    if not arms_raw:
+        arms_raw = _extract_round_progress_nodes(campaign_dir, status_card)
+    else:
+        # Even when legacy table arms exist (e.g. modality-shortcut), append the freshest status_card frontier if newer
+        lc_reason = str(status_card.get("lifecycle_reason_zh") or "").strip()
+        upd_cst = str(status_card.get("updated_at_cst") or "").strip()
+        if lc_reason and upd_cst:
+            frontier_nm = f"最新实测（{upd_cst.replace(' CST', '')}）"
+            if frontier_nm not in seen_names:
+                lc_state = str(status_card.get("lifecycle_state") or "").upper()
+                arms_raw.append(
+                    {
+                        "arm_name": frontier_nm,
+                        "primary_metric": None,
+                        "aux_metric": lc_reason[:180],
+                        "delta_vs_baseline": lc_state or "最新",
+                        "status": "running" if lc_state in ("ACTIVE", "PILOT", "") else "done",
+                        "hypothesis": lc_reason[:220],
+                    }
+                )
 
     if not arms_raw:
         return None
@@ -1537,12 +1668,18 @@ def _build_directory_bundle(campaign_dir: Path, latest_ts: float) -> dict[str, A
         )
     ]
 
+    card_reason = str(status_card.get("lifecycle_reason_zh") or "").strip()
+    card_upd = str(status_card.get("updated_at_cst") or "").strip()
     best_plain = (
-        f"当前表现最优方案为「{_humanize_arm_title_zh(best_arm['arm_name'])}」，实测达到 {float(best_arm['primary_metric']):.2f}"
-        + (f"（相对基线 {float(best_arm['primary_metric']) - baseline_score:+.2f}）" if baseline_score is not None else "")
-        + (f"；此外还有 {running_cnt} 路新实验正在 4090 上持续推进。" if running_cnt else "。")
-        if best_arm is not None
-        else f"当前共有 {running_cnt} 路实验正在 4090 上运行，首轮指标回传后自动更新最优结果。"
+        f"【{card_upd or '最新'}】{card_reason}"
+        if card_reason
+        else (
+            f"当前表现最优方案为「{_humanize_arm_title_zh(best_arm['arm_name'])}」，实测达到 {float(best_arm['primary_metric']):.2f}"
+            + (f"（相对基线 {float(best_arm['primary_metric']) - baseline_score:+.2f}）" if baseline_score is not None else "")
+            + (f"；此外还有 {running_cnt} 路新实验正在持续推进。" if running_cnt else "。")
+            if best_arm is not None
+            else f"当前共有 {running_cnt} 路实验正在运行，首轮指标回传后自动更新最优结果。"
+        )
     )
     ruled_plain = (
         f"已在 {done_cnt} 组实测对比中识别出 {len(below_base)} 组低于基线（{baseline_score:.2f}）的弱势路线，避免在低效组合上继续消耗算力。"

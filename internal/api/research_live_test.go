@@ -223,4 +223,43 @@ milestones:
 	if len(engs[0].Milestones) != 1 || engs[0].Milestones[0].Status != "DONE" {
 		t.Fatalf("unexpected milestones: %+v", engs[0].Milestones)
 	}
+	if !engs[0].Autonomous {
+		t.Fatalf("expected roadmap project to default autonomous=true")
+	}
+
+	// Verify active milestones (M3.5 / M4B) are promoted into live tracks and match Paseo sessions
+	roadmapM4 := `repo: https://github.com/Roboparty/Any2Sim
+updated_at_cst: "2026-12-07 20:57:00+08:00"
+parallel_tracks:
+  - id: Track-A
+    name: "照片级 NuRec"
+    status: DONE
+milestones:
+  - id: M3.5
+    title: "动作拟人化"
+    status: IN_PROGRESS
+    priority: P0
+    branch: feat/m35-motion-anthropomorphism
+  - id: M4B-EmbodiVerse
+    title: "EmbodiVerse 集成"
+    status: IN_PROGRESS
+    priority: P0
+    parallel_group: M4-Parallel
+    branch: feat/m4b-embodiverse
+`
+	if err := os.WriteFile(filepath.Join(mainRepo, "docs", "core_roadmap.yaml"), []byte(roadmapM4), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	engsM4 := readLiveEngineeringProjects(
+		wsRoot,
+		[]liveAISession{
+			{ID: "s-m35", Source: "paseo", Title: "Any2Sim M3.5 执行 Worker", Status: "running", Cwd: mainRepo},
+			{ID: "s-m4b", Source: "paseo", Title: "Any2Sim M4B-EmbodiVerse 执行 Worker", Status: "running", Cwd: "/home/drover/.paseo/worktrees/xyz/m4b-embodiverse"},
+		},
+		[]liveGPUJob{{ID: "g-m4b", Status: "running", Server: "4090-14", GPUIndices: "1", Session: "any2sim-m4b", Job: "eval"}},
+		nil,
+	)
+	if len(engsM4) != 1 || engsM4[0].ActiveTracks != 2 || engsM4[0].RunningAgents != 2 || engsM4[0].ActiveGPUJobs != 1 {
+		t.Fatalf("expected 2 active milestone tracks + 2 running sessions + 1 GPU, got %+v", engsM4[0])
+	}
 }

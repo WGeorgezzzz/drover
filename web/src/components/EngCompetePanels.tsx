@@ -51,12 +51,27 @@ export interface LiveEngineeringMilestone {
   status: string;
   priority?: string;
   completed_commit?: string;
+  branch?: string;
+  worktree?: string;
+  remote_dir?: string;
+  parallel_group?: string;
+  progress_evidence?: string;
 }
 
 export interface LiveEngineeringProject {
   id: string;
   slug: string;
   title: string;
+  autonomous?: boolean;
+  source_type?: string;
+  owner?: string;
+  category?: string;
+  priority?: string;
+  status_label?: string;
+  summary_metric?: string;
+  blocker?: string;
+  ddl?: string;
+  source_url?: string;
   repo_url?: string;
   local_path: string;
   north_star?: string;
@@ -182,11 +197,31 @@ function milestoneTone(status: string): string {
 }
 
 export function EngCardStrip({ eng }: { eng: LiveEngineeringProject }) {
+  if (eng.autonomous === false) {
+    return (
+      <div className="projMiniStrip">
+        {eng.priority && <span className="projMiniChip"><strong>{eng.priority}</strong></span>}
+        {eng.status_label && <span className="projMiniChip">{eng.status_label}</span>}
+        {eng.ddl && <span className="projMiniChip">DDL {eng.ddl}</span>}
+        {eng.blocker && (
+          <span className="projMiniChip" title={eng.blocker}>
+            <AlertTriangle size={11} /> 有卡点
+          </span>
+        )}
+      </div>
+    );
+  }
   const tracks = Array.isArray(eng.tracks) ? eng.tracks : [];
   if (!tracks.length) return null;
+  const sortedTracks = [...tracks].sort((a, b) => {
+    const aDone = a.status === "DONE" || a.status === "COMPLETED" ? 1 : 0;
+    const bDone = b.status === "DONE" || b.status === "COMPLETED" ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+    return (b.running_sessions + b.gpu_jobs_count) - (a.running_sessions + a.gpu_jobs_count);
+  });
   return (
     <div className="projMiniStrip">
-      {tracks.slice(0, 4).map((tr) => {
+      {sortedTracks.slice(0, 4).map((tr) => {
         const isLive = tr.running_sessions > 0 || tr.gpu_jobs_count > 0;
         const isDone = tr.status === "DONE" || tr.status === "COMPLETED";
         return (
@@ -236,6 +271,71 @@ export function CompeteCardStrip({ comp }: { comp: LiveCompetitionProject }) {
 }
 
 export function EngineeringDetailPanel({ eng }: { eng: LiveEngineeringProject }) {
+  if (eng.autonomous === false) {
+    return (
+      <div className="projBoardWrap">
+        <div className="projKpiRow">
+          <div className="projKpiCard">
+            <small>协作模式</small>
+            <strong>团队人工推进</strong>
+            <span>他人主导 · 不计入自动 Agent 闭环</span>
+          </div>
+          <div className="projKpiCard">
+            <small>负责人与协作者</small>
+            <strong>{eng.owner || "待指定"}</strong>
+            <span>
+              {eng.priority || "P1"} · {eng.status_label || "推进中"}
+            </span>
+          </div>
+          <div className="projKpiCard">
+            <small>时间节点</small>
+            <strong>{eng.ddl || "无硬 DDL"}</strong>
+            <span>最近活跃：{eng.updated_at ? eng.updated_at.slice(0, 16) : "-"}</span>
+          </div>
+          <div className="projKpiCard">
+            <small>飞书总控台与路径</small>
+            <strong>{eng.category || "团队工程"}</strong>
+            {eng.source_url ? (
+              <a
+                href={eng.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="evoExtLink"
+              >
+                <ExternalLink size={12} /> 打开飞书原记录
+              </a>
+            ) : (
+              <span>{eng.local_path || "-"}</span>
+            )}
+          </div>
+        </div>
+
+        {eng.summary_metric && (
+          <div className="projNoteBox">
+            <strong>最新进展与实测指标</strong>
+            <p>{eng.summary_metric}</p>
+          </div>
+        )}
+
+        {eng.blocker && (
+          <div className="projNoteBox">
+            <strong>核心卡点与跨部门依赖</strong>
+            <p>{eng.blocker}</p>
+          </div>
+        )}
+
+        {eng.local_path && (
+          <div className="projNoteBox">
+            <strong>关联工作目录 / 文档路径</strong>
+            <p>
+              <code>{eng.local_path}</code>
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const milestones = Array.isArray(eng.milestones) ? eng.milestones : [];
   const tracks = Array.isArray(eng.tracks) ? eng.tracks : [];
   const msDone = milestones.filter((m) => m.status === "DONE" || m.status === "COMPLETED").length;

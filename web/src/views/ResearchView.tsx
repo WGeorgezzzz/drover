@@ -204,8 +204,13 @@ function splitJobLabel(raw: string): [string, string] {
 }
 
 function shortDateOnly(raw: string): string {
-  const m = String(raw || "").match(/^\d{4}-(\d{2}-\d{2})/);
-  return m ? m[1] : String(raw || "").slice(0, 10);
+  const s = String(raw || "").trim();
+  const mFull = s.match(/^\d{4}-(\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+  if (mFull) {
+    return mFull[2] === "00:00" ? mFull[1] : `${mFull[1]} ${mFull[2]}`;
+  }
+  const m = s.match(/^\d{4}-(\d{2}-\d{2})/);
+  return m ? m[1] : s.slice(0, 10);
 }
 
 function Evidence({ a }: { a: Row }) {
@@ -314,6 +319,16 @@ export default function ResearchView() {
     allStudies,
     liveData,
   );
+
+  // Auto-refresh live research/engineering/competition status every 60s while tab is visible
+  useEffect(() => {
+    const idTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    }, 60_000);
+    return () => window.clearInterval(idTimer);
+  }, []);
 
   // Auto-enter drilldown for deep links (?id=) or compact seed DBs (<= 5 studies)
   useEffect(() => {
@@ -685,6 +700,7 @@ export default function ResearchView() {
                 const lineEvoMaps = findMapsForLine(line);
                 const primaryMap = lineEvoMaps[0] || null;
                 const isEng = line.kind === "engineering";
+                const isTeamEng = isEng && line.engineering?.autonomous === false;
                 const isComp = line.kind === "competition";
                 const liveLabel = isEng ? "自动交付中" : isComp ? "自动冲榜中" : "自动研究中";
                 const pillCls = isEng
@@ -712,7 +728,7 @@ export default function ResearchView() {
                     }}
                   >
                     <div className="researchCardHead">
-                      <Badge tone={isEng ? "blue" : isComp ? "yellow" : ""}>
+                      <Badge tone={isEng ? (isTeamEng ? "" : "blue") : isComp ? "yellow" : ""}>
                         {line.domain}
                       </Badge>
                       <div className="inline">
@@ -721,6 +737,12 @@ export default function ResearchView() {
                             <span className="livePulse" />
                             {liveLabel}
                           </span>
+                        ) : isTeamEng ? (
+                          <Badge>团队推进</Badge>
+                        ) : line.lifecycleBadge ? (
+                          <Badge tone={line.lifecycleBadge.startsWith("PILOT") || line.lifecycleBadge === "ACTIVE" ? "blue" : ""}>
+                            {line.lifecycleBadge}
+                          </Badge>
                         ) : line.gpuJobs.length > 0 ? (
                           <Badge tone="blue">实验中</Badge>
                         ) : null}
@@ -734,9 +756,11 @@ export default function ResearchView() {
 
                     <h3>{line.title}</h3>
                     <p className="researchCardSub clamp2">
-                      {line.subtitle && line.subtitle !== "独立自动科研方向"
-                        ? line.subtitle
-                        : primaryMap?.best_progress_plain || line.subtitle}
+                      {!isEng && !isComp && line.latestProgress
+                        ? line.latestProgress
+                        : line.subtitle && line.subtitle !== "独立自动科研方向"
+                          ? line.subtitle
+                          : primaryMap?.best_progress_plain || line.subtitle}
                     </p>
 
                     {isEng && line.engineering && <EngCardStrip eng={line.engineering} />}
@@ -744,16 +768,18 @@ export default function ResearchView() {
 
                     <div className="researchCardFoot">
                       <span className="monoStat">
-                        {isEng && line.engineering
-                          ? `${line.engineering.tracks?.length || 0} 轨并行 · ${line.engineering.running_agents || 0} 会话 · ${line.engineering.active_gpu_jobs || line.gpuJobs.length} GPU`
-                          : isComp && line.competition
-                            ? `${(line.competition.routes || []).filter((rt: any) => ["ACTIVE", "CHAMPION", "PROBE"].includes(String(rt.status || "").toUpperCase())).length} 活跃路线 · ${line.competition.watchdog_jobs?.length || 0} 看门狗 · ${line.competition.attempts_count || 0} 尝试`
-                            : `${line.studies.length} 个子课题 · ${line.armsTotal} 组实验`}
+                        {isTeamEng && line.engineering
+                          ? `负责：${(line.engineering.owner || "团队").slice(0, 22)}`
+                          : isEng && line.engineering
+                            ? `${line.engineering.active_tracks || 0} 活跃轨 / ${line.engineering.tracks?.length || 0} 总轨 · ${line.engineering.running_agents || 0} 会话 · ${line.engineering.active_gpu_jobs || line.gpuJobs.length} GPU`
+                            : isComp && line.competition
+                              ? `${(line.competition.routes || []).filter((rt: any) => ["ACTIVE", "CHAMPION", "PROBE"].includes(String(rt.status || "").toUpperCase())).length} 活跃路线 · ${line.competition.watchdog_jobs?.length || 0} 看门狗 · ${line.competition.attempts_count || 0} 尝试`
+                              : `${line.studies.length} 个子课题 · ${line.armsTotal} 组实验`}
                       </span>
                       <span className="evoEnterLink">
                         {isEng ? (
                           <>
-                            <Wrench size={12} /> 工程看板 →
+                            <Wrench size={12} /> {isTeamEng ? "进展详情 →" : "工程看板 →"}
                           </>
                         ) : isComp ? (
                           <>
@@ -780,7 +806,7 @@ export default function ResearchView() {
                       {currentLine.domain}
                     </Badge>
                     <h2>{currentLine.title}</h2>
-                    {currentLine.isAutoResearching && (
+                    {currentLine.isAutoResearching ? (
                       <span
                         className={`autoResearchPill ${
                           currentLine.kind === "engineering"
@@ -797,12 +823,16 @@ export default function ResearchView() {
                             ? "自动冲榜中"
                             : "自动研究中"}
                       </span>
-                    )}
+                    ) : currentLine.kind === "engineering" && currentLine.engineering?.autonomous === false ? (
+                      <Badge>团队人工推进</Badge>
+                    ) : null}
                   </div>
                   <small>
                     {currentLine.subtitle}
                     {currentLine.kind === "engineering" && currentLine.engineering
-                      ? ` · ${currentLine.engineering.tracks?.length || 0} 条并行轨道 · ${currentLine.engineering.running_agents || 0} 个运行中会话`
+                      ? currentLine.engineering.autonomous === false
+                        ? ` · 负责：${currentLine.engineering.owner || "团队"}`
+                        : ` · ${currentLine.engineering.active_tracks || 0} 条活跃轨 / ${currentLine.engineering.tracks?.length || 0} 总轨 · ${currentLine.engineering.running_agents || 0} 个运行中会话`
                       : currentLine.kind === "competition" && currentLine.competition
                         ? ` · ${currentLine.competition.attempts_count || 0} 次提分记录 · ${currentLine.competition.watchdog_jobs?.length || 0} 路看门狗`
                         : ` · ${currentLine.studies.length} 个子课题 · ${currentLine.armsTotal} 条实验记录`}
@@ -813,7 +843,7 @@ export default function ResearchView() {
                     values={
                       currentLine.kind === "engineering"
                         ? {
-                            board: "工程交付看板",
+                            board: currentLine.engineering?.autonomous === false ? "项目进展概览" : "工程交付看板",
                             ...(scopedStudies.length > 0 ? { table: "关联记录" } : {}),
                           }
                         : currentLine.kind === "competition"
@@ -830,16 +860,18 @@ export default function ResearchView() {
                       setShowArmsUnderMap(false);
                     }}
                   />
-                  <Button
-                    className="primary"
-                    onClick={() => setLineDispatch(true)}
-                  >
-                    {currentLine.kind === "engineering"
-                      ? "推进工程轨道"
-                      : currentLine.kind === "competition"
-                        ? "派发冲榜任务"
-                        : "继续推进本方向"}
-                  </Button>
+                  {!(currentLine.kind === "engineering" && currentLine.engineering?.autonomous === false) && (
+                    <Button
+                      className="primary"
+                      onClick={() => setLineDispatch(true)}
+                    >
+                      {currentLine.kind === "engineering"
+                        ? "推进工程轨道"
+                        : currentLine.kind === "competition"
+                          ? "派发冲榜任务"
+                          : "继续推进本方向"}
+                    </Button>
+                  )}
                 </div>
               </div>
 

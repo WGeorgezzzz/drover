@@ -70,15 +70,20 @@ type liveAutoSchedule struct {
 }
 
 type campaignMeta struct {
-	Slug           string `json:"slug"`
-	Title          string `json:"title,omitempty"`
-	Summary        string `json:"summary,omitempty"`
-	DirectionID    string `json:"direction_id,omitempty"`
-	DirectionTitle string `json:"direction_title,omitempty"`
-	Domain         string `json:"domain,omitempty"`
-	ProjectKind    string `json:"project_kind,omitempty"` // research | engineering | competition
-	LifecycleState string `json:"lifecycle_state,omitempty"`
-	hasCampaignCfg bool
+	Slug            string `json:"slug"`
+	Title           string `json:"title,omitempty"`
+	Summary         string `json:"summary,omitempty"`
+	LatestProgress  string `json:"latest_progress,omitempty"`
+	LatestHeading   string `json:"latest_heading,omitempty"`
+	UpdatedAtCST    string `json:"updated_at_cst,omitempty"`
+	PilotRoundsDone int    `json:"pilot_rounds_done,omitempty"`
+	PilotRoundsMax  int    `json:"pilot_rounds_max,omitempty"`
+	DirectionID     string `json:"direction_id,omitempty"`
+	DirectionTitle  string `json:"direction_title,omitempty"`
+	Domain          string `json:"domain,omitempty"`
+	ProjectKind     string `json:"project_kind,omitempty"` // research | engineering | competition
+	LifecycleState  string `json:"lifecycle_state,omitempty"`
+	hasCampaignCfg  bool
 }
 
 func (s *Server) researchLiveRoutes() {
@@ -155,6 +160,10 @@ func (s *Server) researchLiveRoutes() {
 		autoSchedules := readPaseoAutoResearchSchedules(knownSlugs, campaignMetaMap, lcStates)
 		competitions := readLiveCompetitions(campaignsDir)
 		engineeringProjects := readLiveEngineeringProjects(workspaceProjectsRoot(), sessions, runningJobs, autoSchedules)
+		if s.S != nil && s.S.DB != nil {
+			teamEng := readTeamEngineeringProjects(s.S.DB, engineeringProjects)
+			engineeringProjects = append(engineeringProjects, teamEng...)
+		}
 
 		result := Row{
 			"captured_at":          time.Now().UTC().Format(time.RFC3339),
@@ -835,6 +844,36 @@ func expandFanoutScheduleCampaigns(prompt string, knownSlugs []string, metaMap m
 	return filterRunnableSlugs(cands, lcStates), true
 }
 
+type lifecycleDetailEntry struct {
+	State             string `json:"state"`
+	ReasonZh          string `json:"reason_zh"`
+	EvidenceSummaryZh string `json:"evidence_summary_zh"`
+	PilotRoundsDone   int    `json:"pilot_rounds_done"`
+	PilotRoundsMax    int    `json:"pilot_rounds_max"`
+	UpdatedAtCST      string `json:"updated_at_cst"`
+}
+
+func readCampaignLifecycleDetails(dir string) map[string]lifecycleDetailEntry {
+	if dir == "" {
+		dir = researchCampaignsDir()
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "_idea_portfolio", "lifecycle_state.json"))
+	if err != nil {
+		return nil
+	}
+	var payload struct {
+		Campaigns map[string]lifecycleDetailEntry `json:"campaigns"`
+	}
+	if json.Unmarshal(raw, &payload) != nil || len(payload.Campaigns) == 0 {
+		return nil
+	}
+	out := make(map[string]lifecycleDetailEntry, len(payload.Campaigns))
+	for k, v := range payload.Campaigns {
+		out[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	return out
+}
+
 func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]campaignMeta {
 	if dir == "" {
 		dir = researchCampaignsDir()
@@ -843,6 +882,7 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 	if err != nil {
 		return nil
 	}
+	lcDetails := readCampaignLifecycleDetails(dir)
 	out := map[string]campaignMeta{}
 	for _, ent := range entries {
 		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") || strings.HasPrefix(ent.Name(), "_") || strings.HasPrefix(strings.ToLower(ent.Name()), "overleaf_") {
@@ -883,6 +923,62 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 			if meta.Domain == "" {
 				meta.Domain = "工程系统"
 			}
+		}
+		if strings.HasPrefix(slug, "any2sim") {
+			meta.ProjectKind = "engineering"
+			if meta.Domain == "" || meta.Domain == "前沿研究" {
+				meta.Domain = "工程交付"
+			}
+		}
+
+		// Enrich with real-time per-round progress from status_card.json & lifecycle_state.json
+		if raw, err := os.ReadFile(filepath.Join(cdir, "status_card.json")); err == nil {
+			var card struct {
+				TitleZh              string `json:"title_zh"`
+				LifecycleState       string `json:"lifecycle_state"`
+				LifecycleReasonZh    string `json:"lifecycle_reason_zh"`
+				SummaryZh            string `json:"summary_zh"`
+				LatestSectionHeading string `json:"latest_section_heading"`
+				UpdatedAtCST         string `json:"updated_at_cst"`
+			}
+			if json.Unmarshal(raw, &card) == nil {
+				if meta.LifecycleState == "" && strings.TrimSpace(card.LifecycleState) != "" {
+					meta.LifecycleState = strings.ToUpper(strings.TrimSpace(card.LifecycleState))
+				}
+				if meta.Title == "" && strings.TrimSpace(card.TitleZh) != "" {
+					meta.Title = compactRunes(strings.TrimSpace(card.TitleZh), 60)
+				}
+				if strings.TrimSpace(card.LatestSectionHeading) != "" {
+					meta.LatestHeading = compactRunes(strings.TrimSpace(card.LatestSectionHeading), 90)
+				}
+				if strings.TrimSpace(card.UpdatedAtCST) != "" {
+					meta.UpdatedAtCST = strings.TrimSpace(card.UpdatedAtCST)
+				}
+				prog := strings.TrimSpace(card.LifecycleReasonZh)
+				if prog == "" {
+					prog = strings.TrimSpace(card.SummaryZh)
+				}
+				if prog != "" {
+					meta.LatestProgress = compactRunes(prog, 160)
+				}
+			}
+		}
+		if det, ok := lcDetails[slug]; ok {
+			if meta.LifecycleState == "" && strings.TrimSpace(det.State) != "" {
+				meta.LifecycleState = strings.ToUpper(strings.TrimSpace(det.State))
+			}
+			meta.PilotRoundsDone = det.PilotRoundsDone
+			meta.PilotRoundsMax = det.PilotRoundsMax
+			if strings.TrimSpace(det.ReasonZh) != "" && (meta.LatestProgress == "" || strings.TrimSpace(det.UpdatedAtCST) > meta.UpdatedAtCST) {
+				meta.LatestProgress = compactRunes(strings.TrimSpace(det.ReasonZh), 160)
+			}
+			if strings.TrimSpace(det.UpdatedAtCST) != "" && strings.TrimSpace(det.UpdatedAtCST) > meta.UpdatedAtCST {
+				meta.UpdatedAtCST = strings.TrimSpace(det.UpdatedAtCST)
+			}
+		}
+		// Prefer fresh per-round progress over stale kickoff summary when available
+		if meta.LatestProgress != "" {
+			meta.Summary = meta.LatestProgress
 		}
 
 		// Fallback to report heading / first body line when yaml has no Chinese title or doesn't exist
@@ -954,8 +1050,12 @@ func readPaseoAutoResearchSchedules(knownSlugs []string, metaMap map[string]camp
 			strings.Contains(low, "ecm2027")
 		isEngineering := strings.Contains(item.Name, "自动工程") ||
 			strings.Contains(item.Name, "并行续跑") ||
+			strings.Contains(item.Name, "路线图总控") ||
 			strings.Contains(low, "eng-ship") ||
-			(strings.Contains(low, "any2sim") && strings.Contains(low, "track-"))
+			strings.Contains(low, "core_roadmap") ||
+			strings.Contains(low, "any2sim") ||
+			strings.Contains(low, "cleo-robot") ||
+			strings.Contains(item.Name, "复现总控")
 		isResearch := strings.Contains(item.Name, "自动科研") ||
 			strings.Contains(item.Name, "自动研究") ||
 			strings.Contains(item.Name, "永动闭环") ||

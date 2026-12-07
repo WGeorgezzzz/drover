@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"math"
 	"os"
@@ -123,17 +124,32 @@ type liveEngineeringTrack struct {
 }
 
 type liveEngineeringMilestone struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Status          string `json:"status"`
-	Priority        string `json:"priority,omitempty"`
-	CompletedCommit string `json:"completed_commit,omitempty"`
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	Status           string `json:"status"`
+	Priority         string `json:"priority,omitempty"`
+	CompletedCommit  string `json:"completed_commit,omitempty"`
+	Branch           string `json:"branch,omitempty"`
+	Worktree         string `json:"worktree,omitempty"`
+	RemoteDir        string `json:"remote_dir,omitempty"`
+	ParallelGroup    string `json:"parallel_group,omitempty"`
+	ProgressEvidence string `json:"progress_evidence,omitempty"`
 }
 
 type liveEngineeringProject struct {
 	ID             string                     `json:"id"`
 	Slug           string                     `json:"slug"`
 	Title          string                     `json:"title"`
+	Autonomous     bool                       `json:"autonomous"`
+	SourceType     string                     `json:"source_type,omitempty"` // roadmap | feishu_track
+	Owner          string                     `json:"owner,omitempty"`
+	Category       string                     `json:"category,omitempty"`
+	Priority       string                     `json:"priority,omitempty"`
+	StatusLabel    string                     `json:"status_label,omitempty"`
+	SummaryMetric  string                     `json:"summary_metric,omitempty"`
+	Blocker        string                     `json:"blocker,omitempty"`
+	DDL            string                     `json:"ddl,omitempty"`
+	SourceURL      string                     `json:"source_url,omitempty"`
 	RepoURL        string                     `json:"repo_url,omitempty"`
 	LocalPath      string                     `json:"local_path"`
 	NorthStar      string                     `json:"north_star,omitempty"`
@@ -554,11 +570,13 @@ func findLatestEngReview(dir string) *liveEngReviewSummary {
 }
 
 type parsedRoadmap struct {
-	Repo       string
-	NorthStar  string
-	UpdatedAt  string
-	Tracks     []liveEngineeringTrack
-	Milestones []liveEngineeringMilestone
+	Repo          string
+	NorthStar     string
+	UpdatedAt     string
+	ExecutionMode string
+	Owner         string
+	Tracks        []liveEngineeringTrack
+	Milestones    []liveEngineeringMilestone
 }
 
 func parseCoreRoadmapYAML(text string) parsedRoadmap {
@@ -603,6 +621,10 @@ func parseCoreRoadmapYAML(text string) parsedRoadmap {
 			switch {
 			case strings.HasPrefix(trimmed, "repo:"):
 				res.Repo = unquote(strings.TrimPrefix(trimmed, "repo:"))
+			case strings.HasPrefix(trimmed, "execution_mode:"):
+				res.ExecutionMode = strings.ToLower(unquote(strings.TrimPrefix(trimmed, "execution_mode:")))
+			case strings.HasPrefix(trimmed, "owner:"):
+				res.Owner = unquote(strings.TrimPrefix(trimmed, "owner:"))
 			case strings.HasPrefix(trimmed, "updated_at_cst:") || strings.HasPrefix(trimmed, "updated_at:"):
 				if idx := strings.Index(trimmed, ":"); idx > 0 {
 					res.UpdatedAt = unquote(trimmed[idx+1:])
@@ -684,6 +706,16 @@ func parseCoreRoadmapYAML(text string) parsedRoadmap {
 					curMs.Priority = unquote(strings.TrimPrefix(trimmed, "priority:"))
 				case strings.HasPrefix(trimmed, "completed_commit:"):
 					curMs.CompletedCommit = unquote(strings.TrimPrefix(trimmed, "completed_commit:"))
+				case strings.HasPrefix(trimmed, "branch:"):
+					curMs.Branch = unquote(strings.TrimPrefix(trimmed, "branch:"))
+				case strings.HasPrefix(trimmed, "worktree:"):
+					curMs.Worktree = unquote(strings.TrimPrefix(trimmed, "worktree:"))
+				case strings.HasPrefix(trimmed, "remote_dir:"):
+					curMs.RemoteDir = unquote(strings.TrimPrefix(trimmed, "remote_dir:"))
+				case strings.HasPrefix(trimmed, "parallel_group:"):
+					curMs.ParallelGroup = unquote(strings.TrimPrefix(trimmed, "parallel_group:"))
+				case strings.HasPrefix(trimmed, "progress_evidence:"):
+					curMs.ProgressEvidence = unquote(strings.TrimPrefix(trimmed, "progress_evidence:"))
 				}
 			}
 		}
@@ -731,11 +763,68 @@ func readLiveEngineeringProjects(
 		slug := strings.ToLower(ent.Name())
 		headBranch, headSHA, headSubject, headDate, _, _ := probeGitDir(projDir)
 		projReview := findLatestEngReview(projDir)
+		autonomous := parsed.ExecutionMode != "team" && parsed.ExecutionMode != "manual" && parsed.ExecutionMode != "human"
+
+		// Promote active milestones that carry a branch/parallel_group (e.g., M3.5, M4A-GymAnything, M4B-EmbodiVerse, M4C-VideoRouteC)
+		// ahead of historical DONE parallel_tracks so live execution is always visible on the board.
+		existingTrackIDs := map[string]bool{}
+		for _, tr := range parsed.Tracks {
+			existingTrackIDs[strings.ToLower(strings.TrimSpace(tr.ID))] = true
+		}
+		activeMsTracks := []liveEngineeringTrack{}
+		for _, ms := range parsed.Milestones {
+			msID := strings.TrimSpace(ms.ID)
+			if msID == "" || existingTrackIDs[strings.ToLower(msID)] {
+				continue
+			}
+			msStatus := strings.ToUpper(strings.TrimSpace(ms.Status))
+			if (msStatus == "IN_PROGRESS" || msStatus == "ACTIVE") && (ms.Branch != "" || ms.ParallelGroup != "" || ms.Worktree != "") {
+				activeMsTracks = append(activeMsTracks, liveEngineeringTrack{
+					ID:        msID,
+					Name:      ms.Title,
+					Priority:  ms.Priority,
+					Status:    msStatus,
+					Branch:    ms.Branch,
+					Worktree:  ms.Worktree,
+					RemoteDir: ms.RemoteDir,
+				})
+				existingTrackIDs[strings.ToLower(msID)] = true
+			}
+		}
+		if len(activeMsTracks) > 0 {
+			parsed.Tracks = append(activeMsTracks, parsed.Tracks...)
+		}
 
 		activeTracks := 0
 		doneTracks := 0
-		totalRunAgents := 0
-		totalGPU := 0
+		seenProjSessions := map[string]bool{}
+		seenProjJobs := map[string]bool{}
+
+		matchTrackText := func(hay, trID, branch, wtDir string) bool {
+			trLow := strings.ToLower(strings.TrimSpace(trID))
+			if trLow == "" {
+				return false
+			}
+			trSlug := slug + "-" + trLow
+			trCompact := strings.ReplaceAll(strings.ReplaceAll(trLow, "-", ""), "_", "")
+			trPrefix := strings.Split(trLow, "-")[0]
+			if wtDir != "" && wtDir != projDir && strings.Contains(hay, strings.ToLower(wtDir)) {
+				return true
+			}
+			if branch != "" && strings.Contains(hay, strings.ToLower(branch)) {
+				return true
+			}
+			if strings.Contains(hay, trSlug) {
+				return true
+			}
+			if strings.Contains(hay, slug) && (strings.Contains(hay, trLow) ||
+				strings.Contains(hay, strings.ReplaceAll(trLow, "-", "_")) ||
+				(len(trCompact) >= 3 && strings.Contains(strings.ReplaceAll(hay, ".", ""), strings.ReplaceAll(trCompact, ".", ""))) ||
+				(len(trPrefix) >= 3 && strings.Contains(hay, trPrefix))) {
+				return true
+			}
+			return false
+		}
 
 		for i := range parsed.Tracks {
 			tr := &parsed.Tracks[i]
@@ -748,11 +837,27 @@ func readLiveEngineeringProjects(
 				activeTracks++
 			}
 			wtDir := tr.Worktree
+			// If milestone track has no static worktree path, discover a live Paseo session worktree matching this track
+			if wtDir == "" {
+				for _, s := range sessions {
+					if s.Source != "paseo" || s.Cwd == "" {
+						continue
+					}
+					hay := strings.ToLower(s.Title + " " + s.Cwd)
+					if matchTrackText(hay, tr.ID, tr.Branch, "") && strings.Contains(strings.ToLower(s.Cwd), "worktree") {
+						if info, err := os.Stat(s.Cwd); err == nil && info.IsDir() {
+							wtDir = s.Cwd
+							tr.Worktree = s.Cwd
+							break
+						}
+					}
+				}
+			}
 			if wtDir == "" {
 				wtDir = projDir
 			}
 			b, sha, subj, dt, ahead, dirty := probeGitDir(wtDir)
-			if b != "" {
+			if b != "" && wtDir != projDir {
 				tr.Branch = b
 			}
 			tr.HeadSHA = sha
@@ -766,17 +871,14 @@ func readLiveEngineeringProjects(
 				projReview = &rvCopy
 			}
 
-			trLow := strings.ToLower(tr.ID)
-			trSlug := slug + "-" + trLow
-			wtLow := strings.ToLower(wtDir)
 			for _, s := range sessions {
 				if s.Status != "running" || s.Source != "paseo" {
 					continue
 				}
 				hay := strings.ToLower(s.Title + " " + s.Cwd)
-				if (wtDir != projDir && strings.Contains(hay, wtLow)) ||
-					(strings.Contains(hay, slug) && strings.Contains(hay, trLow)) {
+				if matchTrackText(hay, tr.ID, tr.Branch, wtDir) {
 					tr.RunningSession++
+					seenProjSessions[s.ID] = true
 				}
 			}
 			for _, j := range runningJobs {
@@ -784,10 +886,9 @@ func readLiveEngineeringProjects(
 					continue
 				}
 				hay := strings.ToLower(j.Session + " " + j.Job)
-				if strings.Contains(hay, trSlug) ||
-					(strings.Contains(hay, slug) && strings.Contains(hay, strings.ReplaceAll(trLow, "-", "_"))) ||
-					(strings.Contains(hay, slug) && strings.Contains(hay, trLow)) {
+				if matchTrackText(hay, tr.ID, tr.Branch, wtDir) {
 					tr.GPUJobCount++
+					seenProjJobs[j.ID] = true
 				}
 			}
 			for _, sc := range schedules {
@@ -795,27 +896,34 @@ func readLiveEngineeringProjects(
 					continue
 				}
 				hay := strings.ToLower(sc.Name + " " + sc.PromptHint)
-				if strings.Contains(hay, slug) && strings.Contains(hay, trLow) {
+				if matchTrackText(hay, tr.ID, tr.Branch, wtDir) {
 					tr.ScheduleIDs = append(tr.ScheduleIDs, sc.ID)
 				}
 			}
-			totalRunAgents += tr.RunningSession
-			totalGPU += tr.GPUJobCount
 		}
 
-		// Also catch project-level running sessions/GPU jobs if no tracks declared or main-repo sessions exist
-		if len(parsed.Tracks) == 0 {
-			for _, s := range sessions {
-				if s.Status == "running" && strings.Contains(strings.ToLower(s.Title+" "+s.Cwd), slug) {
-					totalRunAgents++
-				}
+		// Always capture project-level running sessions & GPU jobs (deduplicated) so coordinator / milestone workers are never missed
+		projDirLow := strings.ToLower(projDir)
+		for _, s := range sessions {
+			if s.Status != "running" {
+				continue
 			}
-			for _, j := range runningJobs {
-				if (j.Status == "running" || j.Status == "queued") && strings.Contains(strings.ToLower(j.Session+" "+j.Job), slug) {
-					totalGPU++
-				}
+			hay := strings.ToLower(s.Title + " " + s.Cwd)
+			if strings.Contains(hay, slug) || strings.Contains(hay, projDirLow) {
+				seenProjSessions[s.ID] = true
 			}
 		}
+		for _, j := range runningJobs {
+			if j.Status != "running" && j.Status != "queued" {
+				continue
+			}
+			hay := strings.ToLower(j.Session + " " + j.Job)
+			if strings.Contains(hay, slug) {
+				seenProjJobs[j.ID] = true
+			}
+		}
+		totalRunAgents := len(seenProjSessions)
+		totalGPU := len(seenProjJobs)
 
 		upd := parsed.UpdatedAt
 		if headDate != "" && headDate > upd {
@@ -828,13 +936,19 @@ func readLiveEngineeringProjects(
 		}
 
 		title := ent.Name() + " 工程交付闭环"
-		if len(parsed.Tracks) > 0 {
-			title = ent.Name() + " 工程交付（" + strconv.Itoa(len(parsed.Tracks)) + " 轨并行）"
+		if activeTracks > 0 {
+			title = ent.Name() + " 工程交付（" + strconv.Itoa(activeTracks) + " 轨并行）"
+		} else if len(parsed.Tracks) > 0 {
+			title = ent.Name() + " 工程交付（" + strconv.Itoa(len(parsed.Tracks)) + " 轨）"
 		}
 		out = append(out, liveEngineeringProject{
 			ID:             "eng-" + slug,
 			Slug:           slug,
 			Title:          title,
+			Autonomous:     autonomous,
+			SourceType:     "roadmap",
+			Owner:          parsed.Owner,
+			Category:       "工程交付",
 			RepoURL:        parsed.Repo,
 			LocalPath:      projDir,
 			NorthStar:      parsed.NorthStar,
@@ -854,7 +968,127 @@ func readLiveEngineeringProjects(
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Autonomous != out[j].Autonomous {
+			return out[i].Autonomous
+		}
 		return out[i].UpdatedAt > out[j].UpdatedAt
 	})
+	return out
+}
+
+// readTeamEngineeringProjects pulls active team-led engineering tracks from Drover's synced Feishu cockpit `tracks` table.
+// These are explicitly marked autonomous=false so they never show up as auto-running AI pipelines.
+func readTeamEngineeringProjects(db *sql.DB, existing []liveEngineeringProject) []liveEngineeringProject {
+	if db == nil {
+		return nil
+	}
+	rows, err := db.Query(`
+		SELECT id, domain, title, status, priority, owner, summary_metric, blocker, ddl, repo_path, links_json, meta_json, updated_at
+		FROM tracks
+		WHERE id LIKE 'fs-int-%' AND status NOT IN ('archived', 'done')
+		ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, updated_at DESC
+	`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	existingSlugs := map[string]bool{}
+	for _, p := range existing {
+		if p.Slug != "" {
+			existingSlugs[strings.ToLower(p.Slug)] = true
+		}
+	}
+
+	out := []liveEngineeringProject{}
+	for rows.Next() {
+		var id, domain, title, status, priority, owner, summaryMetric, blocker, ddl, repoPath, linksJSON, metaJSON, updatedAt string
+		if err := rows.Scan(&id, &domain, &title, &status, &priority, &owner, &summaryMetric, &blocker, &ddl, &repoPath, &linksJSON, &metaJSON, &updatedAt); err != nil {
+			continue
+		}
+		lowTitle := strings.ToLower(title)
+		lowDom := strings.ToLower(domain)
+		// Exclude pure competitions, pure academic ablation tracks already on the research board, and non-engineering HR/marketing tracks
+		if strings.Contains(lowTitle, "ecm2027") ||
+			strings.Contains(title, "比赛线") ||
+			strings.Contains(lowTitle, "intact / sadl") ||
+			strings.Contains(domain, "招聘") ||
+			strings.Contains(title, "招聘") ||
+			strings.Contains(title, "宣发转化复盘") {
+			continue
+		}
+		dup := false
+		for sl := range existingSlugs {
+			if len(sl) >= 4 && strings.Contains(lowTitle, sl) {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+
+		var meta struct {
+			FeishuDomain string `json:"feishu_domain"`
+			FeishuStatus string `json:"feishu_status"`
+			LastActive   string `json:"last_active"`
+		}
+		_ = json.Unmarshal([]byte(metaJSON), &meta)
+
+		sourceURL := ""
+		var links []struct {
+			Label string `json:"label"`
+			URL   string `json:"url"`
+		}
+		if json.Unmarshal([]byte(linksJSON), &links) == nil {
+			for _, lk := range links {
+				if lk.URL != "" {
+					sourceURL = lk.URL
+					if strings.Contains(lk.Label, "飞书总控台") {
+						break
+					}
+				}
+			}
+		}
+
+		cat := strings.TrimSpace(meta.FeishuDomain)
+		if cat == "" {
+			cat = strings.TrimSpace(strings.TrimPrefix(domain, "内部 · "))
+		}
+		if cat == "" || strings.Contains(lowDom, "内部") && cat == "" {
+			cat = "团队工程"
+		}
+		stLabel := strings.TrimSpace(meta.FeishuStatus)
+		if stLabel == "" {
+			if status == "paused" {
+				stLabel = "受阻 / 暂停"
+			} else {
+				stLabel = "团队推进中"
+			}
+		}
+		upd := strings.TrimSpace(meta.LastActive)
+		if upd == "" {
+			upd = updatedAt
+		}
+		out = append(out, liveEngineeringProject{
+			ID:            "eng-team-" + strings.TrimPrefix(id, "fs-int-"),
+			Slug:          strings.TrimPrefix(id, "fs-int-"),
+			Title:         title,
+			Autonomous:    false,
+			SourceType:    "feishu_track",
+			Owner:         owner,
+			Category:      cat,
+			Priority:      priority,
+			StatusLabel:   stLabel,
+			SummaryMetric: compactRunes(summaryMetric, 320),
+			Blocker:       compactRunes(blocker, 240),
+			DDL:           ddl,
+			SourceURL:     sourceURL,
+			LocalPath:     repoPath,
+			NorthStar:     compactRunes(summaryMetric, 220),
+			UpdatedAt:     upd,
+			Tracks:        []liveEngineeringTrack{},
+		})
+	}
 	return out
 }

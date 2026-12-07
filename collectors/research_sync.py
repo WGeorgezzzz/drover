@@ -696,8 +696,45 @@ def _extract_markdown_table_arms(slug: str, txt: str, report_name: str, run_dt: 
     return arms
 
 
+def _load_campaign_card_and_lc(cdir: Path) -> tuple[dict, dict]:
+    """Load real-time status_card.json and lifecycle_state.json entry for a campaign."""
+    card: dict = {}
+    sc_path = cdir / "status_card.json"
+    if sc_path.exists():
+        try:
+            obj = json.loads(sc_path.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(obj, dict):
+                card = obj
+        except Exception:
+            pass
+    lc_entry: dict = {}
+    lc_path = cdir.parent / "_idea_portfolio" / "lifecycle_state.json"
+    if lc_path.exists():
+        try:
+            obj = json.loads(lc_path.read_text(encoding="utf-8", errors="ignore"))
+            camps = obj.get("campaigns") if isinstance(obj, dict) else None
+            if isinstance(camps, dict):
+                lc_entry = camps.get(cdir.name) or camps.get(cdir.name.lower()) or {}
+        except Exception:
+            pass
+    return card, lc_entry
+
+
+def _map_lifecycle_to_study_status(lc_state: str, default: str = "active") -> str:
+    st = str(lc_state or "").strip().upper()
+    if st in ("COMPLETED", "MERGED"):
+        return "done"
+    if st == "PAUSED":
+        return "paused"
+    if st in ("DEMOTED_INFRA", "TERMINATED_FALSIFIED"):
+        return "archived"
+    if st in ("ACTIVE", "PILOT"):
+        return "active"
+    return default
+
+
 def _collect_report_campaign_study(cdir: Path) -> dict | None:
-    """Synthesize a study with real markdown experiment rows for active campaigns before status_map.md."""
+    """Synthesize a study with real markdown experiment rows & fresh status_card progress."""
     candidates = [
         cdir / "campaign_report.md",
         cdir / "infra_report.md",
@@ -708,6 +745,15 @@ def _collect_report_campaign_study(cdir: Path) -> dict | None:
     if report is None:
         return None
     slug = cdir.name
+    is_eng_infra = (cdir / "infra_contract.yaml").exists() or slug.lower().startswith("any2sim")
+    owner_label = "自动工程" if is_eng_infra else "自动科研"
+    card, lc_entry = _load_campaign_card_and_lc(cdir)
+    lc_state = str(lc_entry.get("state") or card.get("lifecycle_state") or "").strip().upper()
+    study_status = _map_lifecycle_to_study_status(lc_state, default="active")
+    live_reason = str(lc_entry.get("reason_zh") or card.get("lifecycle_reason_zh") or card.get("summary_zh") or "").strip()
+    latest_heading = str(card.get("latest_section_heading") or "").strip()
+    card_upd = str(lc_entry.get("updated_at_cst") or card.get("updated_at_cst") or "").replace(" CST", "").strip()
+
     txt = report.read_text(encoding="utf-8", errors="ignore")
     title = slug
     summary_line = ""
@@ -720,44 +766,48 @@ def _collect_report_campaign_study(cdir: Path) -> dict | None:
             if len(cleaned) >= 12:
                 summary_line = cleaned[:220]
     mtime_ts = max(
-        (p.stat().st_mtime for p in (*candidates, cdir / "campaign.yaml", cdir / "infra_contract.yaml") if p.exists()),
+        (p.stat().st_mtime for p in (*candidates, cdir / "campaign.yaml", cdir / "infra_contract.yaml", cdir / "status_card.json") if p.exists()),
         default=cdir.stat().st_mtime,
     )
-    run_dt = datetime.fromtimestamp(mtime_ts, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
+    run_dt = card_upd[:16] if re.match(r"^\d{4}-\d{2}-\d{2}", card_upd) else datetime.fromtimestamp(mtime_ts, tz=TZ_CN).strftime("%Y-%m-%d %H:%M")
     arms = _extract_markdown_table_arms(slug, txt, report.name, run_dt)
+    for a in arms:
+        a["owner"] = owner_label
     if not arms:
         arms = [
             {
                 "id": f"rsi-{slug}-active",
                 "study_id": f"rsi-{slug}",
-                "arm_name": title[:80],
-                "single_change": (summary_line or f"来源 {report.name}")[:240],
-                "primary_metric": "",
-                "aux_metric": "自动推进中",
-                "delta_vs_baseline": "",
-                "seeds_done": 0,
+                "arm_name": (latest_heading or title)[:80],
+                "single_change": (live_reason or summary_line or f"来源 {report.name}")[:240],
+                "primary_metric": lc_state if lc_state else "",
+                "aux_metric": (live_reason[:180] if live_reason else ("已结题" if study_status == "done" else "自动推进中")),
+                "delta_vs_baseline": lc_state or "",
+                "seeds_done": 1 if study_status != "active" else 0,
                 "seeds_total": 1,
-                "status": "running",
+                "status": "done" if study_status != "active" else "running",
                 "data_source": f"campaign:{slug}/{report.name}",
-                "owner": "自动科研",
+                "owner": owner_label,
                 "run_date": run_dt,
             }
         ]
     best = next((a for a in arms if any(k in a["arm_name"] for k in ("Ours", "本文", "最优", "冠军"))), arms[-1])
     ym = _read_campaign_yaml_zh(cdir)
     zh_name = ym.get("direction_title") or ym.get("title") or (title if _has_cjk(title) else slug)
+    fresh_takeaway = live_reason or ym.get("summary") or summary_line or title
+    sota_score = best["primary_metric"] or (lc_state or ("已结题" if study_status == "done" else "推进中"))
     return {
         "id": f"rsi-{slug}",
         "dataset_task": zh_name[:140],
         "eval_protocol": (ym.get("title") or title)[:140],
         "sota_arm": best["arm_name"][:140],
-        "sota_score": (best["primary_metric"] or "推进中")[:120],
+        "sota_score": sota_score[:120],
         "baseline_arm": arms[0]["arm_name"][:120],
         "baseline_score": arms[0]["primary_metric"][:80],
-        "delta_text": (best["delta_vs_baseline"] or report.name)[:100],
-        "owner": "自动科研",
-        "takeaways": (ym.get("summary") or summary_line or title)[:240],
-        "status": "active",
+        "delta_text": (best["delta_vs_baseline"] or lc_state or report.name)[:100],
+        "owner": owner_label,
+        "takeaways": fresh_takeaway[:240],
+        "status": study_status,
         "arms": arms,
     }
 
