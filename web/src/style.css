@@ -4837,6 +4837,13 @@ dialog header {
   background: color-mix(in srgb, #2563eb 10%, var(--surface));
   border-color: color-mix(in srgb, #2563eb 32%, var(--line));
 }
+.projMiniChip.liveResearch {
+  background: color-mix(in srgb, #10b981 10%, var(--surface));
+  border-color: color-mix(in srgb, #10b981 34%, var(--line));
+}
+.detailTracksStrip {
+  margin-top: 8px;
+}
 .projMiniChip.done {
   background: color-mix(in srgb, #10b981 10%, var(--surface));
   border-color: color-mix(in srgb, #10b981 32%, var(--line));

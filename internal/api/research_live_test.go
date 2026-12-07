@@ -262,4 +262,134 @@ milestones:
 	if len(engsM4) != 1 || engsM4[0].ActiveTracks != 2 || engsM4[0].RunningAgents != 2 || engsM4[0].ActiveGPUJobs != 1 {
 		t.Fatalf("expected 2 active milestone tracks + 2 running sessions + 1 GPU, got %+v", engsM4[0])
 	}
+
+	// Verify milestone-only engineering project (Cléo) promotes IN_PROGRESS & DONE milestones and matches accented title + GPU lease
+	cleoRepo := filepath.Join(wsRoot, "cleo-robot-dev-repro")
+	if err := os.MkdirAll(filepath.Join(cleoRepo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(cleoRepo, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cleoRoadmap := `project: cleo-robot-dev-repro
+updated_at: "2026-12-08T02:25:00+08:00"
+remote_workdir: "5090-13:/data/rhg-wqz/cleo_repro"
+milestones:
+  - id: M0_infra_and_baseline_lock
+    title: "物理基座修通"
+    status: DONE
+  - id: M1_teachers_and_robot_use_baseline
+    title: "教师数据工厂"
+    status: DONE
+  - id: M2_system1_and_dual_loop_v0_v6
+    title: "System 1 双路线策略"
+    status: IN_PROGRESS
+  - id: M3_thin_plugins_and_async_runtime
+    title: "异步双频调度"
+    status: PENDING
+`
+	if err := os.WriteFile(filepath.Join(cleoRepo, "docs", "core_roadmap.yaml"), []byte(cleoRoadmap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	engsAll := readLiveEngineeringProjects(
+		wsRoot,
+		[]liveAISession{
+			{
+				ID:     "p-cleo",
+				Source: "paseo",
+				Title:  "Cléo 路线 C 复现与 B2 探针主线 Worker (Contabo)",
+				Status: "running",
+				Cwd:    "/home/drover/embodied",
+				Route:  "cleo-route-c",
+				Labels: map[string]string{"line": "cleo-route-c", "strategy": "route-c-then-research-b2"},
+			},
+			{
+				ID:     "p-m4c-remote",
+				Source: "paseo",
+				Title:  "M4C WiLoR 手部米制约束",
+				Status: "running",
+				Cwd:    "/home/wqz/paseo-work/m4c-background-431aff0/hand-tree",
+				Host:   "5090D-1",
+			},
+		},
+		[]liveGPUJob{
+			{
+				ID:         "lease-m2-dual-loop-b887613c-g0",
+				Status:     "running",
+				Server:     "Pro6000D-2",
+				GPUIndices: "0",
+				Job:        "m2-dual-loop",
+				Session:    "cleo-robot-dev-repro",
+			},
+		},
+		nil,
+	)
+	var cleoProj *liveEngineeringProject
+	for i := range engsAll {
+		if engsAll[i].Slug == "cleo-robot-dev-repro" {
+			cleoProj = &engsAll[i]
+			break
+		}
+	}
+	if cleoProj == nil {
+		t.Fatalf("expected cleo-robot-dev-repro engineering project, got %+v", engsAll)
+	}
+	if cleoProj.ActiveTracks != 1 || len(cleoProj.Tracks) != 3 || cleoProj.RunningAgents != 1 || cleoProj.ActiveGPUJobs != 1 {
+		t.Fatalf("unexpected cleo stats: active=%d total=%d agents=%d gpu=%d tracks=%+v",
+			cleoProj.ActiveTracks, len(cleoProj.Tracks), cleoProj.RunningAgents, cleoProj.ActiveGPUJobs, cleoProj.Tracks)
+	}
+	if cleoProj.Tracks[0].ID != "M2_system1_and_dual_loop_v0_v6" || cleoProj.Tracks[0].RunningSession != 1 || cleoProj.Tracks[0].GPUJobCount != 1 {
+		t.Fatalf("expected M2 active track with 1 session + 1 GPU, got %+v", cleoProj.Tracks[0])
+	}
+}
+
+func TestReadPaseoLiveSessionsFleetRouteAndHost(t *testing.T) {
+	paseoFleetMu.Lock()
+	prev := paseoFleetAgents
+	paseoFleetAgents = []any{
+		map[string]any{
+			"id":        "r4-route-1",
+			"name":      "VLA R4 clock_commit",
+			"provider":  "codex/gpt-6.2-astra",
+			"status":    "running",
+			"cwd":       "/data/wqz/paseo-work/vla-compression-safety-law-20261207/routes/clock_commit",
+			"updatedAt": "2026-12-07T18:28:05Z",
+			"_host":     "4090-48-1",
+			"labels": map[string]any{
+				"research.campaign": "vla-compression-safety-law-20261207",
+				"research.route":    "clock_commit",
+				"research.mode":     "route-race",
+			},
+		},
+	}
+	paseoFleetMu.Unlock()
+	defer func() {
+		paseoFleetMu.Lock()
+		paseoFleetAgents = prev
+		paseoFleetMu.Unlock()
+	}()
+
+	got := readPaseoLiveSessions()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 fleet session, got %d", len(got))
+	}
+	if got[0].Route != "clock_commit" || got[0].Host != "4090-48-1" || got[0].ResearchMode != "route-race" {
+		t.Fatalf("unexpected fleet session metadata: %+v", got[0])
+	}
+}
+
+func TestDeduplicateGPUJobs(t *testing.T) {
+	leases := []liveGPUJob{
+		{ID: "lease-1", Status: "running", Server: "5090D-1", GPUIndices: "1", Job: "trace", Session: "modality-shortcut-theory-20261205"},
+	}
+	fileJobs := []liveGPUJob{
+		{ID: "file-dup", Status: "running", Server: "5090D-1", GPUIndices: "1", Job: "modality-shortcut-theory-20261205", Session: "modality-shortcut-theory-20261205"},
+		{ID: "file-empty-dup", Status: "running", Server: "5090D-1", GPUIndices: "", Job: "modality-shortcut-theory-20261205", Session: "modality-shortcut-theory-20261205"},
+		{ID: "file-unique", Status: "running", Server: "4090-4", GPUIndices: "0", Job: "vla", Session: "vla-compression-safety-law-20261207"},
+		{ID: "file-unique-empty", Status: "running", Server: "4090-4", GPUIndices: "", Job: "vla", Session: "vla-compression-safety-law-20261207"},
+	}
+	got := deduplicateGPUJobs(leases, fileJobs, nil)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 deduplicated GPU jobs, got %d: %+v", len(got), got)
+	}
 }

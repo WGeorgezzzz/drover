@@ -32,18 +32,21 @@ type liveGPUJob struct {
 }
 
 type liveAISession struct {
-	ID           string       `json:"id"`
-	Source       string       `json:"source"` // ark | paseo | codex | claude | agy
-	Title        string       `json:"title"`
-	Provider     string       `json:"provider"`
-	Model        string       `json:"model"`
-	Status       string       `json:"status"` // running | active | idle
-	Cwd          string       `json:"cwd"`
-	UpdatedAt    string       `json:"updated_at"`
-	GPUJobs      []liveGPUJob `json:"gpu_jobs,omitempty"`
-	Campaigns    []string     `json:"campaigns,omitempty"`
-	ResearchMode string       `json:"research_mode,omitempty"`
-	Detail       string       `json:"detail,omitempty"`
+	ID           string            `json:"id"`
+	Source       string            `json:"source"` // ark | paseo | codex | claude | agy
+	Title        string            `json:"title"`
+	Provider     string            `json:"provider"`
+	Model        string            `json:"model"`
+	Status       string            `json:"status"` // running | active | idle
+	Cwd          string            `json:"cwd"`
+	UpdatedAt    string            `json:"updated_at"`
+	GPUJobs      []liveGPUJob      `json:"gpu_jobs,omitempty"`
+	Campaigns    []string          `json:"campaigns,omitempty"`
+	ResearchMode string            `json:"research_mode,omitempty"`
+	Route        string            `json:"route,omitempty"`
+	Host         string            `json:"host,omitempty"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	Detail       string            `json:"detail,omitempty"`
 }
 
 type dynamicAnchor struct {
@@ -89,6 +92,7 @@ type campaignMeta struct {
 func (s *Server) researchLiveRoutes() {
 	s.route("GET "+prefix+"/research/live", func(r *http.Request, b Row) (any, error) {
 		forceRefresh := r.URL.Query().Get("refresh") == "1"
+		ensurePaseoFleetFreshAsync(forceRefresh)
 		researchLiveMu.Lock()
 		if !forceRefresh && researchLiveCache != nil && time.Since(researchLiveAt) < 5*time.Second {
 			cached := researchLiveCache
@@ -106,17 +110,13 @@ func (s *Server) researchLiveRoutes() {
 		}
 		sort.Strings(knownSlugs)
 
-		jobs := readRSIGPUJobs()
-		jobs = append(jobs, readLiveGPUJobsFile()...)
-		jobs = append(jobs, s.readColabGPUJobs()...)
+		leaseJobs := readRSIGPUJobs()
+		fileJobs := readLiveGPUJobsFile()
+		colabJobs := s.readColabGPUJobs()
+		jobs := deduplicateGPUJobs(leaseJobs, fileJobs, colabJobs)
 		jobsBySession := map[string][]liveGPUJob{}
 		runningJobs := []liveGPUJob{}
-		seenJobs := map[string]bool{}
 		for _, j := range jobs {
-			if seenJobs[j.ID] {
-				continue
-			}
-			seenJobs[j.ID] = true
 			j.Campaigns = extractCampaignSlugs(j.Session+" "+j.Job, knownSlugs)
 			if j.Session != "" {
 				jobsBySession[j.Session] = append(jobsBySession[j.Session], j)
@@ -211,7 +211,7 @@ func readRSIGPUJobs() []liveGPUJob {
 		FROM gpu_leases
 		WHERE status='active'
 		ORDER BY acquired_at DESC
-		LIMIT 40
+		LIMIT 200
 	`)
 	if err != nil {
 		return nil
@@ -358,15 +358,92 @@ func (s *Server) readEdgeLocalAISessions(window time.Duration) []liveAISession {
 	return out
 }
 
-func readPaseoLiveSessions() []liveAISession {
-	paseoCacheMu.Lock()
-	rawAgents := paseoCacheAgents
-	paseoCacheMu.Unlock()
-	list, ok := rawAgents.([]any)
-	if !ok {
-		return nil
+func deduplicateGPUJobs(leaseJobs, fileJobs, colabJobs []liveGPUJob) []liveGPUJob {
+	out := make([]liveGPUJob, 0, len(leaseJobs)+len(fileJobs)+len(colabJobs))
+	seenID := map[string]bool{}
+	seenSlot := map[string]bool{}
+	seenHostSession := map[string]bool{}
+
+	norm := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+	add := func(j liveGPUJob, isFallback bool) {
+		if j.ID != "" && seenID[j.ID] {
+			return
+		}
+		srv := norm(j.Server)
+		idx := norm(j.GPUIndices)
+		sess := norm(j.Session)
+		if isFallback && srv != "" {
+			if idx != "" {
+				if seenSlot[srv+":"+idx] {
+					return
+				}
+			} else if sess != "" && seenHostSession[srv+"|"+sess] {
+				// Skip empty-GPU-index aggregate line when a pinned GPU index already exists on the same server+session
+				return
+			}
+		}
+		if j.ID != "" {
+			seenID[j.ID] = true
+		}
+		if srv != "" && idx != "" {
+			seenSlot[srv+":"+idx] = true
+			if sess != "" {
+				seenHostSession[srv+"|"+sess] = true
+			}
+		}
+		out = append(out, j)
 	}
+
+	for _, j := range leaseJobs {
+		add(j, false)
+	}
+	// Process fileJobs with explicit gpu_indices before empty-index aggregate lines
+	for _, j := range fileJobs {
+		if strings.TrimSpace(j.GPUIndices) != "" {
+			add(j, true)
+		}
+	}
+	for _, j := range fileJobs {
+		if strings.TrimSpace(j.GPUIndices) == "" {
+			add(j, true)
+		}
+	}
+	for _, j := range colabJobs {
+		add(j, false)
+	}
+	return out
+}
+
+func readPaseoLiveSessions() []liveAISession {
+	paseoFleetMu.Lock()
+	fleetList := paseoFleetAgents
+	paseoFleetMu.Unlock()
+
+	var list []any
+	if len(fleetList) > 0 {
+		list = fleetList
+	} else {
+		paseoCacheMu.Lock()
+		rawAgents := paseoCacheAgents
+		paseoCacheMu.Unlock()
+		var ok bool
+		list, ok = rawAgents.([]any)
+		if !ok {
+			return nil
+		}
+	}
+
 	out := []liveAISession{}
+	keepLabels := []string{
+		"research.campaign",
+		"research.route",
+		"research.mode",
+		"research.tier",
+		"research.offload_host",
+		"line",
+		"strategy",
+		"any2sim.milestone",
+	}
 	for _, item := range list {
 		m, ok := item.(map[string]any)
 		if !ok {
@@ -384,11 +461,32 @@ func readPaseoLiveSessions() []liveAISession {
 		}
 		var campaigns []string
 		var researchMode string
+		var route string
+		host := strings.TrimSpace(strVal(m["_host"]))
+		var extractedLabels map[string]string
 		if labels, ok := m["labels"].(map[string]any); ok {
 			if c := strings.ToLower(strings.TrimSpace(strVal(labels["research.campaign"]))); c != "" {
 				campaigns = append(campaigns, c)
 			}
 			researchMode = strings.ToLower(strings.TrimSpace(strVal(labels["research.mode"])))
+			if r := strings.TrimSpace(strVal(labels["research.route"])); r != "" {
+				route = r
+			} else if r := strings.TrimSpace(strVal(labels["any2sim.milestone"])); r != "" {
+				route = r
+			} else if r := strings.TrimSpace(strVal(labels["line"])); r != "" {
+				route = r
+			}
+			if h := strings.TrimSpace(strVal(labels["research.offload_host"])); h != "" {
+				host = h
+			}
+			for _, k := range keepLabels {
+				if v := strings.TrimSpace(strVal(labels[k])); v != "" {
+					if extractedLabels == nil {
+						extractedLabels = map[string]string{}
+					}
+					extractedLabels[k] = v
+				}
+			}
 		}
 		updatedAt := strVal(m["updatedAt"])
 		if updatedAt == "" {
@@ -405,6 +503,9 @@ func readPaseoLiveSessions() []liveAISession {
 			UpdatedAt:    updatedAt,
 			Campaigns:    campaigns,
 			ResearchMode: researchMode,
+			Route:        route,
+			Host:         host,
+			Labels:       extractedLabels,
 			Detail:       strVal(m["created"]),
 		})
 	}

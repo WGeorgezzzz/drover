@@ -32,7 +32,28 @@ var (
 	paseoCacheAgents     any = []any{}
 	paseoCacheUpdatedAt  time.Time
 	paseoCacheRefreshing bool
+
+	paseoFleetMu         sync.Mutex
+	paseoFleetAgents     []any
+	paseoFleetHostSnaps  = map[string]paseoFleetHostSnap{}
+	paseoFleetUpdatedAt  time.Time
+	paseoFleetRefreshing bool
 )
+
+type paseoFleetHostSnap struct {
+	Agents    []any
+	UpdatedAt time.Time
+}
+
+type paseoFleetHost struct {
+	RegistrationID string            `json:"registrationId"`
+	ServerID       string            `json:"serverId"`
+	Label          string            `json:"label"`
+	Connection     string            `json:"connection"`
+	Enabled        bool              `json:"enabled"`
+	Status         string            `json:"status"`
+	Metadata       map[string]string `json:"metadata"`
+}
 
 func paseoDaemonAddr() string {
 	if addr := strings.TrimSpace(os.Getenv("DROVER_PASEO_DAEMON_ADDR")); addr != "" {
@@ -142,6 +163,288 @@ func refreshPaseoCacheAsync() {
 		paseoCacheUpdatedAt = time.Now()
 		paseoCacheMu.Unlock()
 	}()
+}
+
+func localPaseoHostLabel() string {
+	if v := strings.TrimSpace(os.Getenv("DROVER_LOCAL_HOST_LABEL")); v != "" {
+		return v
+	}
+	if _, err := os.Stat("/home/drover"); err == nil {
+		return "contabo"
+	}
+	if hn, err := os.Hostname(); err == nil && strings.TrimSpace(hn) != "" {
+		return strings.TrimSpace(hn)
+	}
+	return "local"
+}
+
+func paseoHostsFilePath() string {
+	if p := strings.TrimSpace(os.Getenv("DROVER_PASEO_HOSTS_FILE")); p != "" {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".paseo", "hosts.json")
+}
+
+func shouldPollFleetHost(h paseoFleetHost) bool {
+	if !h.Enabled || strings.TrimSpace(h.Connection) == "" {
+		return false
+	}
+	st := strings.ToLower(strings.TrimSpace(h.Status))
+	if st == "disabled" {
+		return false
+	}
+	if h.Metadata != nil {
+		if strings.EqualFold(strings.TrimSpace(h.Metadata["role"]), "astra-offload") ||
+			strings.TrimSpace(h.Metadata["gpus"]) != "" {
+			return true
+		}
+	}
+	low := strings.ToLower(strings.TrimSpace(h.Label))
+	if strings.Contains(low, "windows") ||
+		strings.Contains(low, "laptop") ||
+		strings.Contains(low, "desktop") ||
+		strings.Contains(low, "macbook") {
+		return false
+	}
+	return true
+}
+
+func readPaseoFleetHosts() []paseoFleetHost {
+	p := paseoHostsFilePath()
+	if p == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	var hosts []paseoFleetHost
+	if json.Unmarshal(raw, &hosts) != nil {
+		return nil
+	}
+	out := make([]paseoFleetHost, 0, len(hosts))
+	for _, h := range hosts {
+		if shouldPollFleetHost(h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func keepFleetAgent(m map[string]any, now time.Time) bool {
+	st := strings.ToLower(strings.TrimSpace(strVal(m["status"])))
+	if st == "running" || st == "initializing" {
+		return true
+	}
+	labels, ok := m["labels"].(map[string]any)
+	if !ok || len(labels) == 0 {
+		return false
+	}
+	hasTrackedLabel := strings.TrimSpace(strVal(labels["research.campaign"])) != "" ||
+		strings.TrimSpace(strVal(labels["research.route"])) != "" ||
+		strings.TrimSpace(strVal(labels["any2sim.milestone"])) != "" ||
+		strings.TrimSpace(strVal(labels["line"])) != ""
+	if !hasTrackedLabel {
+		return false
+	}
+	upd := strings.TrimSpace(strVal(m["updatedAt"]))
+	if upd == "" {
+		return true
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, upd); err == nil {
+		return now.Sub(ts) <= 24*time.Hour
+	}
+	if ts, err := time.Parse(time.RFC3339, upd); err == nil {
+		return now.Sub(ts) <= 24*time.Hour
+	}
+	return true
+}
+
+func annotateFleetAgents(list []any, hostLabel, serverID string, now time.Time) []any {
+	out := make([]any, 0, len(list))
+	for _, item := range list {
+		m, ok := item.(map[string]any)
+		if !ok || !keepFleetAgent(m, now) {
+			continue
+		}
+		cp := make(map[string]any, len(m)+2)
+		for k, v := range m {
+			cp[k] = v
+		}
+		if hostLabel != "" {
+			cp["_host"] = hostLabel
+		}
+		if serverID != "" {
+			cp["_server_id"] = serverID
+		}
+		out = append(out, cp)
+	}
+	return out
+}
+
+func refreshPaseoFleetCacheAsync() {
+	paseoFleetMu.Lock()
+	if paseoFleetRefreshing {
+		paseoFleetMu.Unlock()
+		return
+	}
+	paseoFleetRefreshing = true
+	paseoFleetMu.Unlock()
+
+	go func() {
+		defer func() {
+			paseoFleetMu.Lock()
+			paseoFleetRefreshing = false
+			paseoFleetMu.Unlock()
+		}()
+
+		now := time.Now().UTC()
+		localLabel := localPaseoHostLabel()
+		remoteHosts := readPaseoFleetHosts()
+
+		type hostFetchResult struct {
+			key    string
+			agents []any
+			ok     bool
+		}
+		results := make(chan hostFetchResult, 1+len(remoteHosts))
+		var wg sync.WaitGroup
+
+		// 1. Local Paseo daemon (include background workspaces so fanout/coordinator workers are never missed)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			raw, err := runPaseoJSON(ctx, "ls", "--background", "--json")
+			if err != nil {
+				results <- hostFetchResult{key: "local", ok: false}
+				return
+			}
+			var list []any
+			if json.Unmarshal(raw, &list) != nil {
+				results <- hostFetchResult{key: "local", ok: false}
+				return
+			}
+			results <- hostFetchResult{
+				key:    "local",
+				agents: annotateFleetAgents(list, localLabel, "", now),
+				ok:     true,
+			}
+		}()
+
+		// 2. Remote Paseo Fleet hosts (e.g., 4090-48-1, 5090D-1 offload workers)
+		for _, rh := range remoteHosts {
+			h := rh
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				raw, err := runPaseoJSON(ctx, "--host", h.Connection, "ls", "--background", "--json")
+				key := h.ServerID
+				if key == "" {
+					key = h.Label
+				}
+				if err != nil {
+					results <- hostFetchResult{key: key, ok: false}
+					return
+				}
+				var list []any
+				if json.Unmarshal(raw, &list) != nil {
+					results <- hostFetchResult{key: key, ok: false}
+					return
+				}
+				hostLabel := strings.TrimSpace(h.Label)
+				if hostLabel == "" {
+					hostLabel = h.ServerID
+				}
+				results <- hostFetchResult{
+					key:    key,
+					agents: annotateFleetAgents(list, hostLabel, h.ServerID, now),
+					ok:     true,
+				}
+			}()
+		}
+
+		wg.Wait()
+		close(results)
+
+		activeKeys := map[string]bool{"local": true}
+		for _, h := range remoteHosts {
+			k := h.ServerID
+			if k == "" {
+				k = h.Label
+			}
+			activeKeys[k] = true
+		}
+
+		paseoFleetMu.Lock()
+		for res := range results {
+			if res.ok {
+				paseoFleetHostSnaps[res.key] = paseoFleetHostSnap{
+					Agents:    res.agents,
+					UpdatedAt: now,
+				}
+			}
+		}
+		// Prune stale or removed hosts (>5m without refresh)
+		for k, snap := range paseoFleetHostSnaps {
+			if !activeKeys[k] || now.Sub(snap.UpdatedAt) > 5*time.Minute {
+				delete(paseoFleetHostSnaps, k)
+			}
+		}
+		// Merge snapshots deterministically (local first, then remote hosts in order), deduplicated by agent id
+		merged := []any{}
+		seen := map[string]bool{}
+		appendSnap := func(key string) {
+			snap, ok := paseoFleetHostSnaps[key]
+			if !ok {
+				return
+			}
+			for _, item := range snap.Agents {
+				m, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				id := strings.TrimSpace(strVal(m["id"]))
+				if id != "" {
+					if seen[id] {
+						continue
+					}
+					seen[id] = true
+				}
+				merged = append(merged, m)
+			}
+		}
+		appendSnap("local")
+		for _, h := range remoteHosts {
+			k := h.ServerID
+			if k == "" {
+				k = h.Label
+			}
+			appendSnap(k)
+		}
+		paseoFleetAgents = merged
+		paseoFleetUpdatedAt = now
+		paseoFleetMu.Unlock()
+	}()
+}
+
+func ensurePaseoFleetFreshAsync(force bool) {
+	if !paseoCLIInstalled() || !isPaseoListening(paseoDaemonAddr()) {
+		return
+	}
+	paseoFleetMu.Lock()
+	stale := force || paseoFleetUpdatedAt.IsZero() || time.Since(paseoFleetUpdatedAt) > 25*time.Second
+	paseoFleetMu.Unlock()
+	if stale {
+		refreshPaseoFleetCacheAsync()
+	}
 }
 
 func paseoStatusUpdatedAt() string {
@@ -351,7 +654,17 @@ func (s *Server) paseoRoutes() {
 			go func() { _ = startPaseoDaemonHeadless() }()
 		} else {
 			refreshPaseoCacheAsync()
+			refreshPaseoFleetCacheAsync()
 		}
+		go func() {
+			ticker := time.NewTicker(45 * time.Second)
+			defer ticker.Stop()
+			for range ticker.C {
+				if isPaseoListening(addr) {
+					refreshPaseoFleetCacheAsync()
+				}
+			}
+		}()
 	}
 
 	s.route("GET "+prefix+"/paseo/status", func(r *http.Request, b Row) (any, error) {

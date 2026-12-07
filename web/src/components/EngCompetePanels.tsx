@@ -196,6 +196,81 @@ function milestoneTone(status: string): string {
   return "";
 }
 
+export interface LiveResearchTrack {
+  id: string;
+  kind?: "route" | "coordinator" | string;
+  status: string;
+  host?: string;
+  running_sessions: number;
+  gpu_jobs_count: number;
+  title?: string;
+  updated_at?: string;
+}
+
+function compactEngTrackId(id: string): string {
+  const s = String(id || "").trim();
+  const m = s.match(/^(M\d+(?:\.\d+)?[A-Z]?)_.+/i);
+  if (m && s.length > 16) return m[1];
+  return s;
+}
+
+function compactResearchRouteId(id: string, maxLen = 20): string {
+  const s = String(id || "").trim();
+  if (s.length <= maxLen) return s;
+  return s.slice(0, maxLen - 1) + "…";
+}
+
+export function ResearchTracksStrip({
+  tracks,
+  compact = true,
+}: {
+  tracks: LiveResearchTrack[];
+  compact?: boolean;
+}) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  const visible = compact ? tracks.slice(0, 4) : tracks;
+  const overflow = compact ? tracks.slice(4) : [];
+  return (
+    <div className={compact ? "projMiniStrip" : "projMiniStrip detailTracksStrip"}>
+      {visible.map((tr) => {
+        const isLive = tr.status === "running" || tr.running_sessions > 0;
+        const label = compact ? compactResearchRouteId(tr.id, 18) : tr.id;
+        const tip = [
+          tr.id,
+          tr.host ? `@ ${tr.host}` : "",
+          tr.running_sessions > 0 ? `${tr.running_sessions} 会话` : tr.status,
+          tr.gpu_jobs_count > 0 ? `${tr.gpu_jobs_count} GPU` : "",
+          tr.title && tr.title !== tr.id ? `· ${tr.title}` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return (
+          <span
+            key={tr.id}
+            className={`projMiniChip ${isLive ? "liveResearch" : ""}`}
+            title={tip}
+          >
+            <StatusDot status={isLive ? "online" : "idle"} />
+            <strong>{label}</strong>
+            {!compact && tr.host && <small>{tr.host}</small>}
+            {tr.gpu_jobs_count > 0 && <small>{tr.gpu_jobs_count}G</small>}
+          </span>
+        );
+      })}
+      {overflow.length > 0 && (
+        <span
+          className="projMiniChip"
+          title={overflow
+            .map((t) => `${t.id}${t.host ? ` @ ${t.host}` : ""}${t.gpu_jobs_count > 0 ? ` (${t.gpu_jobs_count}G)` : ""}`)
+            .join("\n")}
+        >
+          +{overflow.length} 轨
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function EngCardStrip({ eng }: { eng: LiveEngineeringProject }) {
   if (eng.autonomous === false) {
     return (
@@ -231,7 +306,7 @@ export function EngCardStrip({ eng }: { eng: LiveEngineeringProject }) {
             title={`${tr.id}: ${tr.name} · ${tr.branch || ""} · ahead ${tr.ahead_main}`}
           >
             <StatusDot status={isDone ? "online" : isLive ? "online" : "idle"} />
-            <strong>{tr.id}</strong>
+            <strong>{compactEngTrackId(tr.id)}</strong>
             {tr.ahead_main > 0 && <small>+{tr.ahead_main}</small>}
             {tr.gpu_jobs_count > 0 && <small>{tr.gpu_jobs_count}G</small>}
           </span>

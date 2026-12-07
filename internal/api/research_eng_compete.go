@@ -571,6 +571,7 @@ func findLatestEngReview(dir string) *liveEngReviewSummary {
 
 type parsedRoadmap struct {
 	Repo          string
+	RemoteWorkdir string
 	NorthStar     string
 	UpdatedAt     string
 	ExecutionMode string
@@ -621,6 +622,10 @@ func parseCoreRoadmapYAML(text string) parsedRoadmap {
 			switch {
 			case strings.HasPrefix(trimmed, "repo:"):
 				res.Repo = unquote(strings.TrimPrefix(trimmed, "repo:"))
+			case strings.HasPrefix(trimmed, "remote_workdir:") || strings.HasPrefix(trimmed, "remote_dir:"):
+				if idx := strings.Index(trimmed, ":"); idx > 0 {
+					res.RemoteWorkdir = unquote(trimmed[idx+1:])
+				}
 			case strings.HasPrefix(trimmed, "execution_mode:"):
 				res.ExecutionMode = strings.ToLower(unquote(strings.TrimPrefix(trimmed, "execution_mode:")))
 			case strings.HasPrefix(trimmed, "owner:"):
@@ -726,6 +731,128 @@ func parseCoreRoadmapYAML(text string) parsedRoadmap {
 	return res
 }
 
+func normalizeProjectText(s string) string {
+	s = strings.ToLower(s)
+	repl := strings.NewReplacer(
+		"é", "e", "è", "e", "ê", "e", "ë", "e",
+		"á", "a", "à", "a", "â", "a", "ä", "a",
+		"í", "i", "ì", "i", "î", "i", "ï", "i",
+		"ó", "o", "ò", "o", "ô", "o", "ö", "o",
+		"ú", "u", "ù", "u", "û", "u", "ü", "u",
+	)
+	return repl.Replace(s)
+}
+
+func isASCIIAlphaNum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+func containsWordToken(hay, tok string) bool {
+	if tok == "" || hay == "" {
+		return false
+	}
+	start := 0
+	for {
+		idx := strings.Index(hay[start:], tok)
+		if idx < 0 {
+			return false
+		}
+		abs := start + idx
+		leftOK := abs == 0 || !isASCIIAlphaNum(hay[abs-1])
+		right := abs + len(tok)
+		rightOK := right >= len(hay) || !isASCIIAlphaNum(hay[right])
+		if leftOK && rightOK {
+			return true
+		}
+		start = abs + 1
+	}
+}
+
+func buildProjectAliases(slug string, parsed parsedRoadmap) (longAliases []string, tokenAliases []string) {
+	seenLong := map[string]bool{}
+	seenTok := map[string]bool{}
+	addLong := func(v string) {
+		v = normalizeProjectText(strings.TrimSpace(v))
+		if len(v) >= 4 && !seenLong[v] {
+			seenLong[v] = true
+			longAliases = append(longAliases, v)
+		}
+	}
+	addTok := func(v string) {
+		v = normalizeProjectText(strings.TrimSpace(v))
+		if len(v) >= 4 && !seenTok[v] {
+			seenTok[v] = true
+			tokenAliases = append(tokenAliases, v)
+		}
+	}
+
+	addLong(slug)
+	addLong(strings.ReplaceAll(slug, "-", "_"))
+	if rw := strings.TrimSpace(parsed.RemoteWorkdir); rw != "" {
+		if idx := strings.LastIndex(rw, ":"); idx >= 0 && idx+1 < len(rw) {
+			rw = rw[idx+1:]
+		}
+		base := filepath.Base(strings.ReplaceAll(rw, "\\", "/"))
+		if base != "" && base != "." && base != "/" {
+			addLong(base)
+			addLong(strings.ReplaceAll(base, "_", "-"))
+		}
+	}
+	// First segment of a multi-part slug (e.g. "cleo" from "cleo-robot-dev-repro") as a word-bounded token alias
+	parts := strings.FieldsFunc(normalizeProjectText(slug), func(r rune) bool { return r == '-' || r == '_' })
+	genericFirst := map[string]bool{
+		"auto": true, "test": true, "demo": true, "eval": true, "base": true,
+		"main": true, "proj": true, "repo": true, "code": true, "data": true,
+		"sim": true, "real": true, "open": true, "robot": true, "agent": true,
+	}
+	if len(parts) >= 2 && len(parts[0]) >= 4 && !genericFirst[parts[0]] {
+		addTok(parts[0])
+	}
+	return longAliases, tokenAliases
+}
+
+func matchesProjectAlias(hayNorm string, longAliases, tokenAliases []string) bool {
+	for _, a := range longAliases {
+		if strings.Contains(hayNorm, a) {
+			return true
+		}
+	}
+	for _, t := range tokenAliases {
+		if containsWordToken(hayNorm, t) {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionSearchText(s liveAISession) string {
+	var b strings.Builder
+	b.WriteString(s.Title)
+	b.WriteByte(' ')
+	b.WriteString(s.Cwd)
+	if s.Route != "" {
+		b.WriteByte(' ')
+		b.WriteString(s.Route)
+	}
+	for _, v := range s.Labels {
+		b.WriteByte(' ')
+		b.WriteString(v)
+	}
+	return normalizeProjectText(b.String())
+}
+
+func jobSearchText(j liveGPUJob) string {
+	var b strings.Builder
+	b.WriteString(j.Session)
+	b.WriteByte(' ')
+	b.WriteString(j.Job)
+	for _, c := range j.Campaigns {
+		b.WriteByte(' ')
+		b.WriteString(c)
+	}
+	return normalizeProjectText(b.String())
+}
+
 func isGitWorktreeCheckout(dir string) bool {
 	// A linked git worktree has a `.git` regular file pointing to the main repo's gitdir.
 	info, err := os.Stat(filepath.Join(dir, ".git"))
@@ -765,21 +892,37 @@ func readLiveEngineeringProjects(
 		projReview := findLatestEngReview(projDir)
 		autonomous := parsed.ExecutionMode != "team" && parsed.ExecutionMode != "manual" && parsed.ExecutionMode != "human"
 
-		// Promote active milestones that carry a branch/parallel_group (e.g., M3.5, M4A-GymAnything, M4B-EmbodiVerse, M4C-VideoRouteC)
-		// ahead of historical DONE parallel_tracks so live execution is always visible on the board.
+		// Promote active milestones into live tracks:
+		// - Projects WITH explicit parallel_tracks (e.g. Any2Sim): promote IN_PROGRESS/ACTIVE milestones with branch/parallel_group/worktree ahead of historical DONE tracks.
+		// - Projects WITHOUT explicit tracks (e.g. cleo-robot-dev-repro): map IN_PROGRESS/ACTIVE and DONE/COMPLETED milestones directly into tracks so active/total track progress is always visible.
 		existingTrackIDs := map[string]bool{}
+		hasExplicitTracks := len(parsed.Tracks) > 0
 		for _, tr := range parsed.Tracks {
 			existingTrackIDs[strings.ToLower(strings.TrimSpace(tr.ID))] = true
 		}
 		activeMsTracks := []liveEngineeringTrack{}
+		doneMsTracks := []liveEngineeringTrack{}
 		for _, ms := range parsed.Milestones {
 			msID := strings.TrimSpace(ms.ID)
 			if msID == "" || existingTrackIDs[strings.ToLower(msID)] {
 				continue
 			}
 			msStatus := strings.ToUpper(strings.TrimSpace(ms.Status))
-			if (msStatus == "IN_PROGRESS" || msStatus == "ACTIVE") && (ms.Branch != "" || ms.ParallelGroup != "" || ms.Worktree != "") {
+			isActiveMs := msStatus == "IN_PROGRESS" || msStatus == "ACTIVE"
+			isDoneMs := msStatus == "DONE" || msStatus == "COMPLETED"
+			if isActiveMs && (!hasExplicitTracks || ms.Branch != "" || ms.ParallelGroup != "" || ms.Worktree != "") {
 				activeMsTracks = append(activeMsTracks, liveEngineeringTrack{
+					ID:        msID,
+					Name:      ms.Title,
+					Priority:  ms.Priority,
+					Status:    msStatus,
+					Branch:    ms.Branch,
+					Worktree:  ms.Worktree,
+					RemoteDir: ms.RemoteDir,
+				})
+				existingTrackIDs[strings.ToLower(msID)] = true
+			} else if !hasExplicitTracks && isDoneMs {
+				doneMsTracks = append(doneMsTracks, liveEngineeringTrack{
 					ID:        msID,
 					Name:      ms.Title,
 					Priority:  ms.Priority,
@@ -791,41 +934,63 @@ func readLiveEngineeringProjects(
 				existingTrackIDs[strings.ToLower(msID)] = true
 			}
 		}
-		if len(activeMsTracks) > 0 {
-			parsed.Tracks = append(activeMsTracks, parsed.Tracks...)
+		if len(activeMsTracks) > 0 || len(doneMsTracks) > 0 {
+			parsed.Tracks = append(activeMsTracks, append(parsed.Tracks, doneMsTracks...)...)
 		}
 
 		activeTracks := 0
 		doneTracks := 0
 		seenProjSessions := map[string]bool{}
 		seenProjJobs := map[string]bool{}
+		matchedTrackSessions := map[string]bool{}
+		matchedTrackJobs := map[string]bool{}
+		longAliases, tokenAliases := buildProjectAliases(slug, parsed)
 
-		matchTrackText := func(hay, trID, branch, wtDir string) bool {
-			trLow := strings.ToLower(strings.TrimSpace(trID))
+		matchTrackText := func(hay, trID, branch, wtDir string, allowStandaloneCode bool) bool {
+			trLow := normalizeProjectText(strings.TrimSpace(trID))
 			if trLow == "" {
 				return false
 			}
 			trSlug := slug + "-" + trLow
 			trCompact := strings.ReplaceAll(strings.ReplaceAll(trLow, "-", ""), "_", "")
-			trPrefix := strings.Split(trLow, "-")[0]
-			if wtDir != "" && wtDir != projDir && strings.Contains(hay, strings.ToLower(wtDir)) {
+			trParts := strings.FieldsFunc(trLow, func(r rune) bool { return r == '-' || r == '_' })
+			trPrefix := ""
+			if len(trParts) > 0 {
+				trPrefix = trParts[0]
+			}
+			if wtDir != "" && wtDir != projDir && strings.Contains(hay, normalizeProjectText(wtDir)) {
 				return true
 			}
-			if branch != "" && strings.Contains(hay, strings.ToLower(branch)) {
+			if branch != "" && strings.Contains(hay, normalizeProjectText(branch)) {
 				return true
 			}
 			if strings.Contains(hay, trSlug) {
 				return true
 			}
-			if strings.Contains(hay, slug) && (strings.Contains(hay, trLow) ||
+			projMatch := matchesProjectAlias(hay, longAliases, tokenAliases)
+			if projMatch && (strings.Contains(hay, trLow) ||
 				strings.Contains(hay, strings.ReplaceAll(trLow, "-", "_")) ||
 				(len(trCompact) >= 3 && strings.Contains(strings.ReplaceAll(hay, ".", ""), strings.ReplaceAll(trCompact, ".", ""))) ||
-				(len(trPrefix) >= 3 && strings.Contains(hay, trPrefix))) {
+				(len(trPrefix) >= 2 && containsWordToken(hay, trPrefix))) {
 				return true
+			}
+			// Also allow distinctive milestone track codes (e.g. m4a/m4b/m4c/m3.5) on offloaded sub-workers whose title omits repo name
+			if allowStandaloneCode && len(trPrefix) >= 3 && strings.HasPrefix(trPrefix, "m") {
+				hasDigit := false
+				for i := 1; i < len(trPrefix); i++ {
+					if trPrefix[i] >= '0' && trPrefix[i] <= '9' {
+						hasDigit = true
+						break
+					}
+				}
+				if hasDigit && containsWordToken(hay, trPrefix) {
+					return true
+				}
 			}
 			return false
 		}
 
+		activeTrackIndices := []int{}
 		for i := range parsed.Tracks {
 			tr := &parsed.Tracks[i]
 			if tr.Status == "" {
@@ -835,6 +1000,7 @@ func readLiveEngineeringProjects(
 				doneTracks++
 			} else if tr.Status != "PAUSED" && tr.Status != "CANCELLED" {
 				activeTracks++
+				activeTrackIndices = append(activeTrackIndices, i)
 			}
 			wtDir := tr.Worktree
 			// If milestone track has no static worktree path, discover a live Paseo session worktree matching this track
@@ -843,8 +1009,8 @@ func readLiveEngineeringProjects(
 					if s.Source != "paseo" || s.Cwd == "" {
 						continue
 					}
-					hay := strings.ToLower(s.Title + " " + s.Cwd)
-					if matchTrackText(hay, tr.ID, tr.Branch, "") && strings.Contains(strings.ToLower(s.Cwd), "worktree") {
+					hay := sessionSearchText(s)
+					if matchTrackText(hay, tr.ID, tr.Branch, "", len(s.Campaigns) == 0) && strings.Contains(strings.ToLower(s.Cwd), "worktree") {
 						if info, err := os.Stat(s.Cwd); err == nil && info.IsDir() {
 							wtDir = s.Cwd
 							tr.Worktree = s.Cwd
@@ -875,51 +1041,66 @@ func readLiveEngineeringProjects(
 				if s.Status != "running" || s.Source != "paseo" {
 					continue
 				}
-				hay := strings.ToLower(s.Title + " " + s.Cwd)
-				if matchTrackText(hay, tr.ID, tr.Branch, wtDir) {
+				hay := sessionSearchText(s)
+				if matchTrackText(hay, tr.ID, tr.Branch, wtDir, len(s.Campaigns) == 0) {
 					tr.RunningSession++
 					seenProjSessions[s.ID] = true
+					matchedTrackSessions[s.ID] = true
 				}
 			}
 			for _, j := range runningJobs {
 				if j.Status != "running" && j.Status != "queued" {
 					continue
 				}
-				hay := strings.ToLower(j.Session + " " + j.Job)
-				if matchTrackText(hay, tr.ID, tr.Branch, wtDir) {
+				hay := jobSearchText(j)
+				if matchTrackText(hay, tr.ID, tr.Branch, wtDir, false) {
 					tr.GPUJobCount++
 					seenProjJobs[j.ID] = true
+					matchedTrackJobs[j.ID] = true
 				}
 			}
 			for _, sc := range schedules {
 				if strings.ToLower(sc.Status) != "active" {
 					continue
 				}
-				hay := strings.ToLower(sc.Name + " " + sc.PromptHint)
-				if matchTrackText(hay, tr.ID, tr.Branch, wtDir) {
+				hay := normalizeProjectText(sc.Name + " " + sc.PromptHint)
+				if matchTrackText(hay, tr.ID, tr.Branch, wtDir, false) {
 					tr.ScheduleIDs = append(tr.ScheduleIDs, sc.ID)
 				}
 			}
 		}
 
 		// Always capture project-level running sessions & GPU jobs (deduplicated) so coordinator / milestone workers are never missed
-		projDirLow := strings.ToLower(projDir)
+		projDirLow := normalizeProjectText(projDir)
 		for _, s := range sessions {
 			if s.Status != "running" {
 				continue
 			}
-			hay := strings.ToLower(s.Title + " " + s.Cwd)
-			if strings.Contains(hay, slug) || strings.Contains(hay, projDirLow) {
+			// Never steal explicitly tagged research-campaign sessions into engineering projects
+			if len(s.Campaigns) > 0 && (s.ResearchMode == "route-race" || s.ResearchMode == "parallel-fanout") {
+				continue
+			}
+			hay := sessionSearchText(s)
+			if matchesProjectAlias(hay, longAliases, tokenAliases) || strings.Contains(hay, projDirLow) {
 				seenProjSessions[s.ID] = true
+				// When the project has exactly one active track, attribute unmatched project-level running workers to it
+				if len(activeTrackIndices) == 1 && !matchedTrackSessions[s.ID] {
+					parsed.Tracks[activeTrackIndices[0]].RunningSession++
+					matchedTrackSessions[s.ID] = true
+				}
 			}
 		}
 		for _, j := range runningJobs {
 			if j.Status != "running" && j.Status != "queued" {
 				continue
 			}
-			hay := strings.ToLower(j.Session + " " + j.Job)
-			if strings.Contains(hay, slug) {
+			hay := jobSearchText(j)
+			if matchesProjectAlias(hay, longAliases, tokenAliases) {
 				seenProjJobs[j.ID] = true
+				if len(activeTrackIndices) == 1 && !matchedTrackJobs[j.ID] {
+					parsed.Tracks[activeTrackIndices[0]].GPUJobCount++
+					matchedTrackJobs[j.ID] = true
+				}
 			}
 		}
 		totalRunAgents := len(seenProjSessions)

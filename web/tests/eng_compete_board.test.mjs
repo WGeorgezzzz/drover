@@ -148,3 +148,118 @@ test("Any2Sim M3.5/M4 sessions & phys-refine stay in engineering and team projec
   assert.equal(swe.lifecycleBadge, "PILOT 2/4");
   assert.equal(swe.latestActivity, "2026-12-08 01:59");
 });
+
+test("research lines aggregate offloaded route-race active tracks and coordinator fallback", () => {
+  const studies = [
+    {
+      id: "rsi-vla-compression-safety-law-20261207",
+      dataset_task: "具身策略推理压缩与闭环安全",
+      status: "active",
+      arms_count: 1,
+    },
+    {
+      id: "rsi-wam-cotrain-emergence-20261206",
+      dataset_task: "具身多任务跨域相变与长训表征退化机理",
+      status: "active",
+      arms_count: 1,
+    },
+  ];
+  const liveData = {
+    campaign_meta: {
+      "vla-compression-safety-law-20261207": {
+        slug: "vla-compression-safety-law-20261207",
+        project_kind: "research",
+        lifecycle_state: "PILOT",
+        title: "具身策略推理压缩与闭环安全",
+      },
+      "wam-cotrain-emergence-20261206": {
+        slug: "wam-cotrain-emergence-20261206",
+        project_kind: "research",
+        lifecycle_state: "PILOT",
+        title: "具身多任务跨域相变与长训表征退化机理",
+      },
+    },
+    sessions: [
+      {
+        id: "p-vla-coord",
+        source: "paseo",
+        title: "并行科研｜具身策略推理压缩与闭环安全",
+        status: "running",
+        host: "contabo",
+        research_mode: "parallel-fanout",
+        campaigns: ["vla-compression-safety-law-20261207"],
+        updated_at: "2026-12-07T18:27:00Z",
+      },
+      {
+        id: "p-vla-r1",
+        source: "paseo",
+        title: "VLA R4 clock_commit",
+        status: "running",
+        host: "4090-48-1",
+        research_mode: "route-race",
+        route: "clock_commit",
+        campaigns: ["vla-compression-safety-law-20261207"],
+        updated_at: "2026-12-07T18:28:00Z",
+      },
+      {
+        id: "p-vla-r2",
+        source: "paseo",
+        title: "VLA R4 grip_commit",
+        status: "running",
+        host: "5090D-1",
+        research_mode: "route-race",
+        route: "grip_commit",
+        campaigns: ["vla-compression-safety-law-20261207"],
+        updated_at: "2026-12-07T18:28:05Z",
+      },
+      {
+        id: "p-wam-coord",
+        source: "paseo",
+        title: "并行科研｜具身多任务跨域相变与长训表征退化机理",
+        status: "running",
+        host: "contabo",
+        research_mode: "parallel-fanout",
+        campaigns: ["wam-cotrain-emergence-20261206"],
+        updated_at: "2026-12-07T18:26:00Z",
+      },
+    ],
+    running_jobs: [
+      {
+        id: "lease-vlacs-grip-1",
+        status: "running",
+        server: "4090-48-2",
+        gpu_indices: "6",
+        job: "vlacs_grip_commit_s37",
+        session: "vla-compression-safety-law-20261207",
+        campaigns: ["vla-compression-safety-law-20261207"],
+      },
+      {
+        id: "lease-wam-1",
+        status: "running",
+        server: "4090-48-4",
+        gpu_indices: "2",
+        job: "r4_l5_seed3073_resume",
+        session: "wam-cotrain-emergence-20261206",
+        campaigns: ["wam-cotrain-emergence-20261206"],
+      },
+    ],
+  };
+
+  const { lines } = buildDynamicResearchLines(studies, liveData);
+  const vla = lines.find((l) => l.studies.some((s) => s.id === "rsi-vla-compression-safety-law-20261207"));
+  assert.ok(vla);
+  assert.equal(vla.isAutoResearching, true);
+  assert.equal(vla.activeResearchTracksCount, 2);
+  assert.equal(vla.runningSessions, 3);
+  assert.equal(vla.gpuJobs.length, 1);
+  const grip = vla.researchTracks.find((t) => t.id === "grip_commit");
+  assert.ok(grip);
+  assert.equal(grip.host, "5090D-1");
+  assert.equal(grip.gpu_jobs_count, 1);
+
+  const wam = lines.find((l) => l.studies.some((s) => s.id === "rsi-wam-cotrain-emergence-20261206"));
+  assert.ok(wam);
+  assert.equal(wam.activeResearchTracksCount, 1);
+  assert.equal(wam.researchTracks[0].id, "主线推进");
+  assert.equal(wam.researchTracks[0].gpu_jobs_count, 1);
+});

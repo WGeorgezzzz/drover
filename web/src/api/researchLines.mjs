@@ -1147,7 +1147,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
 
   for (const sess of sessions) {
     const strictSess =
-      sess?.research_mode === "parallel-fanout" &&
+      (sess?.research_mode === "parallel-fanout" || sess?.research_mode === "route-race") &&
       Array.isArray(sess?.campaigns) &&
       sess.campaigns.length > 0;
     const lids = resolveCampaignTargets(sess, { strictCampaigns: strictSess });
@@ -1263,11 +1263,91 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
         (s) =>
           s.status === "running" &&
           (s.research_mode === "parallel-fanout" ||
+            s.research_mode === "route-race" ||
             s.research_mode === "compete" ||
-            /自动科研|自动研究|自动工程|自动比赛|并行科研|并行续跑|永动闭环|竞速:|auto[-_\s]?research|eng-ship|compete-loop|track-[a-z]|m3\.5|m4[a-z]|rsi/i.test(
+            /自动科研|自动研究|自动工程|自动比赛|并行科研|并行续跑|永动闭环|竞速:|赛马｜|auto[-_\s]?research|eng-ship|compete-loop|track-[a-z]|m3\.5|m4[a-z]|rsi/i.test(
               `${s.title || ""} ${s.cwd || ""}`,
             )),
       );
+
+      // Build live parallel research tracks from real route-race / coordinator Paseo sessions & GPU leases
+      const researchTracks = [];
+      if (l.kind === "research") {
+        const routeMap = new Map();
+        const matchRouteGpuCount = (routeId) => {
+          const rk = String(routeId || "").toLowerCase().trim();
+          if (!rk) return 0;
+          const rkNoPrefix = rk.replace(/^r\d+[_-]/, "");
+          let cnt = 0;
+          for (const j of l.gpuJobs) {
+            const hay = `${j.job || ""} ${j.session || ""}`.toLowerCase();
+            if (hay.includes(rk) || (rkNoPrefix.length >= 6 && hay.includes(rkNoPrefix))) {
+              cnt++;
+            }
+          }
+          return cnt;
+        };
+        for (const s of l.sessions) {
+          const routeId = String(s.route || "").trim();
+          const isRouteSession = Boolean(routeId) && s.research_mode !== "parallel-fanout";
+          if (!isRouteSession) continue;
+          const key = routeId.toLowerCase();
+          const isRun = s.status === "running" || s.status === "initializing";
+          const cur = routeMap.get(key) || {
+            id: routeId,
+            kind: "route",
+            status: isRun ? "running" : "idle",
+            host: s.host || "",
+            running_sessions: 0,
+            gpu_jobs_count: 0,
+            title: s.title || routeId,
+            updated_at: s.updated_at || "",
+          };
+          if (isRun) {
+            cur.status = "running";
+            cur.running_sessions += 1;
+          }
+          if (!cur.host && s.host) cur.host = s.host;
+          if ((s.updated_at || "") > (cur.updated_at || "")) {
+            cur.updated_at = s.updated_at || "";
+            if (s.title) cur.title = s.title;
+          }
+          routeMap.set(key, cur);
+        }
+        for (const tr of routeMap.values()) {
+          tr.gpu_jobs_count = matchRouteGpuCount(tr.id);
+          researchTracks.push(tr);
+        }
+        // If no sub-route sessions exist yet, reflect active main coordinator/worker or GPU run as 1 live track
+        if (researchTracks.length === 0 && (runningSessions > 0 || l.gpuJobs.length > 0)) {
+          const mainSess =
+            l.sessions.find((s) => s.status === "running" && s.research_mode === "parallel-fanout") ||
+            l.sessions.find((s) => s.status === "running") ||
+            l.sessions[0] ||
+            null;
+          researchTracks.push({
+            id: "主线推进",
+            kind: "coordinator",
+            status: "running",
+            host: mainSess?.host || (l.gpuJobs[0]?.server ? l.gpuJobs[0].server : "contabo"),
+            running_sessions: runningSessions,
+            gpu_jobs_count: l.gpuJobs.length,
+            title: mainSess?.title || l.title,
+            updated_at: mainSess?.updated_at || latestActivity,
+          });
+        }
+        researchTracks.sort((a, b) => {
+          const aRun = a.status === "running" ? 0 : 1;
+          const bRun = b.status === "running" ? 0 : 1;
+          if (aRun !== bRun) return aRun - bRun;
+          if ((b.gpu_jobs_count || 0) !== (a.gpu_jobs_count || 0)) {
+            return (b.gpu_jobs_count || 0) - (a.gpu_jobs_count || 0);
+          }
+          return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
+        });
+      }
+      const activeResearchTracksCount = researchTracks.filter((t) => t.status === "running").length;
+
       const hasRsiLeaseJob = l.gpuJobs.some(
         (j) => !String(j.id || "").startsWith("live-"),
       );
@@ -1292,6 +1372,8 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
         armsTotal,
         runningArms,
         runningSessions: isTeamNonAutoEng ? 0 : runningSessions,
+        researchTracks,
+        activeResearchTracksCount,
         gpuHostSummary,
         latestActivity,
         latestProgress,

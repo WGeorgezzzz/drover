@@ -24,6 +24,7 @@ import {
   CompetitionDetailPanel,
   EngCardStrip,
   EngineeringDetailPanel,
+  ResearchTracksStrip,
   type LiveCompetitionProject,
   type LiveEngineeringProject,
 } from "../components/EngCompetePanels";
@@ -84,6 +85,9 @@ interface LiveAISession {
   gpu_jobs?: LiveGPUJob[];
   campaigns?: string[];
   research_mode?: string;
+  route?: string;
+  host?: string;
+  labels?: Record<string, string>;
   detail?: string;
 }
 
@@ -504,6 +508,8 @@ export default function ResearchView() {
           " " +
           (l.competition?.routes || []).map((r: any) => `${r.route_id} ${r.paradigm || ""}`).join(" ") +
           " " +
+          (l.researchTracks || []).map((t: any) => `${t.id} ${t.host || ""}`).join(" ") +
+          " " +
           l.studies
             .map((st: Row) => `${st.title_zh || ""} ${st.dataset_task} ${st.sota_arm} ${st.owner}`)
             .join(" ");
@@ -765,16 +771,28 @@ export default function ResearchView() {
 
                     {isEng && line.engineering && <EngCardStrip eng={line.engineering} />}
                     {isComp && line.competition && <CompeteCardStrip comp={line.competition} />}
+                    {!isEng && !isComp && line.researchTracks?.length > 0 && (
+                      <ResearchTracksStrip tracks={line.researchTracks} compact />
+                    )}
 
                     <div className="researchCardFoot">
-                      <span className="monoStat">
+                      <span
+                        className="monoStat"
+                        title={
+                          !isEng && !isComp
+                            ? `${line.studies.length} 个子课题 · ${line.armsTotal} 组实验`
+                            : undefined
+                        }
+                      >
                         {isTeamEng && line.engineering
                           ? `负责：${(line.engineering.owner || "团队").slice(0, 22)}`
                           : isEng && line.engineering
                             ? `${line.engineering.active_tracks || 0} 活跃轨 / ${line.engineering.tracks?.length || 0} 总轨 · ${line.engineering.running_agents || 0} 会话 · ${line.engineering.active_gpu_jobs || line.gpuJobs.length} GPU`
                             : isComp && line.competition
                               ? `${(line.competition.routes || []).filter((rt: any) => ["ACTIVE", "CHAMPION", "PROBE"].includes(String(rt.status || "").toUpperCase())).length} 活跃路线 · ${line.competition.watchdog_jobs?.length || 0} 看门狗 · ${line.competition.attempts_count || 0} 尝试`
-                              : `${line.studies.length} 个子课题 · ${line.armsTotal} 组实验`}
+                              : (line.activeResearchTracksCount > 0 || line.runningSessions > 0 || line.gpuJobs.length > 0)
+                                ? `${line.activeResearchTracksCount || 0} 活跃轨 · ${line.runningSessions || 0} 会话 · ${line.gpuJobs.length} GPU`
+                                : `${line.studies.length} 个子课题 · ${line.armsTotal} 组实验`}
                       </span>
                       <span className="evoEnterLink">
                         {isEng ? (
@@ -835,8 +853,11 @@ export default function ResearchView() {
                         : ` · ${currentLine.engineering.active_tracks || 0} 条活跃轨 / ${currentLine.engineering.tracks?.length || 0} 总轨 · ${currentLine.engineering.running_agents || 0} 个运行中会话`
                       : currentLine.kind === "competition" && currentLine.competition
                         ? ` · ${currentLine.competition.attempts_count || 0} 次提分记录 · ${currentLine.competition.watchdog_jobs?.length || 0} 路看门狗`
-                        : ` · ${currentLine.studies.length} 个子课题 · ${currentLine.armsTotal} 条实验记录`}
+                        : `${(currentLine.activeResearchTracksCount > 0 || currentLine.runningSessions > 0 || currentLine.gpuJobs.length > 0) ? ` · ${currentLine.activeResearchTracksCount || 0} 条活跃轨 · ${currentLine.runningSessions || 0} 会话 · ${currentLine.gpuJobs.length} GPU` : ""} · ${currentLine.studies.length} 个子课题 · ${currentLine.armsTotal} 条实验记录`}
                   </small>
+                  {currentLine.kind === "research" && currentLine.researchTracks?.length > 0 && (
+                    <ResearchTracksStrip tracks={currentLine.researchTracks} compact={false} />
+                  )}
                 </div>
                 <div className="actions" style={{ margin: 0 }}>
                   <Tabs
@@ -1240,12 +1261,12 @@ export default function ResearchView() {
 
               {showAiRail && (
                 <div className="railAiList">
-                  {runningResearchSessions.slice(0, 6).map((sess) => (
+                  {runningResearchSessions.slice(0, 16).map((sess) => (
                     <button
                       key={sess.id}
                       type="button"
                       className="railAiRow"
-                      title={cleanSessionTitle(sess.title)}
+                      title={`${sess.host ? `[${sess.host}] ` : ""}${cleanSessionTitle(sess.title)}`}
                       onClick={() => {
                         setActiveLineId(sess.lineId);
                         setDetailTab("map");
@@ -1256,9 +1277,9 @@ export default function ResearchView() {
                       <StatusDot
                         status={sess.status === "running" ? "online" : "idle"}
                       />
-                      <Badge tone="blue">{sourceLabel(sess.source)}</Badge>
+                      <Badge tone="blue">{sess.host || sourceLabel(sess.source)}</Badge>
                       <span className="clamp1">
-                        {cleanSessionTitle(sess.title)}
+                        {sess.route ? `[${sess.route}] ${cleanSessionTitle(sess.title)}` : cleanSessionTitle(sess.title)}
                       </span>
                       <small className="nowrap">
                         {formatShortTime(sess.updated_at)}
