@@ -40,11 +40,44 @@ function naturalCompare(a: string, b: string) {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
-function isFreeGpu(g: Row) {
+const LOW_VRAM_FREE_MAX_RATIO = 0.15;
+const LOW_VRAM_FREE_MAX_MB = 4800;
+
+interface GpuOwner {
+  user: string;
+  vram_mb: number;
+}
+
+function getGpuOwners(g: Row): GpuOwner[] {
+  if (Array.isArray(g.owners)) {
+    return (g.owners as Row[])
+      .map((o) => ({
+        user: String(o?.user || "").trim(),
+        vram_mb: Number(o?.vram_mb) || 0,
+      }))
+      .filter((o) => o.user);
+  }
+  const pu = String(g.primary_user || "").trim();
+  return pu ? [{ user: pu, vram_mb: Number(g.vram_used_mb) || 0 }] : [];
+}
+
+function isPureFreeGpu(g: Row) {
   const used = Number(g.vram_used_mb) || 0;
-  const total = Number(g.vram_total_mb) || 1;
-  const util = Number(g.util_pct) || 0;
-  return (used / total) * 100 < 15 && util < 15;
+  return getGpuOwners(g).length === 0 && used < 1024;
+}
+
+function isLowVramFreeGpu(g: Row) {
+  const used = Number(g.vram_used_mb) || 0;
+  const total = Math.max(1, Number(g.vram_total_mb) || 1);
+  return (
+    !isPureFreeGpu(g) &&
+    used / total < LOW_VRAM_FREE_MAX_RATIO &&
+    used <= LOW_VRAM_FREE_MAX_MB
+  );
+}
+
+function isFreeGpu(g: Row) {
+  return isPureFreeGpu(g) || isLowVramFreeGpu(g);
 }
 
 const QUOTA_LABELS: Record<string, string> = {
@@ -61,6 +94,7 @@ export default function FleetView() {
     health = useData<HealthPayload | null>("health", null),
     [id, set] = useState(""),
     [tierFilter, setTierFilter] = useState(""),
+    [ownerFilter, setOwnerFilter] = useState(""),
     [onlyFree, setOnlyFree] = useState(false),
     [compact, setCompact] = useState(true),
     [expanded, setExpanded] = useState<Record<string, boolean>>({}),
@@ -88,17 +122,54 @@ export default function FleetView() {
   const colabSummary = extractColabSummary(quota, hosts);
   const colabByLabel = new Map(colabSummary.accounts.map((a) => [a.label, a]));
   let totalGpus = 0,
-    freeGpus = 0;
-  const hostMeta = new Map<string, { gpus: Row[]; free: number }>();
+    freeGpus = 0,
+    pureFreeGpus = 0,
+    lowVramFreeGpus = 0;
+  const hostMeta = new Map<string, { gpus: Row[]; free: number; owners: Set<string> }>();
+  const ownerStats = new Map<
+    string,
+    { user: string; total: number; heavy: number; low: number; tiers: Record<string, number> }
+  >();
   for (const h of hosts) {
     const gpus = parseRows(h.gpus_json);
     const free = gpus.filter(isFreeGpu).length;
-    hostMeta.set(h.id, { gpus, free });
+    const hostOwners = new Set<string>();
+    const tierKey = String(h.gpu_tier || "other");
+    for (const g of gpus) {
+      const owners = getGpuOwners(g);
+      for (const o of owners) hostOwners.add(o.user);
+      if (h.policy !== "restricted" && h.status === "online") {
+        const isPure = isPureFreeGpu(g);
+        const isLow = isLowVramFreeGpu(g);
+        if (isPure) pureFreeGpus += 1;
+        else if (isLow) lowVramFreeGpus += 1;
+        if (owners.length > 0) {
+          for (const o of owners) {
+            const rec = ownerStats.get(o.user) || {
+              user: o.user,
+              total: 0,
+              heavy: 0,
+              low: 0,
+              tiers: {},
+            };
+            rec.total += 1;
+            if (isLow) rec.low += 1;
+            else rec.heavy += 1;
+            rec.tiers[tierKey] = (rec.tiers[tierKey] || 0) + 1;
+            ownerStats.set(o.user, rec);
+          }
+        }
+      }
+    }
+    hostMeta.set(h.id, { gpus, free, owners: hostOwners });
     if (h.policy !== "restricted" && h.status === "online") {
       totalGpus += gpus.length;
       freeGpus += free;
     }
   }
+  const rankedOwners = [...ownerStats.values()].sort(
+    (a, b) => b.total - a.total || b.heavy - a.heavy || a.user.localeCompare(b.user),
+  );
 
   const allTiers = [...new Set(hosts.map((h) => h.gpu_tier || "other"))].sort(
     (a, b) => tierRank(a) - tierRank(b) || naturalCompare(a, b),
@@ -110,6 +181,10 @@ export default function FleetView() {
 
   const visibleHosts = hosts.filter((h) => {
     if (tierFilter && (h.gpu_tier || "other") !== tierFilter) return false;
+    if (ownerFilter) {
+      if (h.policy === "restricted" || h.status !== "online") return false;
+      if (!hostMeta.get(h.id)?.owners.has(ownerFilter)) return false;
+    }
     if (onlyFree) {
       if (h.policy === "restricted" || h.status !== "online") return false;
       return (hostMeta.get(h.id)?.free || 0) > 0;
@@ -135,7 +210,7 @@ export default function FleetView() {
   return (
     <>
       <p className="policy">
-        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 5090-12..15 / 5090D-1..6 / 4090 / 4090-48 / Colab；Pro6000D 实时监控（大显存需协调）；H200 / H20、其他组 5090-16..19 及非 1–6 的 5090D 禁止派发与自动轮询。
+        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 5090-12..15 / 5090D-1..6 / 4090 / 4090-48 / Pro6000D / Colab（他人低显存 &lt;15% 且 ≤4.8GB 视为空卡可用，纯空卡优先）；H200 / H20、其他组 5090-16..19 及非 1–6 的 5090D 禁止派发与自动轮询。
       </p>
       <FilterBar>
         <div className="tabs" role="tablist">
@@ -165,10 +240,12 @@ export default function FleetView() {
           {compact ? <List size={13} /> : <LayoutGrid size={13} />}
           {compact ? "展开明细" : "紧凑网格"}
         </Button>
-        <span className="fleetSummary nowrap">
+        <span className="fleetSummary nowrap" title={`纯物理空卡 ${pureFreeGpus} 张 + 低显存可用卡 ${lowVramFreeGpus} 张`}>
           在线 <code>{onlineHosts.length}</code> /{" "}
-          <code>{allowedHosts.length}</code> 台 · 空闲卡{" "}
-          <code>{freeGpus}</code> / <code>{totalGpus}</code>
+          <code>{allowedHosts.length}</code> 台 · 可用空卡{" "}
+          <code>{freeGpus}</code> / <code>{totalGpus}</code>（纯空{" "}
+          <code>{pureFreeGpus}</code> + 低显存{" "}
+          <code>{lowVramFreeGpus}</code>）
           {colabSummary.hasData && (
             <span title={colabSummary.tooltip}>
               {" "}
@@ -190,6 +267,50 @@ export default function FleetView() {
           </Button>
         </div>
       </FilterBar>
+      {rankedOwners.length > 0 && (
+        <section className="ownerSummaryPanel" aria-label="按人占卡汇总">
+          <div className="ownerSummaryHead">
+            <strong>按人占卡汇总</strong>
+            <small>
+              共 {rankedOwners.length} 位用户占用在线 GPU（点击用户名可筛选并高亮对应机器与卡；重 = 重度占用 ≥15% 或 &gt;4.8GB，低 = 低显存视为空卡）
+            </small>
+            {ownerFilter && (
+              <Button className="ghost" onClick={() => setOwnerFilter("")}>
+                清除筛选：{ownerFilter}
+              </Button>
+            )}
+          </div>
+          <div className="ownerChipGrid">
+            {rankedOwners.map((o) => {
+              const tierSummary = Object.entries(o.tiers)
+                .sort((a, b) => tierRank(a[0]) - tierRank(b[0]) || b[1] - a[1])
+                .map(([tk, cnt]) => `${tk} ×${cnt}`)
+                .join(" · ");
+              const active = ownerFilter === o.user;
+              return (
+                <button
+                  key={o.user}
+                  type="button"
+                  className={
+                    "ownerChip" +
+                    (active ? " active" : "") +
+                    (o.user === "wqz" ? " self" : "")
+                  }
+                  title={`${o.user}：共 ${o.total} 张（重度 ${o.heavy} · 低显存 ${o.low}）｜${tierSummary}`}
+                  onClick={() => setOwnerFilter(active ? "" : o.user)}
+                >
+                  <span className="ownerName">{o.user}</span>
+                  <code className="ownerTotal">{o.total}</code>
+                  <small className="ownerSplit">
+                    重{o.heavy}
+                    {o.low > 0 ? `·低${o.low}` : ""}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {visibleTiers.map((t) => {
         const group = sortHosts(
           visibleHosts.filter((h) => (h.gpu_tier || "other") === t),
@@ -331,12 +452,27 @@ export default function FleetView() {
                                   {(total / 1024).toFixed(1)} GB ·{" "}
                                   {String(g.util_pct)}%
                                 </code>
-                                <small className="clamp1">
-                                  {Array.isArray(g.jobs) && g.jobs.length
-                                    ? (g.jobs as string[]).join(", ")
-                                    : g.temp_c
-                                      ? `${g.temp_c}°C`
-                                      : ""}
+                                <small className="clamp1 gpuMeta">
+                                  {(() => {
+                                    const owners = getGpuOwners(g);
+                                    const ownerTxt = owners
+                                      .map((o) =>
+                                        o.vram_mb > 0
+                                          ? `${o.user}(${(o.vram_mb / 1024).toFixed(1)}G)`
+                                          : o.user,
+                                      )
+                                      .join(", ");
+                                    const jobTxt =
+                                      Array.isArray(g.jobs) && g.jobs.length
+                                        ? (g.jobs as string[]).join(", ")
+                                        : "";
+                                    const parts = [
+                                      ownerTxt || "空闲",
+                                      jobTxt,
+                                      g.temp_c ? `${g.temp_c}°C` : "",
+                                    ].filter(Boolean);
+                                    return parts.join(" · ");
+                                  })()}
                                 </small>
                               </div>
                             );
@@ -359,13 +495,28 @@ export default function FleetView() {
                               total,
                             );
                             const free = isFreeGpu(g);
+                            const owners = getGpuOwners(g);
+                            const primaryUser = owners[0]?.user || "";
+                            const ownerBadge = primaryUser
+                              ? owners.length > 1
+                                ? `${primaryUser}+${owners.length - 1}`
+                                : primaryUser
+                              : "空";
+                            const ownerTip = owners.length
+                              ? ` · 占用: ${owners.map((o) => `${o.user}${o.vram_mb > 0 ? `(${(o.vram_mb / 1024).toFixed(1)}G)` : ""}`).join(", ")}`
+                              : " · 空闲";
+                            const ownerMatch =
+                              !!ownerFilter &&
+                              owners.some((o) => o.user === ownerFilter);
                             return (
                               <span
                                 key={String(g.index)}
                                 className={
-                                  "gpuCell " + (free ? "free" : tier)
+                                  "gpuCell " +
+                                  (free ? "free" : tier) +
+                                  (ownerMatch ? " ownerMatch" : "")
                                 }
-                                title={`GPU ${g.index} (${g.name}): ${(used / 1024).toFixed(1)}/${(total / 1024).toFixed(1)} GB · ${g.util_pct}%${g.temp_c ? ` · ${g.temp_c}°C` : ""}`}
+                                title={`GPU ${g.index} (${g.name}): ${(used / 1024).toFixed(1)}/${(total / 1024).toFixed(1)} GB · ${g.util_pct}%${g.temp_c ? ` · ${g.temp_c}°C` : ""}${ownerTip}`}
                               >
                                 <i
                                   style={{
@@ -375,6 +526,9 @@ export default function FleetView() {
                                 <em>
                                   {g.index} · {Math.round(vramPct)}%
                                 </em>
+                                <b className={primaryUser ? "ownerTag" : "ownerTag empty"}>
+                                  {ownerBadge}
+                                </b>
                               </span>
                             );
                           })}

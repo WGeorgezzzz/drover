@@ -21,6 +21,13 @@ NVIDIA_QUERY = [
     "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu",
     "--format=csv,noheader,nounits",
 ]
+NVIDIA_OWNER_REMOTE_CMD = (
+    "nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu,uuid "
+    "--format=csv,noheader,nounits && echo '---APPS---' && "
+    "(nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader,nounits 2>/dev/null || true) && "
+    "echo '---PMON---' && (nvidia-smi pmon -c 1 2>/dev/null || true) && "
+    "echo '---OWNERS---' && (ps -eo pid=,user= 2>/dev/null || true)"
+)
 COLAB_VRAM_MB = {
     "T4": 15360,
     "L4": 23034,
@@ -109,6 +116,93 @@ def decode_gpus(text):
     return result
 
 
+def decode_gpus_with_owners(raw_text):
+    """Decode combined nvidia-smi GPU metrics + compute-apps/pmon/ps owner attribution."""
+    if "---APPS---" not in (raw_text or ""):
+        return decode_gpus(raw_text)
+    gpu_section, rest = (raw_text.split("---APPS---", 1) + [""])[:2]
+    if "---PMON---" in rest:
+        apps_section, rest2 = (rest.split("---PMON---", 1) + [""])[:2]
+        pmon_section, owners_section = (rest2.split("---OWNERS---", 1) + [""])[:2]
+    else:
+        apps_section, owners_section = (rest.split("---OWNERS---", 1) + [""])[:2]
+        pmon_section = ""
+
+    fields = ["index", "name", "vram_used_mb", "vram_total_mb", "util_pct", "temp_c", "uuid"]
+    gpus = []
+    idx_to_uuid = {}
+    by_uuid = {}
+    for line in gpu_section.splitlines():
+        if not line.strip():
+            continue
+        for parts in csv.reader([line], skipinitialspace=True):
+            if len(parts) < 6:
+                raise ValueError("invalid nvidia-smi sample")
+            parsed = {}
+            for k, v in zip(fields, parts):
+                if k in ("name", "uuid"):
+                    parsed[k] = v.strip()
+                else:
+                    parsed[k] = int(float(v)) if v.strip() not in ("", "[N/A]", "N/A") else 0
+            uuid_s = parsed.pop("uuid", "")
+            parsed["owners"] = []
+            parsed["primary_user"] = ""
+            gpus.append(parsed)
+            if uuid_s:
+                idx_to_uuid[str(parsed["index"])] = uuid_s
+                by_uuid[uuid_s] = parsed
+
+    pid_user = {}
+    for line in owners_section.splitlines():
+        pts = line.strip().split()
+        if len(pts) >= 2:
+            pid_user[pts[0]] = pts[1].strip()
+
+    owner_vram = {}
+    seen_uuid_pid = set()
+    for line in apps_section.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        cols = [c.strip() for c in s.split(",")]
+        if len(cols) < 2 or cols[0] not in by_uuid:
+            continue
+        uuid_s, pid_s = cols[0], cols[1]
+        mb = 0
+        if len(cols) >= 3:
+            try:
+                mb = int(float(cols[2]))
+            except ValueError:
+                mb = 0
+        seen_uuid_pid.add((uuid_s, pid_s))
+        user = pid_user.get(pid_s, "unknown")
+        u_map = owner_vram.setdefault(uuid_s, {})
+        u_map[user] = u_map.get(user, 0) + mb
+
+    for line in pmon_section.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        pts = s.split()
+        if len(pts) < 3 or not pts[1].isdigit():
+            continue
+        uuid_s = idx_to_uuid.get(pts[0])
+        if not uuid_s or uuid_s not in by_uuid or (uuid_s, pts[1]) in seen_uuid_pid:
+            continue
+        seen_uuid_pid.add((uuid_s, pts[1]))
+        user = pid_user.get(pts[1], "unknown")
+        u_map = owner_vram.setdefault(uuid_s, {})
+        u_map.setdefault(user, 0)
+
+    for uuid_s, card in by_uuid.items():
+        u_map = owner_vram.get(uuid_s) or {}
+        if u_map:
+            ranked = sorted(u_map.items(), key=lambda kv: (-kv[1], kv[0]))
+            card["owners"] = [{"user": u, "vram_mb": mb} for u, mb in ranked]
+            card["primary_user"] = ranked[0][0]
+    return gpus
+
+
 def sync_hosts(args, specs):
     existing = request(args.addr, "hosts")
     by_alias = {h.get("ssh_alias", "").lower(): h for h in existing if h.get("ssh_alias")}
@@ -132,8 +226,8 @@ def poll_ssh_host(config_path, host):
         effective = run([*ssh, "-G", alias], 10)
         if any(DENY.search(line) for line in effective.splitlines() if line.startswith(("hostname ", "proxyjump ", "proxycommand "))):
             return (host, "skipped", "denied by ssh -G", [])
-        data = run([*ssh, alias, *NVIDIA_QUERY], 15)
-        gpus = decode_gpus(data)
+        data = run([*ssh, alias, NVIDIA_OWNER_REMOTE_CMD], 15)
+        gpus = decode_gpus_with_owners(data)
         return (host, "online", f"{len(gpus)} gpus", gpus)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as err:
         return (host, "offline", type(err).__name__, [])
