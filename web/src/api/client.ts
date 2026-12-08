@@ -38,20 +38,44 @@ export async function api<T = Row>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const r = await fetch("/api/v1/" + path, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token() ? { Authorization: "Bearer " + token() } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const v = await r.json();
-  if (!v.ok) {
-    if (r.status === 401) window.dispatchEvent(new Event("auth"));
-    throw Error(v.error?.message || r.statusText);
+  const isGet = method.toUpperCase() === "GET";
+  const retryDelays = isGet ? [700, 1800] : [];
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    try {
+      const r = await fetch("/api/v1/" + path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token() ? { Authorization: "Bearer " + token() } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (
+        isGet &&
+        attempt < retryDelays.length &&
+        (r.status === 502 || r.status === 503 || r.status === 504)
+      ) {
+        await new Promise((res) => setTimeout(res, retryDelays[attempt]));
+        continue;
+      }
+      const v = await r.json();
+      if (!v.ok) {
+        if (r.status === 401) window.dispatchEvent(new Event("auth"));
+        throw Error(v.error?.message || r.statusText);
+      }
+      return v.data;
+    } catch (e) {
+      lastErr = e;
+      const retryable =
+        isGet &&
+        attempt < retryDelays.length &&
+        (e instanceof TypeError || e instanceof SyntaxError);
+      if (!retryable) throw e;
+      await new Promise((res) => setTimeout(res, retryDelays[attempt]));
+    }
   }
-  return v.data;
+  throw lastErr;
 }
 export const refresh = () =>
   window.dispatchEvent(
