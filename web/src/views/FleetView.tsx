@@ -40,8 +40,9 @@ function naturalCompare(a: string, b: string) {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
-const LOW_VRAM_FREE_MAX_RATIO = 0.15;
+const LOW_VRAM_FREE_MAX_RATIO = 0.10;
 const LOW_VRAM_FREE_MAX_MB = 4800;
+const LOW_VRAM_FREE_MAX_UTIL = 10;
 
 interface GpuOwner {
   user: string;
@@ -69,10 +70,12 @@ function isPureFreeGpu(g: Row) {
 function isLowVramFreeGpu(g: Row) {
   const used = Number(g.vram_used_mb) || 0;
   const total = Math.max(1, Number(g.vram_total_mb) || 1);
+  const util = Number(g.util_pct) || 0;
   return (
     !isPureFreeGpu(g) &&
     used / total < LOW_VRAM_FREE_MAX_RATIO &&
-    used <= LOW_VRAM_FREE_MAX_MB
+    used <= LOW_VRAM_FREE_MAX_MB &&
+    util < LOW_VRAM_FREE_MAX_UTIL
   );
 }
 
@@ -210,7 +213,7 @@ export default function FleetView() {
   return (
     <>
       <p className="policy">
-        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 5090-12..15 / 5090D-1..6 / 4090 / 4090-48 / Pro6000D / Colab（他人低显存 &lt;15% 且 ≤4.8GB 视为空卡可用，纯空卡优先）；H200 / H20、其他组 5090-16..19 及非 1–6 的 5090D 禁止派发与自动轮询。
+        <Shield size={14} /> WAM 组策略已启用：日常自动调度使用 5090-12..15 / 5090D-1..6 / 4090 / 4090-48 / Pro6000D / Colab（优先占真空卡；他人低载显存 &lt;10%、≤4.8GB 且利用率 &lt;10% 可兜底视为空卡）；H200 / H20、其他组 5090-16..19 及非 1–6 的 5090D 禁止派发与自动轮询。
       </p>
       <FilterBar>
         <div className="tabs" role="tablist">
@@ -240,11 +243,11 @@ export default function FleetView() {
           {compact ? <List size={13} /> : <LayoutGrid size={13} />}
           {compact ? "展开明细" : "紧凑网格"}
         </Button>
-        <span className="fleetSummary nowrap" title={`纯物理空卡 ${pureFreeGpus} 张 + 低显存可用卡 ${lowVramFreeGpus} 张`}>
+        <span className="fleetSummary nowrap" title={`纯物理真空卡 ${pureFreeGpus} 张 + 他人低载兜底卡 ${lowVramFreeGpus} 张`}>
           在线 <code>{onlineHosts.length}</code> /{" "}
           <code>{allowedHosts.length}</code> 台 · 可用空卡{" "}
-          <code>{freeGpus}</code> / <code>{totalGpus}</code>（纯空{" "}
-          <code>{pureFreeGpus}</code> + 低显存{" "}
+          <code>{freeGpus}</code> / <code>{totalGpus}</code>（真空{" "}
+          <code>{pureFreeGpus}</code> + 低载{" "}
           <code>{lowVramFreeGpus}</code>）
           {colabSummary.hasData && (
             <span title={colabSummary.tooltip}>
@@ -272,7 +275,7 @@ export default function FleetView() {
           <div className="ownerSummaryHead">
             <strong>按人占卡汇总</strong>
             <small>
-              共 {rankedOwners.length} 位用户占用在线 GPU（点击用户名可筛选并高亮对应机器与卡；重 = 重度占用 ≥15% 或 &gt;4.8GB，低 = 低显存视为空卡）
+              共 {rankedOwners.length} 位用户占用在线 GPU（点击用户名可筛选并高亮对应机器与卡；重 = ≥10% 显存/利用率或 &gt;4.8GB，低 = &lt;10% 显存且 &lt;10% 利用率可兜底）
             </small>
             {ownerFilter && (
               <Button className="ghost" onClick={() => setOwnerFilter("")}>
