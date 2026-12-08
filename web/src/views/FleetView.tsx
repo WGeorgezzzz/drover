@@ -526,7 +526,7 @@ export default function FleetView() {
                                 <em>
                                   {g.index} · {Math.round(vramPct)}%
                                 </em>
-                                <b className={primaryUser ? "ownerTag" : "ownerTag empty"}>
+                                <b className={primaryUser ? "ownerTag" : "ownerTag isEmpty"}>
                                   {ownerBadge}
                                 </b>
                               </span>

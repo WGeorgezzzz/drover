@@ -3534,7 +3534,7 @@ blockquote {
   white-space: nowrap;
 }
 
-.gpuCell > .ownerTag.empty {
+.gpuCell > .ownerTag.isEmpty {
   color: var(--muted);
   opacity: 0.7;
 }
