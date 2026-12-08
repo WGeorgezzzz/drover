@@ -25,7 +25,7 @@ NVIDIA_OWNER_REMOTE_CMD = (
     "nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu,uuid "
     "--format=csv,noheader,nounits && echo '---APPS---' && "
     "(nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader,nounits 2>/dev/null || true) && "
-    "echo '---PMON---' && (nvidia-smi pmon -c 1 2>/dev/null || true) && "
+    "echo '---PMON---' && (timeout 4 nvidia-smi pmon -c 1 2>/dev/null || true) && "
     "echo '---OWNERS---' && (ps -eo pid=,user= 2>/dev/null || true)"
 )
 COLAB_VRAM_MB = {
@@ -226,7 +226,7 @@ def poll_ssh_host(config_path, host):
         effective = run([*ssh, "-G", alias], 10)
         if any(DENY.search(line) for line in effective.splitlines() if line.startswith(("hostname ", "proxyjump ", "proxycommand "))):
             return (host, "skipped", "denied by ssh -G", [])
-        data = run([*ssh, alias, NVIDIA_OWNER_REMOTE_CMD], 15)
+        data = run([*ssh, alias, NVIDIA_OWNER_REMOTE_CMD], 22)
         gpus = decode_gpus_with_owners(data)
         return (host, "online", f"{len(gpus)} gpus", gpus)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as err:
