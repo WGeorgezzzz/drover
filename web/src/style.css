@@ -2615,6 +2615,35 @@ blockquote {
   background: color-mix(in srgb, #10b981 3.5%, var(--surface));
 }
 
+.researchCardSkeleton {
+  cursor: default;
+  pointer-events: none;
+  min-height: 156px;
+}
+
+.researchCardSkeleton:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
+  border-color: var(--line-strong);
+}
+
+.skelBar {
+  display: inline-block;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  animation: droverSkelPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes droverSkelPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
 .autoResearchPill {
   display: inline-flex;
   align-items: center;

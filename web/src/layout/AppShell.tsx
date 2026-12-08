@@ -14,7 +14,7 @@ import {
   Server,
   SunMoon,
 } from "lucide-react";
-import { act, api, go, refresh, rows, token, useData, useLocation, type Row } from "../api/client";
+import { act, api, go, refresh, refreshScoped, rows, token, useData, useLocation, type Row } from "../api/client";
 import { extractColabSummary, formatCu } from "../api/colab";
 import {
   Button,
@@ -121,7 +121,72 @@ export default function AppShell() {
       ws: WebSocket,
       retry = 0,
       timer = 0,
-      openedOnce = false;
+      openedOnce = false,
+      pendingFull = false;
+    const pendingPrefixes = new Set<string>();
+
+    const prefixesForEvent = (raw: string): string[] | null | "ignore" => {
+      try {
+        const msg = JSON.parse(raw) as {
+          type?: string;
+          payload?: Record<string, unknown>;
+        };
+        const kind = String(msg?.type || "");
+        if (!kind) return null;
+        if (kind === "session.event") return "ignore";
+        switch (kind) {
+          case "host.updated":
+            return ["hosts", "health"];
+          case "quota.updated":
+            return ["quota", "health"];
+          case "inbox.updated":
+            return ["inbox", "health"];
+          case "learn.updated":
+            return ["learn", "health"];
+          case "task.updated":
+            return ["tasks", "cockpit", "health"];
+          case "track.updated":
+            return ["tracks", "cockpit", "health"];
+          case "ablation.updated":
+            return ["ablation", "research", "health"];
+          case "paseo.updated":
+            return ["paseo", "research/live", "health"];
+          case "session.updated":
+          case "approval.created":
+          case "approval.resolved":
+          case "schedule.updated":
+          case "workspace.updated":
+            return ["sessions", "tasks", "health"];
+          case "collectors.updated": {
+            const name = String(msg?.payload?.name || "");
+            if (name === "research" || name === "intact") {
+              return ["ablation", "research", "collectors", "health"];
+            }
+            if (name === "gpu") {
+              return ["hosts", "research/live", "collectors", "health"];
+            }
+            if (name === "quota") {
+              return ["quota", "collectors", "health"];
+            }
+            if (name === "learn") {
+              return ["learn", "collectors", "health"];
+            }
+            if (name === "infohub") {
+              return ["inbox", "collectors", "health"];
+            }
+            if (name === "cockpit") {
+              return ["tasks", "tracks", "cockpit", "collectors", "health"];
+            }
+            return ["collectors", "health"];
+          }
+          default:
+            return null;
+        }
+      } catch {
+        return null;
+      }
+    };
+
     const start = () => {
       ws = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
@@ -134,12 +199,24 @@ export default function AppShell() {
         if (openedOnce) refresh();
         openedOnce = true;
       };
-      ws.onmessage = () => {
+      ws.onmessage = (ev) => {
+        const target = prefixesForEvent(String(ev.data || ""));
+        if (target === "ignore") return;
+        if (target === null) {
+          pendingFull = true;
+        } else {
+          for (const p of target) pendingPrefixes.add(p);
+        }
         if (!timer)
           timer = window.setTimeout(() => {
             timer = 0;
-            refresh();
-          }, 250);
+            const full = pendingFull;
+            const batch = Array.from(pendingPrefixes);
+            pendingFull = false;
+            pendingPrefixes.clear();
+            if (full) refresh();
+            else refreshScoped(batch);
+          }, 1000);
       };
       ws.onclose = () => {
         connect(false);

@@ -53,7 +53,16 @@ export async function api<T = Row>(
   }
   return v.data;
 }
-export const refresh = () => window.dispatchEvent(new Event("sync"));
+export const refresh = () =>
+  window.dispatchEvent(
+    new CustomEvent("sync", { detail: { prefixes: null } }),
+  );
+export const refreshScoped = (prefixes?: string[]) =>
+  window.dispatchEvent(
+    new CustomEvent("sync", {
+      detail: { prefixes: prefixes && prefixes.length ? prefixes : null },
+    }),
+  );
 export const report = (err: unknown) =>
   window.dispatchEvent(
     new CustomEvent("notice", {
@@ -86,10 +95,29 @@ function fetchCached<T>(path: string): Promise<T> {
   return req;
 }
 
-export function useData<T>(path: string, initial: T): T {
-  const [value, set] = useState<T>(() =>
-    path && dataCache.has(path) ? (dataCache.get(path) as T) : initial,
+function matchesPrefix(path: string, prefix: string): boolean {
+  return (
+    path === prefix ||
+    path.startsWith(prefix + "/") ||
+    path.startsWith(prefix + "?")
   );
+}
+
+export interface DataState<T> {
+  data: T;
+  loaded: boolean;
+  loading: boolean;
+}
+
+export function useDataState<T>(path: string, initial: T): DataState<T> {
+  const [state, setState] = useState<DataState<T>>(() => {
+    const cached = Boolean(path && dataCache.has(path));
+    return {
+      data: cached ? (dataCache.get(path) as T) : initial,
+      loaded: !path || cached,
+      loading: Boolean(path && !cached),
+    };
+  });
   useEffect(() => {
     let alive = true,
       active = false,
@@ -100,28 +128,55 @@ export function useData<T>(path: string, initial: T): T {
         return;
       }
       active = true;
+      if (alive) {
+        setState((prev) => (prev.loading ? prev : { ...prev, loading: true }));
+      }
       do {
         again = false;
         try {
           const v = await fetchCached<T>(path);
-          if (alive) set(v);
+          if (alive) setState({ data: v, loaded: true, loading: false });
         } catch (e) {
-          if (alive) report(e);
+          if (alive) {
+            setState((prev) => ({ ...prev, loaded: true, loading: false }));
+            report(e);
+          }
         }
       } while (again && alive);
       active = false;
     };
-    set(path && dataCache.has(path) ? (dataCache.get(path) as T) : initial);
+    const cached = Boolean(path && dataCache.has(path));
+    setState({
+      data: cached ? (dataCache.get(path) as T) : initial,
+      loaded: !path || cached,
+      loading: Boolean(path && !cached),
+    });
+    const onSync = (ev: Event) => {
+      const prefixes = (ev as CustomEvent<{ prefixes?: string[] | null }>)
+        .detail?.prefixes;
+      if (
+        Array.isArray(prefixes) &&
+        prefixes.length > 0 &&
+        !prefixes.some((p) => matchesPrefix(path, p))
+      ) {
+        return;
+      }
+      void load();
+    };
     if (path) {
       void load();
-      window.addEventListener("sync", load);
+      window.addEventListener("sync", onSync);
     }
     return () => {
       alive = false;
-      window.removeEventListener("sync", load);
+      window.removeEventListener("sync", onSync);
     };
   }, [path]);
-  return value;
+  return state;
+}
+
+export function useData<T>(path: string, initial: T): T {
+  return useDataState<T>(path, initial).data;
 }
 export const rows = (path: string) => useData<Row[]>(path, []);
 export function parseRows(json: string): Row[] {

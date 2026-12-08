@@ -33,9 +33,11 @@ import {
   artifact,
   parseRows,
   refresh,
+  refreshScoped,
   rows,
   selected,
   useData,
+  useDataState,
   type Row,
 } from "../api/client";
 import { extractColabSummary, formatCu } from "../api/colab";
@@ -248,15 +250,18 @@ function Evidence({ a }: { a: Row }) {
 }
 
 export default function ResearchView() {
-  const allStudies = rows("ablation/studies"),
+  const studiesState = useDataState<Row[]>("ablation/studies", []),
+    allStudies = studiesState.data,
     hosts = rows("hosts"),
     quota = rows("quota"),
     colabSummary = extractColabSummary(quota, hosts),
     health = useData<HealthPayload | null>("health", null),
-    liveData = useData<LiveResearchPayload>("research/live", {}),
+    liveState = useDataState<LiveResearchPayload>("research/live", {}),
+    liveData = liveState.data,
     mapsData = useData<ResearchMapsPayload>("research/maps", { maps: [] }),
     initialId = selected();
   const researchFreshness = health?.collected_at?.["/research"];
+  const isInitialLoading = !studiesState.loaded || !liveState.loaded;
 
   // null = Overview (研究/工程/比赛总览); string = Drill-down into that Direction/Project
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
@@ -328,7 +333,7 @@ export default function ResearchView() {
   useEffect(() => {
     const idTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        refresh();
+        refreshScoped(["ablation", "research", "health"]);
       }
     }, 5 * 60_000);
     return () => window.clearInterval(idTimer);
@@ -604,24 +609,31 @@ export default function ResearchView() {
       <div className="researchCommandBar">
         <div className="inline">
           {!currentLine ? (
-            <>
-              <strong style={{ fontSize: "13.5px" }}>
-                项目与研究（{lines.length}）
-              </strong>
-              <Tabs
-                values={{
-                  "": `全部 (${lines.length})`,
-                  research: `科研 (${researchLinesCount})`,
-                  engineering: `工程 (${engLinesCount})`,
-                  competition: `比赛 (${compLinesCount})`,
-                }}
-                value={kindFilter}
-                onChange={(v) => setKindFilter(v as "" | "research" | "engineering" | "competition")}
-              />
-              <span className="researchMetaText">
-                {autoResearchingCount > 0 ? `${autoResearchingCount} 条自动推进中` : `共 ${allStudies.length} 个子课题`}
-              </span>
-            </>
+            isInitialLoading ? (
+              <>
+                <strong style={{ fontSize: "13.5px" }}>项目与研究</strong>
+                <span className="researchMetaText">正在加载研究进展…</span>
+              </>
+            ) : (
+              <>
+                <strong style={{ fontSize: "13.5px" }}>
+                  项目与研究（{lines.length}）
+                </strong>
+                <Tabs
+                  values={{
+                    "": `全部 (${lines.length})`,
+                    research: `科研 (${researchLinesCount})`,
+                    engineering: `工程 (${engLinesCount})`,
+                    competition: `比赛 (${compLinesCount})`,
+                  }}
+                  value={kindFilter}
+                  onChange={(v) => setKindFilter(v as "" | "research" | "engineering" | "competition")}
+                />
+                <span className="researchMetaText">
+                  {autoResearchingCount > 0 ? `${autoResearchingCount} 条自动推进中` : `共 ${allStudies.length} 个子课题`}
+                </span>
+              </>
+            )
           ) : (
             <>
               <Button
@@ -701,6 +713,25 @@ export default function ResearchView() {
         <div className="researchMain">
           {/* LEVEL 1: CLEAN BIG-DIRECTION OVERVIEW (仅展示研究大方向，自动研究中的在大标题标出) */}
           {!currentLine ? (
+            isInitialLoading ? (
+              <div className="researchOverviewGrid" aria-busy="true" aria-label="正在加载研究进展">
+                {Array.from({ length: 8 }).map((_, idx) => (
+                  <div key={idx} className="researchCard researchCardSkeleton">
+                    <div className="researchCardHead">
+                      <span className="skelBar" style={{ width: "36%", height: "18px" }} />
+                      <span className="skelBar" style={{ width: "22%", height: "16px" }} />
+                    </div>
+                    <span className="skelBar" style={{ width: "74%", height: "20px" }} />
+                    <span className="skelBar" style={{ width: "95%", height: "13px" }} />
+                    <span className="skelBar" style={{ width: "68%", height: "13px" }} />
+                    <div className="researchCardFoot">
+                      <span className="skelBar" style={{ width: "44%", height: "13px" }} />
+                      <span className="skelBar" style={{ width: "20%", height: "13px" }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="researchOverviewGrid">
               {filteredOverviewLines.map((line) => {
                 const lineEvoMaps = findMapsForLine(line);
@@ -814,6 +845,7 @@ export default function ResearchView() {
                 );
               })}
             </div>
+            )
           ) : (
             /* LEVEL 2: RESEARCH / ENGINEERING / COMPETITION DRILL-DOWN */
             <div className="researchDetail">
