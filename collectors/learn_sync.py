@@ -31,6 +31,7 @@ import re
 import sqlite3
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -54,6 +55,11 @@ DEFAULT_TAXONOMY_STATE_PATHS = (
 )
 DEFAULT_LLM_BASE_URL = "https://api.qiaozhiw.com/v1"
 DEFAULT_LLM_MODEL = "gpt-6.2-astra"
+DEFAULT_LLM_REASONING_EFFORT = "low"
+DEFAULT_REVIEW_BATCH_SIZE = 5
+DEFAULT_MAX_REVIEW = 20
+DEFAULT_LLM_TIMEOUT_S = 55.0
+DEFAULT_TIME_BUDGET_S = 105.0
 DEFAULT_ENV_FILES = (
     Path("/home/drover/.codex/sub2api.env"),
     Path("/opt/drover/.env"),
@@ -320,6 +326,60 @@ def resolve_llm_config() -> tuple[str, str, str]:
         or DEFAULT_LLM_MODEL
     )
     return base_url, api_key, model
+
+
+def resolve_reasoning_effort(model: str) -> str:
+    merged: dict[str, str] = {}
+    for fp in DEFAULT_ENV_FILES:
+        merged.update(_load_env_file(fp))
+    explicit = (
+        os.getenv("DROVER_LEARN_LLM_REASONING_EFFORT")
+        or merged.get("DROVER_LEARN_LLM_REASONING_EFFORT")
+        or ""
+    ).strip().lower()
+    if explicit:
+        return "" if explicit in ("off", "none", "default", "false", "0") else explicit
+    ml = (model or "").strip().lower()
+    if ml.startswith(("gpt-6.2", "gpt-6.1", "gpt-5", "o1", "o3", "o4")):
+        return DEFAULT_LLM_REASONING_EFFORT
+    return ""
+
+
+def _post_chat_completions(
+    base_url: str,
+    api_key: str,
+    body: dict[str, Any],
+    timeout: float,
+) -> dict[str, Any]:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    url = f"{base_url}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = dict(body)
+    for attempt in range(2):
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            method="POST",
+            headers=headers,
+        )
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="ignore"))
+        except urllib.error.HTTPError as exc:
+            if attempt == 0 and exc.code == 400 and "reasoning_effort" in payload:
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", errors="ignore")
+                except Exception:
+                    pass
+                if "reasoning" in err_body.lower():
+                    payload.pop("reasoning_effort", None)
+                    continue
+            raise
+    raise RuntimeError("unreachable")
 
 
 def _is_short_host(url: str) -> bool:
@@ -647,7 +707,8 @@ def call_llm_review(
     api_key: str,
     model: str,
     categories: list[dict[str, Any]] | None = None,
-    timeout: float = 90.0,
+    timeout: float = DEFAULT_LLM_TIMEOUT_S,
+    reasoning_effort: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Call OpenAI-compatible chat/completions with fully scrubbed payloads and ephemeral item_ids."""
     payload_items = []
@@ -687,7 +748,7 @@ def call_llm_review(
         },
         ensure_ascii=False,
     )
-    body = {
+    body: dict[str, Any] = {
         "model": model,
         "temperature": 0.15,
         "max_tokens": 4096,
@@ -697,18 +758,10 @@ def call_llm_review(
             {"role": "user", "content": user_content},
         ],
     }
-    req = urllib.request.Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    effort = resolve_reasoning_effort(model) if reasoning_effort is None else reasoning_effort
+    if effort:
+        body["reasoning_effort"] = effort
+    data = _post_chat_completions(base_url, api_key, body, timeout=timeout)
     choice = (data.get("choices") or [{}])[0]
     content = _strip_json_fences(str((choice.get("message") or {}).get("content") or ""))
     parsed = json.loads(content)
@@ -953,7 +1006,8 @@ def call_llm_reorganize(
     base_url: str,
     api_key: str,
     model: str,
-    timeout: float = 120.0,
+    timeout: float = 90.0,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     cat_payload = [
         {
@@ -986,7 +1040,7 @@ def call_llm_reorganize(
         {"categories": cat_payload, "blocks": blk_payload},
         ensure_ascii=False,
     )
-    body = {
+    body: dict[str, Any] = {
         "model": model,
         "temperature": 0.1,
         "max_tokens": 6144,
@@ -996,18 +1050,10 @@ def call_llm_reorganize(
             {"role": "user", "content": user_content},
         ],
     }
-    req = urllib.request.Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    effort = resolve_reasoning_effort(model) if reasoning_effort is None else reasoning_effort
+    if effort:
+        body["reasoning_effort"] = effort
+    data = _post_chat_completions(base_url, api_key, body, timeout=timeout)
     choice = (data.get("choices") or [{}])[0]
     content = _strip_json_fences(str((choice.get("message") or {}).get("content") or ""))
     parsed = json.loads(content)
@@ -1132,6 +1178,7 @@ def run_dynamic_reorganize(
     api_key: str,
     model: str,
     dry_run: bool = False,
+    timeout: float = 90.0,
 ) -> dict[str, Any]:
     cat_data = common.request(addr, "learn/catalog?pending_limit=1")
     blocks = list(cat_data.get("blocks") or [])
@@ -1139,7 +1186,7 @@ def run_dynamic_reorganize(
     if len(blocks) < 3:
         return {"skipped": True, "reason": "too_few_blocks"}
 
-    raw_plan = call_llm_reorganize(blocks, categories, base_url, api_key, model)
+    raw_plan = call_llm_reorganize(blocks, categories, base_url, api_key, model, timeout=timeout)
     plan = validate_taxonomy_plan(raw_plan, blocks, categories)
     summary = {
         "rationale": plan["rationale"],
@@ -1192,8 +1239,10 @@ def main() -> None:
     p.add_argument("--hub-db", default="", help="Path to InfoHub hub.db")
     p.add_argument("--cursor", default="", help="Persistent hub scan cursor JSON")
     p.add_argument("--days", type=int, default=0, help="Explicit lookback days (overrides cursor for backfill)")
-    p.add_argument("--batch-size", type=int, default=10, help="Candidates per LLM review batch")
-    p.add_argument("--max-review", type=int, default=40, help="Max pending items to LLM-review per run")
+    p.add_argument("--batch-size", type=int, default=DEFAULT_REVIEW_BATCH_SIZE, help="Candidates per LLM review batch")
+    p.add_argument("--max-review", type=int, default=DEFAULT_MAX_REVIEW, help="Max pending items to LLM-review per run")
+    p.add_argument("--llm-timeout", type=float, default=DEFAULT_LLM_TIMEOUT_S, help="Per-batch LLM HTTP timeout in seconds")
+    p.add_argument("--time-budget", type=float, default=DEFAULT_TIME_BUDGET_S, help="Total run wall-clock budget in seconds (<=0 disables)")
     p.add_argument("--no-llm", action="store_true", help="Skip LLM review (persist candidates & mentions only)")
     p.add_argument("--reorganize", action="store_true", help="Force dynamic category & block taxonomy reorganization")
     p.add_argument("--no-reorganize", action="store_true", help="Disable automatic periodic taxonomy reorganization")
@@ -1202,6 +1251,10 @@ def main() -> None:
         p.error("--max-review must be >= 0")
     if args.batch_size <= 0:
         p.error("--batch-size must be > 0")
+    if args.llm_timeout <= 0:
+        p.error("--llm-timeout must be > 0")
+
+    deadline = (time.monotonic() + args.time_budget) if args.time_budget > 0 else None
 
     catalog = common.request(args.addr, f"learn/catalog?pending_limit={max(args.max_review, 50)}")
     blocks: list[dict[str, Any]] = list(catalog.get("blocks") or [])
@@ -1420,11 +1473,16 @@ def main() -> None:
                 )
             )
             if due_reorg:
-                try:
-                    rs = run_dynamic_reorganize(args.addr, base_url, api_key, model, dry_run=args.dry_run)
-                    reorg_note = f", reorg={rs}"
-                except Exception as exc:
-                    print(f"learn_sync WARN: dynamic reorganize failed ({exc})", file=sys.stderr)
+                rem = (deadline - time.monotonic()) if deadline is not None else 90.0
+                if args.reorganize or rem >= 45.0:
+                    reorg_timeout = 90.0 if (args.reorganize or deadline is None) else min(90.0, max(20.0, rem - 5.0))
+                    try:
+                        rs = run_dynamic_reorganize(args.addr, base_url, api_key, model, dry_run=args.dry_run, timeout=reorg_timeout)
+                        reorg_note = f", reorg={rs}"
+                    except Exception as exc:
+                        print(f"learn_sync WARN: dynamic reorganize failed ({exc})", file=sys.stderr)
+                else:
+                    reorg_note = f", reorg=deferred(budget_left={rem:.0f}s)"
         print(
             f"learn_sync: 0 pending to review (discovered={stats['discovered']}, "
             f"mentions_merged={stats['mentions']}, local_review={stats['local_review']}{reorg_note})"
@@ -1436,15 +1494,44 @@ def main() -> None:
     use_llm = (not args.no_llm) and bool(api_key)
     valid_block_ids = {str(b.get("id") or "") for b in blocks if b.get("id")}
 
+    llm_ok_batches = 0
+    llm_failed_batches = 0
     for i in range(0, len(to_review), args.batch_size):
         batch = to_review[i : i + args.batch_size]
         verdicts: dict[str, dict[str, Any]] = {}
         if use_llm:
+            batch_timeout = args.llm_timeout
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining < 20.0:
+                    deferred = len(to_review) - i
+                    stats["pending_left"] += deferred
+                    print(
+                        f"learn_sync: time budget reached ({remaining:.1f}s left); deferring {deferred} pending items to next run",
+                        file=sys.stderr,
+                    )
+                    break
+                batch_timeout = min(args.llm_timeout, max(15.0, remaining - 5.0))
             try:
-                verdicts = call_llm_review(batch, blocks, base_url, api_key, model, categories=categories)
+                verdicts = call_llm_review(
+                    batch,
+                    blocks,
+                    base_url,
+                    api_key,
+                    model,
+                    categories=categories,
+                    timeout=batch_timeout,
+                )
+                llm_ok_batches += 1
             except Exception as exc:
-                print(f"learn_sync WARN: LLM batch {i // args.batch_size + 1} failed ({exc}); keeping pending", file=sys.stderr)
-                verdicts = {}
+                llm_failed_batches += 1
+                deferred = len(to_review) - i
+                stats["pending_left"] += deferred
+                print(
+                    f"learn_sync WARN: LLM batch {i // args.batch_size + 1} failed ({exc}); keeping {deferred} pending",
+                    file=sys.stderr,
+                )
+                break
 
         ingest_items = [build_ingest_payload(c, verdicts.get(c["source_key"]), valid_block_ids) for c in batch]
         stats["reviewed"] += len(batch)
@@ -1469,7 +1556,7 @@ def main() -> None:
             valid_block_ids = {str(b.get("id") or "") for b in blocks if b.get("id")}
 
     reorg_note = ""
-    if use_llm and not args.no_reorganize:
+    if use_llm and not args.no_reorganize and llm_failed_batches == 0:
         tax_state = load_taxonomy_state(resolve_taxonomy_state_path())
         now_ts = int(time.time())
         due_reorg = args.reorganize or stats["blocks_created"] >= 3 or (
@@ -1478,11 +1565,16 @@ def main() -> None:
             (now_ts - int(tax_state.get("last_run_ts") or 0) >= 86400) and (stats["accepted"] > 0 or stats["blocks_created"] > 0)
         )
         if due_reorg:
-            try:
-                rs = run_dynamic_reorganize(args.addr, base_url, api_key, model, dry_run=args.dry_run)
-                reorg_note = f" reorg={rs}"
-            except Exception as exc:
-                print(f"learn_sync WARN: dynamic reorganize failed ({exc})", file=sys.stderr)
+            rem = (deadline - time.monotonic()) if deadline is not None else 90.0
+            if args.reorganize or rem >= 45.0:
+                reorg_timeout = 90.0 if (args.reorganize or deadline is None) else min(90.0, max(20.0, rem - 5.0))
+                try:
+                    rs = run_dynamic_reorganize(args.addr, base_url, api_key, model, dry_run=args.dry_run, timeout=reorg_timeout)
+                    reorg_note = f" reorg={rs}"
+                except Exception as exc:
+                    print(f"learn_sync WARN: dynamic reorganize failed ({exc})", file=sys.stderr)
+            else:
+                reorg_note = f" reorg=deferred(budget_left={rem:.0f}s)"
 
     mode = "dry-run" if args.dry_run else "done"
     print(
@@ -1491,6 +1583,8 @@ def main() -> None:
         f"pending_left={stats['pending_left']} blocks_created={stats['blocks_created']} "
         f"mentions_merged={stats['mentions']}{reorg_note}"
     )
+    if use_llm and llm_failed_batches > 0 and llm_ok_batches == 0:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -642,6 +642,104 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(common._is_local_addr("http://172.29.250.1:18097"))
         self.assertFalse(common._is_local_addr("https://example.com/api"))
 
+    def test_learn_sync_reasoning_effort_defaults_and_fallback(self):
+        import io
+        import os
+        import urllib.error
+        import urllib.request
+
+        # Defaults: bounded batch/review/budget and low reasoning effort for reasoning models
+        self.assertEqual(learn_sync.DEFAULT_REVIEW_BATCH_SIZE, 5)
+        self.assertEqual(learn_sync.DEFAULT_MAX_REVIEW, 20)
+        self.assertEqual(learn_sync.DEFAULT_LLM_TIMEOUT_S, 55.0)
+        self.assertEqual(learn_sync.DEFAULT_TIME_BUDGET_S, 105.0)
+
+        prev_env = os.environ.pop("DROVER_LEARN_LLM_REASONING_EFFORT", None)
+        orig_env_files = learn_sync.DEFAULT_ENV_FILES
+        try:
+            learn_sync.DEFAULT_ENV_FILES = ()
+            self.assertEqual(learn_sync.resolve_reasoning_effort("gpt-6.2-astra"), "low")
+            self.assertEqual(learn_sync.resolve_reasoning_effort("gpt-6.1-sol"), "low")
+            self.assertEqual(learn_sync.resolve_reasoning_effort("gpt-6-luna"), "")
+            os.environ["DROVER_LEARN_LLM_REASONING_EFFORT"] = "off"
+            self.assertEqual(learn_sync.resolve_reasoning_effort("gpt-6.2-astra"), "")
+            os.environ["DROVER_LEARN_LLM_REASONING_EFFORT"] = "medium"
+            self.assertEqual(learn_sync.resolve_reasoning_effort("gpt-6-luna"), "medium")
+        finally:
+            learn_sync.DEFAULT_ENV_FILES = orig_env_files
+            if prev_env is None:
+                os.environ.pop("DROVER_LEARN_LLM_REASONING_EFFORT", None)
+            else:
+                os.environ["DROVER_LEARN_LLM_REASONING_EFFORT"] = prev_env
+
+        # _post_chat_completions retries once without reasoning_effort on HTTP 400 mentioning reasoning
+        sent_payloads = []
+
+        class _FakeResp:
+            def __init__(self, obj):
+                self._raw = json.dumps(obj).encode("utf-8")
+            def read(self):
+                return self._raw
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        class _FakeOpener:
+            def open(self, req, timeout=None):
+                body = json.loads(req.data.decode("utf-8"))
+                sent_payloads.append((body, timeout))
+                if len(sent_payloads) == 1:
+                    raise urllib.error.HTTPError(
+                        req.full_url,
+                        400,
+                        "Bad Request",
+                        {},
+                        io.BytesIO(b'{"error":{"message":"unsupported parameter: reasoning_effort"}}'),
+                    )
+                return _FakeResp({"choices": [{"message": {"content": '{"results":[]}'}}]})
+
+        orig_build = urllib.request.build_opener
+        try:
+            urllib.request.build_opener = lambda *a, **kw: _FakeOpener()
+            out = learn_sync._post_chat_completions(
+                "https://api.example.com/v1",
+                "k",
+                {"model": "custom-model", "reasoning_effort": "low", "messages": []},
+                timeout=30.0,
+            )
+            self.assertIn("choices", out)
+            self.assertEqual(len(sent_payloads), 2)
+            self.assertEqual(sent_payloads[0][0].get("reasoning_effort"), "low")
+            self.assertNotIn("reasoning_effort", sent_payloads[1][0])
+            self.assertEqual(sent_payloads[0][1], 30.0)
+        finally:
+            urllib.request.build_opener = orig_build
+
+        # Watchdog self-heal uses 130s timeout for learn collector (covers bounded 105s run budget)
+        calls = []
+        orig_req = watchdog_collect.request
+        try:
+            def fake_req(addr, path, data=None, timeout=15):
+                calls.append((path, data, timeout))
+                if path == "health/collectors":
+                    return {"collectors": [{"name": "learn", "running": False}]}
+                return {"completed": [data["name"]]}
+
+            watchdog_collect.request = fake_req
+            healed = watchdog_collect._try_self_heal_collectors(
+                "http://172.29.250.1:18097",
+                [{"key": "collector_fail:learn", "detail": "signal: killed"}],
+                max_wait_s=5.0,
+                poll_interval_s=1.0,
+                sleep_fn=lambda _: None,
+            )
+            self.assertTrue(healed)
+            refresh_calls = [c for c in calls if c[0] == "collectors/refresh"]
+            self.assertEqual(refresh_calls, [("collectors/refresh", {"name": "learn"}, 130)])
+        finally:
+            watchdog_collect.request = orig_req
+
 
 
 

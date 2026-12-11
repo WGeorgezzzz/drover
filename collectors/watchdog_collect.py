@@ -564,7 +564,7 @@ def _try_self_heal_collectors(
     for name in targets:
         if name in running_seen:
             continue
-        timeout = 130 if name == "quota" else 90
+        timeout = 130 if name in ("quota", "learn") else 90
         try:
             request(addr, "collectors/refresh", {"name": name}, timeout=timeout)
             acted = True
