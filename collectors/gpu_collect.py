@@ -10,7 +10,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
-from common import parser, post, request, run
+from common import colab_argv, parser, post, request, run
 
 RSI_STATE_DB = Path("/opt/drover/research_engine/state.sqlite3")
 
@@ -293,6 +293,17 @@ def parse_colab_sessions(text):
     return gpus
 
 
+def _run_colab_with_retry(colab_bin, sub_args, timeout=25, attempts=2):
+    argv = colab_argv(colab_bin, sub_args)
+    last_exc = None
+    for _ in range(max(1, attempts)):
+        try:
+            return run(argv, timeout)
+        except Exception as exc:
+            last_exc = exc
+    raise last_exc
+
+
 def poll_colab_host(args, existing_hosts, auth_mode=""):
     colab_bin = find_colab_bin()
     if not colab_bin:
@@ -300,7 +311,7 @@ def poll_colab_host(args, existing_hosts, auth_mode=""):
     is_win = os.name == "nt"
     if not auth_mode:
         auth_mode = "oauth2" if is_win else "adc"
-    base_cmd = [colab_bin] + (["--auth=" + auth_mode] if auth_mode != "oauth2" else [])
+    auth_args = ["--auth=" + auth_mode] if auth_mode != "oauth2" else []
     host_id = "host-colab-win" if is_win else "host-colab-cloud"
     host_name = "Colab (本机 · Windows)" if is_win else "Colab (云端 · ADC)"
     host_spec = {
@@ -314,12 +325,12 @@ def poll_colab_host(args, existing_hosts, auth_mode=""):
         "status": "online",
     }
     try:
-        usage_raw = run([*base_cmd, "usage"], 20)
+        usage_raw = _run_colab_with_retry(colab_bin, [*auth_args, "usage"], timeout=25, attempts=2)
         usage = parse_colab_usage(usage_raw)
     except Exception as exc:
         return (host_name, "offline", f"usage err: {type(exc).__name__}")
     try:
-        sess_raw = run([*base_cmd, "sessions"], 20)
+        sess_raw = _run_colab_with_retry(colab_bin, [*auth_args, "sessions"], timeout=25, attempts=2)
         gpus = parse_colab_sessions(sess_raw)
     except Exception:
         gpus = []

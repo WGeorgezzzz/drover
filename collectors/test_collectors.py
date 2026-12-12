@@ -740,6 +740,98 @@ class CollectorTests(unittest.TestCase):
         finally:
             watchdog_collect.request = orig_req
 
+    def test_colab_argv_ipv4_first_shim_and_retry(self):
+        import os
+        import sys
+        import types
+        import common
+        import gpu_collect
+
+        # 1. POSIX Python colab CLI script wraps via shebang interpreter with IPv4-first getaddrinfo shim
+        with tempfile.TemporaryDirectory() as tmp:
+            shim_bin = Path(tmp) / "colab"
+            shim_bin.write_text(
+                f"#!{sys.executable}\nimport sys\nfrom colab_cli.cli import main\nsys.exit(main())\n",
+                encoding="utf-8",
+            )
+            argv = common.colab_argv(str(shim_bin), ["--auth=adc", "usage"])
+            if os.name != "nt":
+                self.assertEqual(argv[0], sys.executable)
+                self.assertEqual(argv[1], "-c")
+                self.assertIn("AF_INET", argv[2])
+                self.assertEqual(argv[3:], ["--auth=adc", "usage"])
+            else:
+                self.assertEqual(argv, [str(shim_bin), "--auth=adc", "usage"])
+
+            # Non-Python binary falls back untouched
+            other_bin = Path(tmp) / "colab-bin"
+            other_bin.write_bytes(b"\x7fELFbinary")
+            self.assertEqual(
+                common.colab_argv(str(other_bin), ["--auth=adc", "usage"]),
+                [str(other_bin), "--auth=adc", "usage"],
+            )
+
+        # 2. gpu_collect.poll_colab_host retries once on transient usage timeout and posts heartbeat
+        calls = []
+        posted = []
+        orig_find = gpu_collect.find_colab_bin
+        orig_run = gpu_collect.run
+        orig_post = gpu_collect.post
+        try:
+            gpu_collect.find_colab_bin = lambda: "/tmp/nonexistent-colab-mock"
+            def fake_gpu_run(argv, timeout=30):
+                calls.append((argv, timeout))
+                if len(calls) == 1:
+                    raise TimeoutError("transient ipv6 stall")
+                if "usage" in argv:
+                    return "Current balance: 2421.36 compute units\nUsage rate: 0.00/hr\nActive assignments: 0\n"
+                return "[colab] No active sessions found on server.\n"
+
+            gpu_collect.run = fake_gpu_run
+            gpu_collect.post = lambda a, path, data: posted.append((path, data))
+            fake_args = types.SimpleNamespace(addr="http://127.0.0.1:18097", dry_run=False)
+            res = gpu_collect.poll_colab_host(fake_args, [{"id": "host-colab-cloud"}], auth_mode="adc")
+            self.assertIsNotNone(res)
+            self.assertEqual(res[1], "online")
+            self.assertEqual(len(calls), 3)  # usage fail + usage retry ok + sessions ok
+            self.assertEqual(calls[0][1], 25)
+            self.assertEqual(len(posted), 1)
+            self.assertEqual(posted[0][0], "hosts/host-colab-cloud/heartbeat")
+            self.assertEqual(posted[0][1]["status"], "online")
+        finally:
+            gpu_collect.find_colab_bin = orig_find
+            gpu_collect.run = orig_run
+            gpu_collect.post = orig_post
+
+        # 3. quota_collect.colab_snapshot retries once on transient timeout and parses CU balance
+        q_calls = []
+        orig_q_run = quota_collect.run
+        orig_which = quota_collect.shutil.which
+        try:
+            quota_collect.shutil.which = lambda name: "/tmp/nonexistent-colab-mock" if name == "colab" else orig_which(name)
+            orig_is_file = Path.is_file
+            Path.is_file = lambda self: True if str(self) == "/tmp/nonexistent-colab-mock" else orig_is_file(self)
+            try:
+                def fake_q_run(argv, timeout=30):
+                    q_calls.append((argv, timeout))
+                    if len(q_calls) == 1:
+                        raise TimeoutError("transient stall")
+                    return "Current balance: 2421.36 compute units\nUsage rate: 0.00/hr\nActive assignments: 0\n"
+
+                quota_collect.run = fake_q_run
+                snap = quota_collect.colab_snapshot()
+                self.assertIsNotNone(snap)
+                self.assertEqual(snap["provider"], "colab")
+                self.assertEqual(snap["stale"], 0)
+                self.assertIn("2,421.36 CU", snap["remaining_text"])
+                self.assertEqual(len(q_calls), 2)
+                self.assertEqual(q_calls[0][1], 25)
+            finally:
+                Path.is_file = orig_is_file
+        finally:
+            quota_collect.run = orig_q_run
+            quota_collect.shutil.which = orig_which
+
 
 
 

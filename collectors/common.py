@@ -4,9 +4,49 @@ import datetime as dt
 import hashlib
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+_COLAB_IPV4_SHIM = (
+    "import socket, sys\n"
+    "_orig = socket.getaddrinfo\n"
+    "def _ipv4_first(*a, **kw):\n"
+    "    res = _orig(*a, **kw)\n"
+    "    return [r for r in res if r[0] == socket.AF_INET] + [r for r in res if r[0] != socket.AF_INET]\n"
+    "socket.getaddrinfo = _ipv4_first\n"
+    "from colab_cli.cli import main\n"
+    "sys.argv = ['colab', *sys.argv[1:]]\n"
+    "sys.exit(main())\n"
+)
+
+
+def colab_argv(colab_bin, sub_args):
+    """Build argv for colab CLI, preferring IPv4-first DNS on POSIX Python shims.
+
+    Avoids 20s+ stalls when dual-stack Google endpoints return unreachable IPv6
+    AAAA records ahead of IPv4 A records (urllib3/requests has no Happy Eyeballs).
+    """
+    if os.name != "nt" and colab_bin:
+        try:
+            p = Path(colab_bin)
+            if p.is_file():
+                head = p.read_bytes()[:512].decode("utf-8", errors="ignore")
+                lines = head.splitlines()
+                if lines and lines[0].startswith("#!") and "from colab_cli.cli import main" in head:
+                    shebang = shlex.split(lines[0][2:].strip())
+                    if shebang:
+                        interp = shebang[0]
+                        if Path(interp).name == "env" and len(shebang) >= 2:
+                            interp = shutil.which(shebang[1]) or ""
+                        if interp and Path(interp).is_file() and "python" in Path(interp).name.lower():
+                            return [interp, "-c", _COLAB_IPV4_SHIM, *sub_args]
+        except OSError:
+            pass
+    return [colab_bin, *sub_args]
 
 
 def parser(description):

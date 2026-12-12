@@ -8,7 +8,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from common import parser, post, run
+from common import colab_argv, parser, post, run
 
 PASEO_USAGE_ATTEMPTS = (
     (["--refresh", "--json"], 40),
@@ -332,10 +332,16 @@ def colab_snapshot() -> dict | None:
     if not colab_bin:
         return None
     is_win = os.name == "nt"
-    cmd = [colab_bin, "usage"] if is_win else [colab_bin, "--auth=adc", "usage"]
-    try:
-        raw = run(cmd, timeout=20)
-    except Exception:
+    sub_args = ["usage"] if is_win else ["--auth=adc", "usage"]
+    cmd = colab_argv(colab_bin, sub_args)
+    raw = None
+    for _ in range(2):
+        try:
+            raw = run(cmd, timeout=25)
+            break
+        except Exception:
+            raw = None
+    if not raw:
         return None
     bal_m = re.search(r"Current balance:\s*([0-9.]+)", raw, re.I)
     if not bal_m:

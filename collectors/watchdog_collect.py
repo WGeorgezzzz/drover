@@ -40,6 +40,7 @@ INBOX_SYNC_STALE_MIN = 30.0
 INFOHUB_POLL_STALE_MIN = 60.0
 
 SYNCED_COLLECTORS = (
+    "common.py",
     "cockpit_sync.py",
     "gpu_collect.py",
     "infohub_refresh.py",
