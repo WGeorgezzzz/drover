@@ -434,6 +434,35 @@ export function classifyResearchLine(study, dynamicAnchors = [], campaignMeta = 
     }
   }
 
+  // Standalone ACL 2027 & active v3_focus research campaigns always get their own top-level direction
+  // instead of being swallowed by legacy broad keyword buckets (e.g. "intact", "any2sim", "tactile").
+  const isLegacyMergedCoreSlug =
+    slug.startsWith("newton-") ||
+    slug.startsWith("omniphys") ||
+    slug.startsWith("dex-") ||
+    slug.startsWith("vt-jepa") ||
+    slug.startsWith("rgbd-intact") ||
+    slug.startsWith("intact-dagger") ||
+    slug.startsWith("wm-jacobian") ||
+    slug.startsWith("modality-shortcut") ||
+    slug.startsWith("phys-graph-jepa");
+  if (
+    slug &&
+    !isLegacyMergedCoreSlug &&
+    cmeta?.project_kind !== "engineering" &&
+    cmeta?.project_kind !== "competition" &&
+    (slug.startsWith("acl2027-") ||
+      slug.startsWith("acl-") ||
+      slug.startsWith("stateful-agent-") ||
+      slug.startsWith("manifold-active-") ||
+      slug.startsWith("geom-arclength-") ||
+      slug.startsWith("contact-promax-") ||
+      Boolean(cmeta?.in_v3_focus))
+  ) {
+    const ownSlug = slugifyLineKey(slug);
+    if (ownSlug) return `auto-${ownSlug}`;
+  }
+
   // Explicit custom track_id isolates distinct research directions into their own top-level heading
   if (trackId && !CORE_LINE_DEFS.some((d) => d.id === trackId)) {
     const tSlug = slugifyLineKey(trackId);
@@ -886,7 +915,10 @@ export function matchSessionToLines(session, lines) {
       if (hay.includes(uid)) matched.add(l.id);
     } else if (l.id.startsWith("auto-") || l.id.startsWith("track-")) {
       const key = l.id.replace(/^(?:auto|track)-/, "");
-      if (key.length >= 4 && hay.includes(key)) matched.add(l.id);
+      const shortPrefix = key.slice(0, 14);
+      if ((key.length >= 4 && hay.includes(key)) || (shortPrefix.length >= 10 && hay.includes(shortPrefix))) {
+        matched.add(l.id);
+      }
     }
   }
   return [...matched];
@@ -1037,21 +1069,27 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     compSlugToLine.set(cid, lid);
   }
 
-  // Register any brand-new dynamic anchors
+  // Register any brand-new dynamic anchors (including active v3_focus campaigns)
   for (const a of anchors) {
-    const uid = String(a.uid || "").toUpperCase();
-    const meta = campaignMeta[uid.toLowerCase()] || null;
+    const rawUid = String(a.uid || "").trim();
+    const lowUid = rawUid.toLowerCase();
+    const isRsiAnchor = lowUid.startsWith("rsi-");
+    const slug = isRsiAnchor ? lowUid.slice(4) : lowUid;
+    const meta = campaignMeta[slug] || null;
     const mapped = classifyResearchLine(
-      { id: `ark-wam-study-${uid.toLowerCase()}`, dataset_task: a.title || uid },
+      { id: isRsiAnchor ? lowUid : `ark-wam-study-${lowUid}`, dataset_task: a.title || rawUid },
       [],
       campaignMeta,
     );
-    ensureDynamicLine(
+    const line = ensureDynamicLine(
       mapped,
-      localizeStudyTitle({ id: uid, dataset_task: a.title || uid }, null, campaignMeta),
+      localizeStudyTitle({ id: isRsiAnchor ? lowUid : rawUid, dataset_task: a.title || rawUid }, null, campaignMeta),
       meta,
       a.title || "动态研究方向",
     );
+    if (meta?.in_v3_focus) {
+      line.inV3Focus = true;
+    }
   }
 
   // Assign studies; attach localized Chinese titles and build dynamic slug -> direction index
@@ -1072,9 +1110,21 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
     !s || s.startsWith("_") || s.startsWith(".") || s.startsWith("overleaf_");
 
   for (const [slug, meta] of Object.entries(campaignMeta)) {
-    if (isInternalMetaSlug(slug) || slugToLine.has(slug)) continue;
-    const lid = classifyResearchLine({ id: `rsi-${slug}`, dataset_task: meta?.title || slug }, anchors, campaignMeta);
-    slugToLine.set(slug, lid);
+    if (isInternalMetaSlug(slug)) continue;
+    let lid = slugToLine.get(slug);
+    if (!lid) {
+      lid = classifyResearchLine({ id: `rsi-${slug}`, dataset_task: meta?.title || slug }, anchors, campaignMeta);
+      slugToLine.set(slug, lid);
+    }
+    if (meta?.in_v3_focus && lid) {
+      const line = ensureDynamicLine(
+        lid,
+        localizeStudyTitle({ id: `rsi-${slug}`, dataset_task: meta?.title || slug }, null, campaignMeta),
+        meta,
+        meta?.summary || "自动科研活跃课题",
+      );
+      line.inV3Focus = true;
+    }
   }
 
   const resolveCampaignTargets = (item, { strictCampaigns = false } = {}) => {
@@ -1191,6 +1241,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       (l) =>
         l.kind === "engineering" ||
         l.kind === "competition" ||
+        Boolean(l.inV3Focus) ||
         studies.length === 0 ||
         l.studies.length > 0 ||
         l.sessions.length > 0 ||
@@ -1265,10 +1316,18 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
           (s.research_mode === "parallel-fanout" ||
             s.research_mode === "route-race" ||
             s.research_mode === "compete" ||
-            /自动科研|自动研究|自动工程|自动比赛|并行科研|并行续跑|永动闭环|竞速:|赛马｜|auto[-_\s]?research|eng-ship|compete-loop|track-[a-z]|m3\.5|m4[a-z]|rsi/i.test(
+            s.research_mode === "v3-pi" ||
+            s.research_mode === "v3-paper" ||
+            /v3-pi|自动科研|自动研究|自动工程|自动比赛|并行科研|并行续跑|永动闭环|竞速:|赛马｜|auto[-_\s]?research|eng-ship|compete-loop|track-[a-z]|m3\.5|m4[a-z]|rsi/i.test(
               `${s.title || ""} ${s.cwd || ""}`,
             )),
       );
+      const hasV3Focus =
+        Boolean(l.inV3Focus) ||
+        l.studies.some((st) => {
+          const sl = String(st?.id || "").toLowerCase().replace(/^rsi-/, "");
+          return Boolean(campaignMeta[sl]?.in_v3_focus);
+        });
 
       // Build live parallel research tracks from real route-race / coordinator Paseo sessions & GPU leases
       const researchTracks = [];
@@ -1366,7 +1425,7 @@ export function buildDynamicResearchLines(studies = [], liveData = null) {
       );
       const isAutoResearching = isTeamNonAutoEng
         ? false
-        : (l.autoSchedules.length > 0 || hasAutoSession || hasRsiLeaseJob || hasEngLive || hasCompLive);
+        : (hasV3Focus || l.autoSchedules.length > 0 || hasAutoSession || hasRsiLeaseJob || hasEngLive || hasCompLive);
       return {
         ...l,
         armsTotal,

@@ -86,6 +86,8 @@ type campaignMeta struct {
 	Domain          string `json:"domain,omitempty"`
 	ProjectKind     string `json:"project_kind,omitempty"` // research | engineering | competition
 	LifecycleState  string `json:"lifecycle_state,omitempty"`
+	Stage           string `json:"stage,omitempty"`
+	InV3Focus       bool   `json:"in_v3_focus,omitempty"`
 	hasCampaignCfg  bool
 }
 
@@ -156,7 +158,7 @@ func (s *Server) researchLiveRoutes() {
 			return sessions[i].UpdatedAt > sessions[j].UpdatedAt
 		})
 
-		anchors := readRSICampaignAnchors()
+		anchors := readRSICampaignAnchors(campaignsDir, campaignMetaMap)
 		autoSchedules := readPaseoAutoResearchSchedules(knownSlugs, campaignMetaMap, lcStates)
 		competitions := readLiveCompetitions(campaignsDir)
 		engineeringProjects := readLiveEngineeringProjects(workspaceProjectsRoot(), sessions, runningJobs, autoSchedules)
@@ -975,6 +977,52 @@ func readCampaignLifecycleDetails(dir string) map[string]lifecycleDetailEntry {
 	return out
 }
 
+func readV3FocusCampaigns(dir string) map[string]bool {
+	out := map[string]bool{}
+	if dir == "" {
+		dir = researchCampaignsDir()
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "_v3", "v3_focus.json"))
+	if err != nil {
+		return out
+	}
+	var payload struct {
+		Campaigns []string `json:"campaigns"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return out
+	}
+	for _, c := range payload.Campaigns {
+		k := strings.ToLower(strings.TrimSpace(c))
+		if k != "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func mapYAMLStatusToLifecycle(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case s == "" :
+		return ""
+	case s == "active" || s == "running" || s == "explore" || s == "needs_pivot" || s == "pivot" || s == "audit" || strings.HasPrefix(s, "paper_"):
+		return "ACTIVE"
+	case s == "pilot":
+		return "PILOT"
+	case s == "paused":
+		return "PAUSED"
+	case s == "completed" || s == "done" || s == "merged":
+		return "COMPLETED"
+	case s == "demoted_infra" || s == "downgraded_base":
+		return "DEMOTED_INFRA"
+	case s == "stopped" || s == "terminated" || s == "terminated_falsified" || s == "dropped":
+		return "TERMINATED_FALSIFIED"
+	default:
+		return ""
+	}
+}
+
 func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]campaignMeta {
 	if dir == "" {
 		dir = researchCampaignsDir()
@@ -984,6 +1032,8 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 		return nil
 	}
 	lcDetails := readCampaignLifecycleDetails(dir)
+	v3Focus := readV3FocusCampaigns(dir)
+	cstLoc := time.FixedZone("CST", 8*3600)
 	out := map[string]campaignMeta{}
 	for _, ent := range entries {
 		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") || strings.HasPrefix(ent.Name(), "_") || strings.HasPrefix(strings.ToLower(ent.Name()), "overleaf_") {
@@ -991,7 +1041,7 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 		}
 		slug := strings.ToLower(ent.Name())
 		cdir := filepath.Join(dir, ent.Name())
-		meta := campaignMeta{Slug: slug, ProjectKind: "research"}
+		meta := campaignMeta{Slug: slug, ProjectKind: "research", InV3Focus: v3Focus[slug]}
 		if st, ok := lcStates[slug]; ok && st != "" {
 			meta.LifecycleState = st
 		}
@@ -1007,6 +1057,11 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 			meta.Summary = compactRunes(parseSimpleYAMLField(s, "summary", "dataset_task"), 140)
 			meta.DirectionID = parseSimpleYAMLField(s, "direction_id", "direction")
 			meta.DirectionTitle = compactRunes(parseSimpleYAMLField(s, "direction_title"), 48)
+			meta.Stage = strings.ToLower(strings.TrimSpace(parseSimpleYAMLField(s, "stage")))
+			if yamlLC := mapYAMLStatusToLifecycle(parseSimpleYAMLField(s, "status")); yamlLC != "" {
+				// v3 campaign.yaml status is authoritative over legacy lifecycle_state.json
+				meta.LifecycleState = yamlLC
+			}
 			if dom := compactRunes(parseSimpleYAMLField(s, "domain"), 24); dom != "" {
 				meta.Domain = dom
 			}
@@ -1024,6 +1079,9 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 			if meta.Domain == "" {
 				meta.Domain = "工程系统"
 			}
+		}
+		if meta.InV3Focus && (meta.LifecycleState == "" || meta.LifecycleState == "TERMINATED_FALSIFIED" || meta.LifecycleState == "PAUSED") {
+			meta.LifecycleState = "ACTIVE"
 		}
 		if strings.HasPrefix(slug, "any2sim") {
 			meta.ProjectKind = "engineering"
@@ -1075,6 +1133,18 @@ func readCampaignMetadataMap(dir string, lcStates map[string]string) map[string]
 			}
 			if strings.TrimSpace(det.UpdatedAtCST) != "" && strings.TrimSpace(det.UpdatedAtCST) > meta.UpdatedAtCST {
 				meta.UpdatedAtCST = strings.TrimSpace(det.UpdatedAtCST)
+			}
+		}
+		// Fallback UpdatedAtCST to newest v3 artifact mtime when legacy status_card.json is absent
+		if meta.UpdatedAtCST == "" {
+			var newest time.Time
+			for _, fn := range []string{"exp_graph.json", "campaign_report.md", "handoff.md", "campaign.yaml"} {
+				if mt := fileMtime(filepath.Join(cdir, fn)); mt.After(newest) {
+					newest = mt
+				}
+			}
+			if !newest.IsZero() {
+				meta.UpdatedAtCST = newest.In(cstLoc).Format("2006-01-02 15:04") + " CST"
 			}
 		}
 		// Prefer fresh per-round progress over stale kickoff summary when available
@@ -1173,7 +1243,18 @@ func readPaseoAutoResearchSchedules(knownSlugs []string, metaMap map[string]camp
 		}
 		campaigns, isFanout := expandFanoutScheduleCampaigns(item.Prompt, knownSlugs, metaMap, lcStates)
 		if !isFanout {
-			campaigns = filterRunnableSlugs(extractCampaignSlugs(item.Name+" "+item.Prompt, knownSlugs), lcStates)
+			if schedKind == "research" && strings.Contains(strings.ToLower(item.Prompt+" "+item.Name), "research_v3") {
+				v3Slugs := []string{}
+				for _, slug := range knownSlugs {
+					if m, ok := metaMap[slug]; ok && m.InV3Focus && m.ProjectKind == "research" {
+						v3Slugs = append(v3Slugs, slug)
+					}
+				}
+				campaigns = v3Slugs
+				isFanout = len(v3Slugs) > 0
+			} else {
+				campaigns = filterRunnableSlugs(extractCampaignSlugs(item.Name+" "+item.Prompt, knownSlugs), lcStates)
+			}
 		}
 		out = append(out, liveAutoSchedule{
 			ID:         item.ID,
@@ -1194,14 +1275,44 @@ func readPaseoAutoResearchSchedules(knownSlugs []string, metaMap map[string]camp
 	return out
 }
 
-func readRSICampaignAnchors() []dynamicAnchor {
+func readRSICampaignAnchors(campaignsDir string, metaMap map[string]campaignMeta) []dynamicAnchor {
+	out := []dynamicAnchor{}
+	seen := map[string]bool{}
+	// First surface all active v3_focus campaigns so newly launched tracks appear immediately on /research
+	v3Focus := readV3FocusCampaigns(campaignsDir)
+	v3Slugs := make([]string, 0, len(v3Focus))
+	for s := range v3Focus {
+		v3Slugs = append(v3Slugs, s)
+	}
+	sort.Strings(v3Slugs)
+	for _, slug := range v3Slugs {
+		m := metaMap[slug]
+		title := m.DirectionTitle
+		if title == "" {
+			title = m.Title
+		}
+		if title == "" {
+			title = slug
+		}
+		uid := "rsi-" + slug
+		seen[uid] = true
+		out = append(out, dynamicAnchor{
+			Kind:      "auto_research",
+			UID:       uid,
+			Title:     title,
+			Status:    "active",
+			Priority:  "P0",
+			UpdatedAt: m.UpdatedAtCST,
+			Tags:      []string{"rsi", "v3_focus"},
+		})
+	}
 	dbPath := rsiStateDBPath()
 	if _, err := os.Stat(dbPath); err != nil {
-		return nil
+		return out
 	}
 	conn, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath)+"?mode=ro")
 	if err != nil {
-		return nil
+		return out
 	}
 	defer conn.Close()
 	rows, err := conn.Query(`
@@ -1211,18 +1322,22 @@ func readRSICampaignAnchors() []dynamicAnchor {
 		LIMIT 30
 	`)
 	if err != nil {
-		return nil
+		return out
 	}
 	defer rows.Close()
-	out := []dynamicAnchor{}
 	for rows.Next() {
 		var cid, title, status, upd string
 		if rows.Scan(&cid, &title, &status, &upd) != nil {
 			continue
 		}
+		uid := "rsi-" + cid
+		if seen[uid] {
+			continue
+		}
+		seen[uid] = true
 		out = append(out, dynamicAnchor{
 			Kind:      "auto_research",
-			UID:       "rsi-" + cid,
+			UID:       uid,
 			Title:     title,
 			Status:    status,
 			Priority:  "P1",

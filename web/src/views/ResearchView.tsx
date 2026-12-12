@@ -314,6 +314,7 @@ export default function ResearchView() {
         const lid = classifyResearchLine(
           { id: `rsi-${m.campaign_id}`, dataset_task: m.title || m.dataset_task || m.campaign_id },
           liveData?.anchors || [],
+          liveData?.campaign_meta || null,
         );
         if (lid === line.id && !seen.has(m.dir_name)) {
           seen.add(m.dir_name);
@@ -482,7 +483,7 @@ export default function ResearchView() {
           String(st.id || "").toLowerCase() === `rsi-${key}`),
     );
     if (targetStudy) {
-      const lid = classifyResearchLine(targetStudy, liveData?.anchors || []);
+      const lid = classifyResearchLine(targetStudy, liveData?.anchors || [], liveData?.campaign_meta || null);
       setActiveLineId(lid);
       setDetailTab("map");
       select(targetStudy.id);
