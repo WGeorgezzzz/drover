@@ -832,6 +832,56 @@ class CollectorTests(unittest.TestCase):
             quota_collect.run = orig_q_run
             quota_collect.shutil.which = orig_which
 
+    def test_research_sync_remote_ps_filters_shell_utilities(self):
+        import shlex
+        import subprocess
+        import sys
+        import types
+
+        captured_py = []
+        orig_run = research_sync.subprocess.run
+        try:
+            def fake_ssh_run(cmd, **kw):
+                # Extract the python3 -c <script> payload passed over ssh
+                remote_cmd = cmd[-1]
+                tokens = shlex.split(remote_cmd)
+                self.assertEqual(tokens[:2], ["python3", "-c"])
+                captured_py.append(tokens[2])
+                return types.SimpleNamespace(returncode=0, stdout='{"dirs":[],"live_jobs":[]}')
+
+            research_sync.subprocess.run = fake_ssh_run
+            research_sync._scan_one_remote_host("4090-1", ["/tmp/nonexistent-root"])
+        finally:
+            research_sync.subprocess.run = orig_run
+
+        self.assertEqual(len(captured_py), 1)
+        script = captured_py[0]
+
+        # Execute the generated remote probe locally with stubbed ps/nvidia-smi commands
+        stub = (
+            "import types, subprocess as _sp\n"
+            "def _fake_run(argv, **kw):\n"
+            "  if argv and argv[0] == 'ps':\n"
+            "    out = '\\n'.join([\n"
+            "      '101 50 tail -f /data/wqz/proj-a/runs/arm1/train_log.txt',\n"
+            "      '102 40 /usr/bin/cat /data/wqz/proj-a/eval_foo.py',\n"
+            "      '103 30 ls -la /data/wqz/proj-a/runs/arm2/run_arm.sh',\n"
+            "      '104 20 tmux attach -t train_proj',\n"
+            "      '105 90 python3 /data/wqz/proj-a/train_policy.py --arm arm_real --device cuda:2',\n"
+            "    ])\n"
+            "    return types.SimpleNamespace(returncode=0, stdout=out)\n"
+            "  return types.SimpleNamespace(returncode=0, stdout='')\n"
+            "_sp.run = _fake_run\n"
+        )
+        proc = subprocess.run([sys.executable, "-c", stub + script], capture_output=True, text=True, check=True)
+        payload = json.loads(proc.stdout)
+        jobs = payload["live_jobs"]
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["pid"], "105")
+        self.assertEqual(jobs[0]["arm"], "arm_real")
+        self.assertEqual(jobs[0]["gpu"], "2")
+
+
 
 
 
