@@ -251,6 +251,76 @@ def _has_running_repair_agent() -> bool:
 
 
 SELF_HEAL_COLLECTORS = ("gpu", "quota", "cockpit", "intact", "research", "learn")
+PASEO_QUOTA_PROVIDERS = frozenset({"codex", "claude", "agy"})
+PASEO_AUTH_PROBLEM_KINDS = frozenset({"rejected", "unauthenticated", "auth_required", "expired", "login_required"})
+PASEO_AUTH_HTTP_STATUSES = frozenset({401, 403})
+
+
+def _extract_paseo_auth_rejections(docs: list[dict] | None) -> dict[str, dict]:
+    """Parse Paseo usage JSON and return providers whose upstream auth was rejected (401/403)."""
+    by_prov: dict[str, dict] = {}
+    for entry in docs or []:
+        if not isinstance(entry, dict):
+            continue
+        src = str(entry.get("sourceId") or "").lower()
+        prov = "agy" if src == "antigravity" else src
+        if prov not in PASEO_QUOTA_PROVIDERS:
+            continue
+        info = by_prov.setdefault(prov, {"available_count": 0, "rejected": []})
+        report = entry.get("report") or {}
+        status = report.get("status")
+        if status == "available":
+            info["available_count"] += 1
+            continue
+        if status != "unavailable":
+            continue
+        problem = report.get("problem") or {}
+        if not problem:
+            for le in entry.get("loginErrors") or []:
+                cand = ((le or {}).get("report") or {}).get("problem") or {}
+                if cand:
+                    problem = cand
+                    break
+        kind = str(problem.get("kind") or "").lower()
+        http_status = problem.get("status")
+        if kind not in PASEO_AUTH_PROBLEM_KINDS and http_status not in PASEO_AUTH_HTTP_STATUSES:
+            continue
+        acct = str((entry.get("account") or {}).get("label") or "").strip()
+        raw_id = str(entry.get("id") or "")
+        short_id = raw_id.split(":", 1)[1][:6] if ":" in raw_id else ""
+        parts = [p for p in (f"HTTP {http_status}" if http_status else "", kind) if p]
+        detail = " ".join(parts) or "auth rejected"
+        reason = f"{acct} 认证被拒 ({detail})" if acct else f"上游认证被拒 ({detail})"
+        info["rejected"].append((acct, short_id, reason))
+    return by_prov
+
+
+def _paseo_auth_rejections() -> dict[str, dict]:
+    """Read cached Paseo usage status (fast, no upstream refresh) to detect 401/403 auth expiry."""
+    paseo = shutil.which("paseo")
+    if not paseo:
+        return {}
+    try:
+        proc = subprocess.run([paseo, "usage", "--json"], capture_output=True, text=True, timeout=15)
+        raw = (proc.stdout or "").strip()
+        if "[" not in raw:
+            return {}
+        docs = json.loads(raw[raw.index("[") :])
+        return _extract_paseo_auth_rejections(docs)
+    except Exception:
+        return {}
+
+
+def _match_paseo_auth_rejection(prov: str, account_label: str, rejections: dict[str, dict]) -> str | None:
+    info = rejections.get(prov)
+    if not info or not info.get("rejected"):
+        return None
+    for acct, short_id, reason in info["rejected"]:
+        if (acct and acct in account_label) or (short_id and short_id in account_label):
+            return reason
+    if int(info.get("available_count") or 0) == 0:
+        return info["rejected"][0][2]
+    return None
 
 
 def _spawn_repair_agent(auto_issues: list[dict], ext_issues: list[dict], check_running: bool = True) -> tuple[bool, str]:
@@ -356,11 +426,23 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
     # 2. Quota freshness
     try:
         quotas = request(addr, "quota")
+        paseo_rejections: dict[str, dict] | None = None
         for q in quotas or []:
             if int(q.get("stale") or 0) != 1:
                 continue
+            prov = str(q.get("provider") or "").lower()
             label = str(q.get("account_label") or q.get("provider") or "unknown")
             is_win_edge = ("本机" in label) or ("Windows" in label)
+            if not is_win_edge and prov in PASEO_QUOTA_PROVIDERS:
+                if paseo_rejections is None:
+                    paseo_rejections = _paseo_auth_rejections()
+                auth_reason = _match_paseo_auth_rejection(prov, label, paseo_rejections)
+                if auth_reason:
+                    ext_issues.append({
+                        "key": f"quota_auth_rejected:{prov}:{label}",
+                        "detail": f"额度卡片「{label}」上游登录态失效（{auth_reason}，需人工重新登录；上次快照 captured_at={q.get('captured_at')}，{q.get('remaining_text')}）",
+                    })
+                    continue
             target = ext_issues if is_win_edge else auto_issues
             target.append({
                 "key": f"quota_stale:{q.get('provider')}:{label}",

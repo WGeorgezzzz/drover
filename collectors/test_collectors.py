@@ -881,6 +881,95 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(jobs[0]["arm"], "arm_real")
         self.assertEqual(jobs[0]["gpu"], "2")
 
+    def test_watchdog_classifies_paseo_auth_rejection_as_external(self):
+        import types
+
+        docs = [
+            {
+                "id": "codex:aaa97235-4b22-42a5-8b09-e5fcba9cc874",
+                "sourceId": "codex",
+                "account": {"label": "qiaozhiw1@gmail.com"},
+                "report": {"status": "unavailable", "problem": {"kind": "rejected", "status": 401, "refreshedBy": "codex"}},
+            },
+            {
+                "id": "antigravity:d5eea700",
+                "sourceId": "antigravity",
+                "report": {"status": "available", "windows": [{"id": "gemini-weekly", "usedPct": 1.0}]},
+            },
+            {
+                "id": "antigravity:beef0199",
+                "sourceId": "antigravity",
+                "report": {"status": "unavailable", "problem": {"kind": "rejected", "status": 401}},
+            },
+            {
+                "id": "claude:none",
+                "sourceId": "claude",
+                "report": {"status": "unavailable", "problem": {"kind": "network"}},
+            },
+        ]
+
+        # 1. Quota collector surfaces concise auth rejection notes only for auth errors
+        notes = quota_collect._paseo_auth_rejection_notes(docs)
+        self.assertEqual(notes, ["codex: HTTP 401 rejected", "agy: HTTP 401 rejected"])
+
+        # 2. Watchdog matcher routes auth-rejected single/specific cards to ext_issues, leaving healthy-provider cards auto-fixable
+        rejections = watchdog_collect._extract_paseo_auth_rejections(docs)
+        self.assertIn("401", watchdog_collect._match_paseo_auth_rejection("codex", "Codex (GPT-6.2 Astra)", rejections) or "")
+        self.assertIn("401", watchdog_collect._match_paseo_auth_rejection("agy", "Antigravity (云端 · beef01)", rejections) or "")
+        self.assertIsNone(watchdog_collect._match_paseo_auth_rejection("agy", "Antigravity (云端 · d5eea7)", rejections))
+        self.assertIsNone(watchdog_collect._match_paseo_auth_rejection("claude", "Claude Code (中转额度)", rejections))
+
+        # 3. End-to-end collect_checks routes Codex 401 stale card to ext_issues (no LLM repair spawn)
+        orig_req = watchdog_collect.request
+        orig_auth = watchdog_collect._paseo_auth_rejections
+        orig_db = watchdog_collect.DROVER_DB
+        orig_repo = watchdog_collect.REPO_DIR
+        orig_sub = watchdog_collect.subprocess.run
+        try:
+            now_iso = "2099-01-01T00:00:00Z"
+
+            def fake_req(addr, path, data=None, timeout=15):
+                if path == "health/collectors":
+                    return {"boot_at": "2026-01-01T00:00:00Z", "collectors": []}
+                if path == "quota":
+                    return [
+                        {
+                            "provider": "codex",
+                            "account_label": "Codex (GPT-6.2 Astra)",
+                            "captured_at": "2026-12-13T21:19:54.923Z",
+                            "remaining_text": "剩余 100.0% · 38,078 credits",
+                            "stale": 1,
+                        },
+                        {
+                            "provider": "agy",
+                            "account_label": "Antigravity (云端 · d5eea7)",
+                            "captured_at": "2026-12-13T21:19:54.923Z",
+                            "remaining_text": "剩余 99.0%",
+                            "stale": 1,
+                        },
+                    ]
+                if path == "hosts":
+                    return [{"id": "host-local", "name": "Contabo", "policy": "allowed", "last_seen_at": now_iso}]
+                return {}
+
+            watchdog_collect.request = fake_req
+            watchdog_collect._paseo_auth_rejections = lambda: rejections
+            watchdog_collect.DROVER_DB = Path("/nonexistent/drover.db")
+            watchdog_collect.REPO_DIR = Path("/nonexistent/repo")
+            watchdog_collect.subprocess.run = lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="active\n")
+
+            auto_issues, ext_issues = watchdog_collect.collect_checks("http://127.0.0.1:18097")
+            self.assertEqual([x["key"] for x in auto_issues], ["quota_stale:agy:Antigravity (云端 · d5eea7)"])
+            self.assertEqual([x["key"] for x in ext_issues], ["quota_auth_rejected:codex:Codex (GPT-6.2 Astra)"])
+            self.assertIn("HTTP 401", ext_issues[0]["detail"])
+        finally:
+            watchdog_collect.request = orig_req
+            watchdog_collect._paseo_auth_rejections = orig_auth
+            watchdog_collect.DROVER_DB = orig_db
+            watchdog_collect.REPO_DIR = orig_repo
+            watchdog_collect.subprocess.run = orig_sub
+
+
 
 
 

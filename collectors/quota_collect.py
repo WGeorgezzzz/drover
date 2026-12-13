@@ -16,6 +16,8 @@ PASEO_USAGE_ATTEMPTS = (
     (["--json"], 15),
 )
 PASEO_TARGET_SOURCES = ("codex", "claude", "agy", "antigravity")
+PASEO_AUTH_PROBLEM_KINDS = frozenset({"rejected", "unauthenticated", "auth_required", "expired", "login_required"})
+PASEO_AUTH_HTTP_STATUSES = frozenset({401, 403})
 
 LABELS = {
     "claude": "Claude Code (中转额度)",
@@ -166,12 +168,41 @@ def _parse_paseo_entries(docs):
     return out, has_retryable_gap
 
 
+def _paseo_auth_rejection_notes(docs):
+    notes = []
+    for entry in docs or []:
+        if not isinstance(entry, dict):
+            continue
+        src = str(entry.get("sourceId") or "").lower()
+        if src not in PASEO_TARGET_SOURCES:
+            continue
+        report = entry.get("report") or {}
+        if report.get("status") != "unavailable":
+            continue
+        problem = report.get("problem") or {}
+        if not problem:
+            for le in entry.get("loginErrors") or []:
+                cand = ((le or {}).get("report") or {}).get("problem") or {}
+                if cand:
+                    problem = cand
+                    break
+        kind = str(problem.get("kind") or "").lower()
+        http_status = problem.get("status")
+        if kind in PASEO_AUTH_PROBLEM_KINDS or http_status in PASEO_AUTH_HTTP_STATUSES:
+            prov = "agy" if src == "antigravity" else src
+            parts = [p for p in (f"HTTP {http_status}" if http_status else "", kind) if p]
+            notes.append(f"{prov}: {' '.join(parts) or 'auth rejected'}")
+    return notes
+
+
 def paseo_usage(sleep_fn=time.sleep):
     """Read live usage windows from local Paseo daemon when available (refreshing manual sources)."""
     base_argv = _paseo_base_argv()
     if not base_argv:
         return []
     best = []
+    best_docs = None
+    last_docs = None
     last_err = ""
     for idx, (extra, tout) in enumerate(PASEO_USAGE_ATTEMPTS):
         if idx > 0:
@@ -185,13 +216,21 @@ def paseo_usage(sleep_fn=time.sleep):
         except Exception as exc:
             last_err = f"{type(exc).__name__}: {str(exc)[:180]}"
             continue
+        last_docs = docs
         parsed, has_retryable_gap = _parse_paseo_entries(docs)
         if len(parsed) > len(best):
             best = parsed
+            best_docs = docs
         if parsed and not has_retryable_gap:
+            notes = _paseo_auth_rejection_notes(docs)
+            if notes:
+                print(f"quota_collect: paseo auth rejected ({'; '.join(notes)})", file=sys.stderr)
             return parsed
         if not parsed:
             last_err = f"no available usage reports for {' '.join(extra)}"
+    notes = _paseo_auth_rejection_notes(best_docs or last_docs)
+    if notes:
+        print(f"quota_collect: paseo auth rejected ({'; '.join(notes)})", file=sys.stderr)
     if not best and last_err:
         print(f"quota_collect: paseo usage unavailable ({last_err})", file=sys.stderr)
     return best
