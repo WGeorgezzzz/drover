@@ -17,6 +17,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -254,6 +255,18 @@ SELF_HEAL_COLLECTORS = ("gpu", "quota", "cockpit", "intact", "research", "learn"
 PASEO_QUOTA_PROVIDERS = frozenset({"codex", "claude", "agy"})
 PASEO_AUTH_PROBLEM_KINDS = frozenset({"rejected", "unauthenticated", "auth_required", "expired", "login_required"})
 PASEO_AUTH_HTTP_STATUSES = frozenset({401, 403})
+LEARN_UPSTREAM_HTTP_RE = re.compile(
+    r"learn_sync WARN: LLM batch \d+ failed \(HTTP Error (401|402|403|429|502|503|504)\b"
+)
+
+
+def _match_learn_upstream_http_error(last_error: str | None) -> int | None:
+    """Return upstream HTTP status if learn failed strictly due to external LLM relay/API status."""
+    err = str(last_error or "")
+    if not err or "Traceback" in err:
+        return None
+    m = LEARN_UPSTREAM_HTTP_RE.search(err)
+    return int(m.group(1)) if m else None
 
 
 def _extract_paseo_auth_rejections(docs: list[dict] | None) -> dict[str, dict]:
@@ -404,9 +417,17 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
                 continue
             fails = int(c.get("consecutive_fails") or 0)
             if fails >= 2:
+                last_err = str(c.get("last_error") or "")
+                upstream_code = _match_learn_upstream_http_error(last_err) if name == "learn" else None
+                if upstream_code is not None:
+                    ext_issues.append({
+                        "key": f"collector_upstream_http:{name}:{upstream_code}",
+                        "detail": f"采集器 {name} 连续失败 {fails} 次（外部 LLM 上游 HTTP {upstream_code}，需检查中转站/上游账号池，非采集脚本故障）：{last_err[:220]}",
+                    })
+                    continue
                 auto_issues.append({
                     "key": f"collector_fail:{name}",
-                    "detail": f"采集器 {name} 连续失败 {fails} 次：{c.get('last_error', '')[:220]}",
+                    "detail": f"采集器 {name} 连续失败 {fails} 次：{last_err[:220]}",
                 })
                 continue
             age = _age_minutes(c.get("last_ok_at"), now)

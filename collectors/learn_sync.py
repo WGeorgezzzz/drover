@@ -340,9 +340,12 @@ def resolve_reasoning_effort(model: str) -> str:
     if explicit:
         return "" if explicit in ("off", "none", "default", "false", "0") else explicit
     ml = (model or "").strip().lower()
-    if ml.startswith(("gpt-6.2", "gpt-6.1", "gpt-5", "o1", "o3", "o4")):
+    if ml.startswith(("gpt-6.3", "gpt-6.2", "gpt-6.1", "gpt-5", "o1", "o3", "o4")):
         return DEFAULT_LLM_REASONING_EFFORT
     return ""
+
+
+TRANSIENT_LLM_HTTP_CODES = frozenset({429, 502, 503, 504})
 
 
 def _post_chat_completions(
@@ -350,6 +353,9 @@ def _post_chat_completions(
     api_key: str,
     body: dict[str, Any],
     timeout: float,
+    *,
+    retry_delay_s: float = 2.0,
+    sleep_fn=time.sleep,
 ) -> dict[str, Any]:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     url = f"{base_url}/chat/completions"
@@ -358,7 +364,10 @@ def _post_chat_completions(
         "Content-Type": "application/json",
     }
     payload = dict(body)
-    for attempt in range(2):
+    retried_reasoning = False
+    retried_transient = False
+    cur_timeout = float(timeout)
+    while True:
         req = urllib.request.Request(
             url,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -366,20 +375,26 @@ def _post_chat_completions(
             headers=headers,
         )
         try:
-            with opener.open(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=cur_timeout) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="ignore"))
         except urllib.error.HTTPError as exc:
-            if attempt == 0 and exc.code == 400 and "reasoning_effort" in payload:
+            if not retried_reasoning and exc.code == 400 and "reasoning_effort" in payload:
                 err_body = ""
                 try:
                     err_body = exc.read().decode("utf-8", errors="ignore")
                 except Exception:
                     pass
                 if "reasoning" in err_body.lower():
+                    retried_reasoning = True
                     payload.pop("reasoning_effort", None)
                     continue
+            if not retried_transient and exc.code in TRANSIENT_LLM_HTTP_CODES and cur_timeout > retry_delay_s + 5.0:
+                retried_transient = True
+                if retry_delay_s > 0:
+                    sleep_fn(retry_delay_s)
+                    cur_timeout = max(5.0, cur_timeout - retry_delay_s)
+                continue
             raise
-    raise RuntimeError("unreachable")
 
 
 def _is_short_host(url: str) -> bool:

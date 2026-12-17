@@ -969,6 +969,158 @@ class CollectorTests(unittest.TestCase):
             watchdog_collect.REPO_DIR = orig_repo
             watchdog_collect.subprocess.run = orig_sub
 
+    def test_watchdog_classifies_learn_upstream_http_error_as_external_and_retries_transient(self):
+        import io
+        import types
+        import urllib.error
+        import urllib.request
+
+        # 1. Matcher only routes external upstream LLM HTTP codes (401/402/403/429/502/503/504) without Traceback
+        err_503 = (
+            "exit status 1 | learn_sync WARN: LLM batch 1 failed "
+            "(HTTP Error 503: Service Unavailable); keeping 13 pending"
+        )
+        self.assertEqual(watchdog_collect._match_learn_upstream_http_error(err_503), 503)
+        self.assertEqual(
+            watchdog_collect._match_learn_upstream_http_error(
+                "learn_sync WARN: LLM batch 2 failed (HTTP Error 429: Too Many Requests)"
+            ),
+            429,
+        )
+        self.assertIsNone(
+            watchdog_collect._match_learn_upstream_http_error(
+                "learn_sync WARN: LLM batch 1 failed (HTTP Error 400: Bad Request)"
+            )
+        )
+        self.assertIsNone(
+            watchdog_collect._match_learn_upstream_http_error(
+                "learn_sync WARN: LLM batch 1 failed (The read operation timed out)"
+            )
+        )
+        self.assertIsNone(
+            watchdog_collect._match_learn_upstream_http_error(
+                "Traceback (most recent call last): learn_sync WARN: LLM batch 1 failed (HTTP Error 503)"
+            )
+        )
+
+        # 2. End-to-end collect_checks routes learn upstream 503 to ext_issues while keeping 400/other collectors auto
+        orig_req = watchdog_collect.request
+        orig_db = watchdog_collect.DROVER_DB
+        orig_repo = watchdog_collect.REPO_DIR
+        orig_sub = watchdog_collect.subprocess.run
+        try:
+            now_iso = "2099-01-01T00:00:00Z"
+
+            def make_fake_req(learn_err):
+                def _fake(addr, path, data=None, timeout=15):
+                    if path == "health/collectors":
+                        return {
+                            "boot_at": "2026-01-01T00:00:00Z",
+                            "collectors": [
+                                {
+                                    "name": "learn",
+                                    "interval_minutes": 60,
+                                    "running": False,
+                                    "consecutive_fails": 3,
+                                    "last_ok_at": "2026-12-17T14:41:36Z",
+                                    "last_error": learn_err,
+                                }
+                            ],
+                        }
+                    if path == "quota":
+                        return []
+                    if path == "hosts":
+                        return [{"id": "host-local", "name": "Contabo", "policy": "allowed", "last_seen_at": now_iso}]
+                    return {}
+                return _fake
+
+            watchdog_collect.DROVER_DB = Path("/nonexistent/drover.db")
+            watchdog_collect.REPO_DIR = Path("/nonexistent/repo")
+            watchdog_collect.subprocess.run = lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="active\n")
+
+            watchdog_collect.request = make_fake_req(err_503)
+            auto_issues, ext_issues = watchdog_collect.collect_checks("http://127.0.0.1:18097")
+            self.assertEqual(auto_issues, [])
+            self.assertEqual([x["key"] for x in ext_issues], ["collector_upstream_http:learn:503"])
+            self.assertIn("HTTP 503", ext_issues[0]["detail"])
+
+            watchdog_collect.request = make_fake_req("exit status 1 | learn_sync WARN: LLM batch 1 failed (HTTP Error 400: Bad Request)")
+            auto_issues, ext_issues = watchdog_collect.collect_checks("http://127.0.0.1:18097")
+            self.assertEqual([x["key"] for x in auto_issues], ["collector_fail:learn"])
+            self.assertEqual(ext_issues, [])
+        finally:
+            watchdog_collect.request = orig_req
+            watchdog_collect.DROVER_DB = orig_db
+            watchdog_collect.REPO_DIR = orig_repo
+            watchdog_collect.subprocess.run = orig_sub
+
+        # 3. learn_sync: gpt-6.3 reasoning default + single bounded retry on transient HTTP 503
+        orig_env_files = learn_sync.DEFAULT_ENV_FILES
+        try:
+            learn_sync.DEFAULT_ENV_FILES = ()
+            self.assertEqual(learn_sync.resolve_reasoning_effort("gpt-6.3-astra"), "low")
+        finally:
+            learn_sync.DEFAULT_ENV_FILES = orig_env_files
+
+        class _FakeResp:
+            def __init__(self, obj):
+                self._raw = json.dumps(obj).encode("utf-8")
+            def read(self):
+                return self._raw
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        attempts = []
+        sleeps = []
+
+        class _Flaky503Opener:
+            def open(self, req, timeout=None):
+                attempts.append(timeout)
+                if len(attempts) == 1:
+                    raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(b"busy"))
+                return _FakeResp({"choices": [{"message": {"content": '{"results":[]}'}}]})
+
+        orig_build = urllib.request.build_opener
+        try:
+            urllib.request.build_opener = lambda *a, **kw: _Flaky503Opener()
+            out = learn_sync._post_chat_completions(
+                "https://api.example.com/v1",
+                "k",
+                {"model": "gpt-6.3-astra", "messages": []},
+                timeout=30.0,
+                retry_delay_s=2.0,
+                sleep_fn=sleeps.append,
+            )
+            self.assertIn("choices", out)
+            self.assertEqual(attempts, [30.0, 28.0])
+            self.assertEqual(sleeps, [2.0])
+
+            # Persistent 503 fails after exactly 2 attempts (no infinite retry)
+            always_calls = []
+
+            class _Always503Opener:
+                def open(self, req, timeout=None):
+                    always_calls.append(timeout)
+                    raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(b"down"))
+
+            urllib.request.build_opener = lambda *a, **kw: _Always503Opener()
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                learn_sync._post_chat_completions(
+                    "https://api.example.com/v1",
+                    "k",
+                    {"model": "gpt-6.3-astra", "messages": []},
+                    timeout=30.0,
+                    retry_delay_s=2.0,
+                    sleep_fn=lambda _: None,
+                )
+            self.assertEqual(ctx.exception.code, 503)
+            self.assertEqual(len(always_calls), 2)
+        finally:
+            urllib.request.build_opener = orig_build
+
+
 
 
 
