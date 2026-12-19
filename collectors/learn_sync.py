@@ -54,7 +54,7 @@ DEFAULT_TAXONOMY_STATE_PATHS = (
     Path(__file__).resolve().parent.parent / "logs" / "learn_taxonomy_state.json",
 )
 DEFAULT_LLM_BASE_URL = "https://api.qiaozhiw.com/v1"
-DEFAULT_LLM_MODEL = "gpt-6.2-astra"
+DEFAULT_LLM_MODEL = "gpt-6.3-astra"
 DEFAULT_LLM_REASONING_EFFORT = "low"
 DEFAULT_REVIEW_BATCH_SIZE = 5
 DEFAULT_MAX_REVIEW = 20

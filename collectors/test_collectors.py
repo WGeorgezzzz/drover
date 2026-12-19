@@ -1054,7 +1054,8 @@ class CollectorTests(unittest.TestCase):
             watchdog_collect.REPO_DIR = orig_repo
             watchdog_collect.subprocess.run = orig_sub
 
-        # 3. learn_sync: gpt-6.3 reasoning default + single bounded retry on transient HTTP 503
+        # 3. learn_sync: gpt-6.3 default model & reasoning default + single bounded retry on transient HTTP 503
+        self.assertEqual(learn_sync.DEFAULT_LLM_MODEL, "gpt-6.3-astra")
         orig_env_files = learn_sync.DEFAULT_ENV_FILES
         try:
             learn_sync.DEFAULT_ENV_FILES = ()
