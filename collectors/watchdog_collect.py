@@ -308,20 +308,47 @@ def _extract_paseo_auth_rejections(docs: list[dict] | None) -> dict[str, dict]:
     return by_prov
 
 
-def _paseo_auth_rejections() -> dict[str, dict]:
-    """Read cached Paseo usage status (fast, no upstream refresh) to detect 401/403 auth expiry."""
+def _paseo_usage_docs() -> list[dict] | None:
+    """Read cached Paseo usage JSON (fast, no upstream refresh); None if unavailable."""
     paseo = shutil.which("paseo")
     if not paseo:
-        return {}
+        return None
     try:
         proc = subprocess.run([paseo, "usage", "--json"], capture_output=True, text=True, timeout=15)
         raw = (proc.stdout or "").strip()
         if "[" not in raw:
-            return {}
+            return None
         docs = json.loads(raw[raw.index("[") :])
-        return _extract_paseo_auth_rejections(docs)
+        return docs if isinstance(docs, list) else None
     except Exception:
-        return {}
+        return None
+
+
+def _paseo_auth_rejections() -> dict[str, dict]:
+    """Read cached Paseo usage status (fast, no upstream refresh) to detect 401/403 auth expiry."""
+    return _extract_paseo_auth_rejections(_paseo_usage_docs())
+
+
+def _has_local_codex_quota_source(
+    paseo_docs: list[dict] | None,
+    codex_home: Path | None = None,
+) -> bool | None:
+    """Return True if this host has a local Codex OAuth quota source, False if provably absent, None if indeterminate.
+
+    When Contabo runs Codex solely via sub2api (no ~/.codex/auth.json and no `codex` source
+    in a healthy Paseo usage list), the host-agnostic `Codex (GPT-6.2 Astra)` card is pushed
+    exclusively by external edge hosts (e.g. Windows Edge-Push). Returning None when Paseo
+    usage cannot be read preserves auto-repair escalation if Paseo itself is unhealthy.
+    """
+    if not paseo_docs:
+        return None
+    for entry in paseo_docs:
+        if isinstance(entry, dict) and str(entry.get("sourceId") or "").lower() == "codex":
+            return True
+    home = codex_home if codex_home is not None else Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    if (home / "auth.json").is_file():
+        return True
+    return False
 
 
 def _match_paseo_auth_rejection(prov: str, account_label: str, rejections: dict[str, dict]) -> str | None:
@@ -448,6 +475,8 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
     try:
         quotas = request(addr, "quota")
         paseo_rejections: dict[str, dict] | None = None
+        paseo_docs: list[dict] | None = None
+        paseo_docs_loaded = False
         for q in quotas or []:
             if int(q.get("stale") or 0) != 1:
                 continue
@@ -464,6 +493,16 @@ def collect_checks(addr: str) -> tuple[list[dict], list[dict]]:
                         "detail": f"额度卡片「{label}」上游登录态失效（{auth_reason}，需人工重新登录；上次快照 captured_at={q.get('captured_at')}，{q.get('remaining_text')}）",
                     })
                     continue
+                if prov == "codex":
+                    if not paseo_docs_loaded:
+                        paseo_docs = _paseo_usage_docs()
+                        paseo_docs_loaded = True
+                    if _has_local_codex_quota_source(paseo_docs) is False:
+                        ext_issues.append({
+                            "key": f"quota_stale:{q.get('provider')}:{label}",
+                            "detail": f"额度卡片「{label}」已过期（云端未配置 Codex OAuth，该卡由本机 Edge-Push 同步；captured_at={q.get('captured_at')}，{q.get('remaining_text')}）",
+                        })
+                        continue
             target = ext_issues if is_win_edge else auto_issues
             target.append({
                 "key": f"quota_stale:{q.get('provider')}:{label}",

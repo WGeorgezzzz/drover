@@ -1121,6 +1121,107 @@ class CollectorTests(unittest.TestCase):
         finally:
             urllib.request.build_opener = orig_build
 
+    def test_watchdog_classifies_edge_only_codex_quota_as_external_when_cloud_unconfigured(self):
+        import os
+        import types
+
+        cloud_docs_no_codex = [
+            {"id": "copilot:default", "sourceId": "copilot", "report": {"status": "available", "windows": []}},
+            {"id": "antigravity:d5eea7", "sourceId": "antigravity", "report": {"status": "available", "windows": []}},
+        ]
+        cloud_docs_with_codex = [
+            *cloud_docs_no_codex,
+            {"id": "codex:acct1", "sourceId": "codex", "report": {"status": "available", "windows": []}},
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            codex_home = Path(td)
+            # 1. Helper unit checks: False only when Paseo docs are valid & lack codex AND auth.json is absent
+            self.assertIs(watchdog_collect._has_local_codex_quota_source(cloud_docs_no_codex, codex_home), False)
+            self.assertIs(watchdog_collect._has_local_codex_quota_source(cloud_docs_with_codex, codex_home), True)
+            self.assertIsNone(watchdog_collect._has_local_codex_quota_source(None, codex_home))
+            self.assertIsNone(watchdog_collect._has_local_codex_quota_source([], codex_home))
+
+            # 2. End-to-end collect_checks: edge-only codex -> ext_issues; cloud agy -> auto_issues
+            orig_req = watchdog_collect.request
+            orig_auth = watchdog_collect._paseo_auth_rejections
+            orig_docs = watchdog_collect._paseo_usage_docs
+            orig_db = watchdog_collect.DROVER_DB
+            orig_repo = watchdog_collect.REPO_DIR
+            orig_sub = watchdog_collect.subprocess.run
+            orig_codex_home = os.environ.get("CODEX_HOME")
+            try:
+                os.environ["CODEX_HOME"] = str(codex_home)
+                now_iso = "2099-01-01T00:00:00Z"
+
+                def fake_req(addr, path, data=None, timeout=15):
+                    if path == "health/collectors":
+                        return {"boot_at": "2026-01-01T00:00:00Z", "collectors": []}
+                    if path == "quota":
+                        return [
+                            {
+                                "provider": "codex",
+                                "account_label": "Codex (GPT-6.2 Astra)",
+                                "captured_at": "2026-12-23T05:13:53.862Z",
+                                "remaining_text": "剩余 75.0% · 35,900 credits",
+                                "stale": 1,
+                            },
+                            {
+                                "provider": "agy",
+                                "account_label": "Antigravity (云端 · d5eea7)",
+                                "captured_at": "2026-12-23T05:13:53.862Z",
+                                "remaining_text": "剩余 30.4%",
+                                "stale": 1,
+                            },
+                        ]
+                    if path == "hosts":
+                        return [{"id": "host-local", "name": "Contabo", "policy": "allowed", "last_seen_at": now_iso}]
+                    return {}
+
+                watchdog_collect.request = fake_req
+                watchdog_collect._paseo_auth_rejections = lambda: {}
+                watchdog_collect.DROVER_DB = Path("/nonexistent/drover.db")
+                watchdog_collect.REPO_DIR = Path("/nonexistent/repo")
+                watchdog_collect.subprocess.run = lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="active\n")
+
+                # Case A: cloud has no codex source & no auth.json -> codex goes to ext_issues
+                watchdog_collect._paseo_usage_docs = lambda: cloud_docs_no_codex
+                auto_issues, ext_issues = watchdog_collect.collect_checks("http://127.0.0.1:18097")
+                self.assertEqual([x["key"] for x in auto_issues], ["quota_stale:agy:Antigravity (云端 · d5eea7)"])
+                self.assertEqual([x["key"] for x in ext_issues], ["quota_stale:codex:Codex (GPT-6.2 Astra)"])
+                self.assertIn("Edge-Push", ext_issues[0]["detail"])
+
+                # Case B: Paseo unavailable (None) -> indeterminate, stays auto_issues
+                watchdog_collect._paseo_usage_docs = lambda: None
+                auto_issues, ext_issues = watchdog_collect.collect_checks("http://127.0.0.1:18097")
+                self.assertEqual(
+                    [x["key"] for x in auto_issues],
+                    ["quota_stale:codex:Codex (GPT-6.2 Astra)", "quota_stale:agy:Antigravity (云端 · d5eea7)"],
+                )
+                self.assertEqual(ext_issues, [])
+
+                # Case C: local auth.json exists -> stays auto_issues
+                (codex_home / "auth.json").write_text("{}", encoding="utf-8")
+                self.assertIs(watchdog_collect._has_local_codex_quota_source(cloud_docs_no_codex, codex_home), True)
+                watchdog_collect._paseo_usage_docs = lambda: cloud_docs_no_codex
+                auto_issues, ext_issues = watchdog_collect.collect_checks("http://127.0.0.1:18097")
+                self.assertEqual(
+                    [x["key"] for x in auto_issues],
+                    ["quota_stale:codex:Codex (GPT-6.2 Astra)", "quota_stale:agy:Antigravity (云端 · d5eea7)"],
+                )
+                self.assertEqual(ext_issues, [])
+            finally:
+                watchdog_collect.request = orig_req
+                watchdog_collect._paseo_auth_rejections = orig_auth
+                watchdog_collect._paseo_usage_docs = orig_docs
+                watchdog_collect.DROVER_DB = orig_db
+                watchdog_collect.REPO_DIR = orig_repo
+                watchdog_collect.subprocess.run = orig_sub
+                if orig_codex_home is None:
+                    os.environ.pop("CODEX_HOME", None)
+                else:
+                    os.environ["CODEX_HOME"] = orig_codex_home
+
 
 
 
