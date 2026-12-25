@@ -272,7 +272,15 @@ def write_status_map(campaigns_root: Path, name: str, study: dict, run_date: str
     ]
     for a in study["arms"]:
         lines.append(f"| `{a['arm_name']}` | **{a['primary_metric']}** | {a['aux_metric']} | {a['delta_vs_baseline']} |")
-    (cdir / "status_map.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    target = cdir / "status_map.md"
+    new_text = "\n".join(lines) + "\n"
+    if target.is_file():
+        try:
+            if target.read_text(encoding="utf-8") == new_text:
+                return
+        except (OSError, UnicodeError):
+            pass
+    target.write_text(new_text, encoding="utf-8")
 
 
 def collect_from_workspace(scan_root: Path, campaigns_root: Path | None) -> list[dict]:

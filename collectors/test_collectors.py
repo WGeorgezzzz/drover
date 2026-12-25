@@ -551,9 +551,27 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(out["arms"][0]["run_date"], "2026-12-07 03:46")
 
             research_sync.write_status_map(root, "demo-camp", base_study)
-            sm_text = (cdir / "status_map.md").read_text(encoding="utf-8")
+            sm_path = cdir / "status_map.md"
+            sm_text = sm_path.read_text(encoding="utf-8")
             self.assertIn("官方同口径待测", sm_text)
             self.assertIn("A1 开发集", sm_text)
+
+            # Re-writing identical status_map must be idempotent and preserve mtime
+            import os
+            old_ts = 1700000000
+            os.utime(sm_path, (old_ts, old_ts))
+            research_sync.write_status_map(root, "demo-camp", base_study)
+            self.assertEqual(int(sm_path.stat().st_mtime), old_ts)
+
+            # Content change must still overwrite status_map.md
+            updated_payload = {**payload, "sota_score": "92.50"}
+            (cdir / "reviewed_study.json").write_text(json.dumps(updated_payload, ensure_ascii=False), encoding="utf-8")
+            research_sync.write_status_map(root, "demo-camp", base_study)
+            self.assertIn("92.50", sm_path.read_text(encoding="utf-8"))
+            self.assertNotEqual(int(sm_path.stat().st_mtime), old_ts)
+
+            # Restore original payload for subsequent assertions
+            (cdir / "reviewed_study.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8-sig")
 
             collected = research_sync.collect_from_campaigns_dir(root)
             self.assertEqual(len(collected), 1)
